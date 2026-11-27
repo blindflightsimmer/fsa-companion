@@ -23,7 +23,7 @@ public sealed partial class FsAirlinesForm
         var logs = new ToolStripMenuItem("Open the &log folder");
         logs.Click += (_, _) => Open(AppPaths.LogsFolder);
         var exit = new ToolStripMenuItem("E&xit");
-        exit.Click += (_, _) => { ExitRequested = true; Close(); };
+        exit.Click += (_, _) => Close();
         file.DropDownItems.AddRange(new ToolStripItem[] { settings, logs, new ToolStripSeparator(), exit });
 
         var help = new ToolStripMenuItem("&Help");
@@ -34,7 +34,7 @@ public sealed partial class FsAirlinesForm
         var about = new ToolStripMenuItem("&About");
         about.Click += (_, _) => MessageBox.Show(this,
             $"{AppPaths.AppName} {AppPaths.Version}\n\nA screen-reader companion for the FS Airlines client and website.\n" +
-            "Built from the FS Airlines support in MSFS Blind Assist.\n\nLicensed under the GNU GPL version 3.\n" + ProjectUrl,
+            "Includes code from MSFS Blind Assist.\n\nLicensed under the GNU GPL version 3.\n" + ProjectUrl,
             "About " + AppPaths.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         help.DropDownItems.AddRange(new ToolStripItem[] { guide, updates, about });
 
@@ -83,7 +83,7 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>
     /// The landing runway at the booked destination, picked from its METAR wind (most headwind, an ILS breaking a
-    /// tie, else the longest) — spoken, since there is no MSFS Blind Assist here to hand it to. Needs a navigation
+    /// tie, else the longest) — spoken. Needs a navigation
     /// database for the runways.
     /// </summary>
     private async Task SuggestRunwayAsync()

@@ -27,10 +27,6 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(DataFolder, "settings.json");
 
-    /// <summary>MSFS Blind Assist's settings file, read once to bring over an existing FS Airlines sign-in.</summary>
-    public static string BlindAssistSettingsFile =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MSFSBlindAssist", "settings.json");
-
     public static string Version =>
         typeof(AppPaths).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
 }

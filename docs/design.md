@@ -2,7 +2,7 @@
 
 This is the developer's map of FSA Companion. The user guide is the [README](../README.md).
 
-FSA Companion began as the FS Airlines support inside MSFS Blind Assist (BA). The FS Airlines code under `src/FsaCompanion/Services/` and `src/FsaCompanion/Forms/FsAirlinesForm*.cs` is BA's, with its namespaces changed; everything BA provided around it is replaced by a small piece of this project's own.
+FS Airlines support lives only here. It is not, and will not be, part of MSFS Blind Assist (BA), where it was first written before moving out. The FS Airlines code under `src/FsaCompanion/Services/` and `src/FsaCompanion/Forms/FsAirlinesForm*.cs` is BA's, with its namespaces changed; everything BA provided around it is replaced by a small piece of this project's own.
 
 ## Layout
 
@@ -18,15 +18,15 @@ FSA Companion began as the FS Airlines support inside MSFS Blind Assist (BA). Th
 
 `Program` picks `SimConnect.dll` (FS2024's when that sim is running, else FS2020's, which also talks to FS2024) before anything touches a SimConnect type, then `CompanionApp` builds the pieces. `GlobalHotkeys` registers Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
 
-## What differs from BA
+## What differs from the version first written inside BA
 
 - Support is always on. BA's "Enable FS Airlines support" box is gone, because opening the app is the opt-in.
 - BA set its destination runway when a flight started, and had a "Use as BA destination" button. Here, **Suggest landing runway** speaks the same pick (`FsaRunwayPicker`) instead.
 - Airport names, runways, nearby airports and the guard's departure and arrival positions come from `NavDatabase` when one is found. Without one they degrade: ICAO codes instead of names, no runway suggestion, no nearby list, no low-altitude rule.
-- Closing the window minimizes it. **File, Exit** quits.
-- On first run, BA's FS Airlines settings are imported from `%APPDATA%\MSFSBlindAssist\settings.json`. The DPAPI-protected password carries over, because it was protected for the same Windows account.
+- Escape minimizes the window and the app keeps running. Alt+F4 and **File, Exit** quit.
+- The only thing taken from BA at run time is its navigation database (`NavDatabase.Find`), read-only. On first run, with no sign-in saved, Settings opens.
 
-## Rules (carried over from BA; keep them)
+## Rules (keep them)
 
 1. **Never patch, inject into or replay the FSAirlines client, and never send its uploads ourselves.** The client runs an anti-cheat checker (`CCheatDetector`: fuel, position, surface), and FS Airlines takes the revenue away from confirmed cheat flights. The app only reads the client's window (window messages, and a `PrintWindow` capture read with Windows OCR) and its debug log. It works the client's own controls with the same messages a mouse click would send. Labels are fixed through Windows' Dynamic Annotation (`IAccPropServices`), which leaves the program untouched.
 2. **Every message to the client is posted, or sent with a timeout.** Presses are posted. Reads use `SendMessageTimeout` with a 250 ms limit and `SMTO_ABORTIFHUNG`, on worker threads. A plain `SendMessage(BM_CLICK)` on Exit once made the client open its own "Abort flight?" box from inside the handler, and both programs froze. The client's message boxes are found, spoken once, and answered from the Client tab.

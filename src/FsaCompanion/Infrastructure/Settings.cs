@@ -9,7 +9,6 @@ namespace FsaCompanion.Infrastructure;
 /// </summary>
 public class UserSettings
 {
-    // The property names match MSFS Blind Assist's, so its FS Airlines settings can be brought over as they are.
     public bool FsAirlinesEnabled { get; set; } = true;
     public bool FsAirlinesSpeakEvents { get; set; } = true;
     public bool FsAirlinesPenaltyGuard { get; set; } = true;
@@ -29,7 +28,7 @@ public class UserSettings
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 
-    /// <summary>Set once the first-run steps (import from MSFS Blind Assist, opening Settings) have happened.</summary>
+    /// <summary>Set once the first run (opening Settings for the sign-in) has happened.</summary>
     public bool FirstRunDone { get; set; } = false;
 
     public UserSettings Clone() => (UserSettings)MemberwiseClone();
@@ -76,43 +75,6 @@ public static class SettingsManager
         catch (Exception ex)
         {
             Log.Warn("Settings", $"save failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Brings over MSFS Blind Assist's FS Airlines settings (sign-in, airline, options), once, on first run. Its
-    /// password was protected for this same Windows account, so it carries across unchanged. Returns true when a
-    /// sign-in was found.
-    /// </summary>
-    public static bool TryImportFromBlindAssist()
-    {
-        try
-        {
-            if (!File.Exists(AppPaths.BlindAssistSettingsFile)) return false;
-            using var doc = JsonDocument.Parse(File.ReadAllText(AppPaths.BlindAssistSettingsFile));
-            var root = doc.RootElement;
-            string Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-            bool? Bool(string name) => root.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
-            string user = Str("FsAirlinesUsername");
-            if (user.Length == 0) return false;
-            var s = Current;
-            s.FsAirlinesUsername = user;
-            s.FsAirlinesPasswordProtected = Str("FsAirlinesPasswordProtected");
-            s.FsAirlinesApiKey = Str("FsAirlinesApiKey");
-            if (root.TryGetProperty("FsAirlinesVaId", out var va) && va.TryGetInt32(out int id)) s.FsAirlinesVaId = id;
-            s.FsAirlinesSpeakEvents = Bool("FsAirlinesSpeakEvents") ?? s.FsAirlinesSpeakEvents;
-            s.FsAirlinesPenaltyGuard = Bool("FsAirlinesPenaltyGuard") ?? s.FsAirlinesPenaltyGuard;
-            s.FsAirlinesSpeakReport = Bool("FsAirlinesSpeakReport") ?? s.FsAirlinesSpeakReport;
-            s.FsAirlinesFixClientLabels = Bool("FsAirlinesFixClientLabels") ?? s.FsAirlinesFixClientLabels;
-            string mode = Str("AnnouncementMode");
-            if (mode.Length > 0) s.AnnouncementMode = mode;
-            Log.Info("Settings", "Imported the FS Airlines sign-in from MSFS Blind Assist");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Settings", $"Blind Assist import failed: {ex.Message}");
-            return false;
         }
     }
 }

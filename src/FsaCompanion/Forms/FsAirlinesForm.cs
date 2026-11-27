@@ -35,10 +35,6 @@ public sealed partial class FsAirlinesForm : Form
 
     /// <summary>Raised by the File menu's Settings item; the app opens its Settings dialog.</summary>
     public event Action? SettingsRequested;
-    /// <summary>True once File, Exit (or Windows shutting down) asked the app to close â€” closing the window
-    /// otherwise only minimises it, so announcements and the penalty guard keep running.</summary>
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool ExitRequested { get; set; }
 
     public FsAirlinesForm(FsAirlinesService svc, ScreenReaderAnnouncer announcer)
     {
@@ -67,16 +63,8 @@ public sealed partial class FsAirlinesForm : Form
         _poll.Tick += async (_, _) => await PollClientAsync();
         Shown += async (_, _) => { _poll.Start(); await OnTabShownAsync(); };
         FormClosed += (_, _) => { _poll.Stop(); _poll.Dispose(); };
-        FormClosing += (_, e) =>
-        {
-            // The window is the app. Closing it (Alt+F4, Escape) minimises it so FS Airlines events, the penalty
-            // guard and the hotkeys keep working; File, Exit (or Windows shutting down) really quits.
-            if (!ExitRequested && e.CloseReason == CloseReason.UserClosing)
-            {
-                e.Cancel = true;
-                WindowState = FormWindowState.Minimized;
-            }
-        };
+        // Alt+F4 and File, Exit quit, as in any Windows program. Escape minimises instead, so the pilot can get
+        // the window out of the way while FS Airlines events, the penalty guard and the hotkeys keep working.
         KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Escape) { e.Handled = true; WindowState = FormWindowState.Minimized; }

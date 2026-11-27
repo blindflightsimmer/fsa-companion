@@ -48,20 +48,10 @@ internal sealed class CompanionApp
 
         if (!SettingsManager.Current.FirstRunDone)
         {
-            bool imported = SettingsManager.TryImportFromBlindAssist();
             SettingsManager.Current.FirstRunDone = true;
             SettingsManager.Save();
-            if (imported)
-            {
-                _announcer.AnnounceWithQueue("Your FS Airlines sign-in was brought over from MSFS Blind Assist.");
-                _service.SignOut();
-                _service.Refresh();
-            }
-            else
-            {
-                // first launch with nothing to import: open Settings so the sign-in is the first thing they see
-                _form.BeginInvoke(new Action(OpenSettings));
-            }
+            // first launch: open Settings so the sign-in is the first thing the pilot sees
+            if (string.IsNullOrWhiteSpace(SettingsManager.Current.FsAirlinesUsername)) _form.BeginInvoke(new Action(OpenSettings));
         }
     }
 

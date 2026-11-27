@@ -14,7 +14,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
 - [Settings](#settings)
-- [Using it with MSFS Blind Assist](#using-it-with-msfs-blind-assist)
+- [The navigation database](#the-navigation-database)
 - [If something goes wrong](#if-something-goes-wrong)
 - [For developers](#for-developers)
 
@@ -37,8 +37,6 @@ The first time it runs, FSA Companion opens Settings so you can sign in:
 2. Press **Test connection and sign-in**. The status box below it says which airline it reached and whether your sign-in worked.
 3. Press OK.
 
-If you already use FS Airlines inside MSFS Blind Assist, FSA Companion brings your sign-in and options over by itself, says *"Your FS Airlines sign-in was brought over from MSFS Blind Assist."*, and skips this step.
-
 FSA Companion comes set up for the BVI virtual airline. To use it with another airline, see [Settings](#settings).
 
 ## The keys
@@ -58,9 +56,10 @@ Inside the window:
 | F5 | Refresh the current tab |
 | Ctrl+Comma | Open Settings |
 | F1 | Open this guide in your browser. It is a plain page with a heading for every section, so press H to move between them. It works offline. |
-| Escape | Minimize the window |
+| Escape | Minimize the window. FSA Companion keeps running |
+| Alt+F4 | Quit FSA Companion (also File, Exit) |
 
-Closing or minimizing the window does not stop FSA Companion. It keeps speaking your flight's events and warning before penalties. To quit, choose **File, Exit**.
+While it is minimized, FSA Companion keeps speaking your flight's events and warning before penalties, and the global keys still work. Keep it running for the whole flight: minimize it with Escape rather than closing it.
 
 If another program already uses one of the global keys, FSA Companion tells you when it starts. You can turn the global keys off on the General tab of Settings.
 
@@ -162,11 +161,18 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
-## Using it with MSFS Blind Assist
+## The navigation database
 
-MSFS Blind Assist can have its own FS Airlines support. If you run both programs, turn off FS Airlines support in MSFS Blind Assist (Settings, FS Airlines tab). Otherwise you hear every event twice.
+A navigation database is optional. FSA Companion uses the one [MSFS Blind Assist](https://github.com/oasis1701/msfs-blind-assist) builds, so if you use MSFS Blind Assist and have built its airport database, there is nothing to do: FSA Companion finds it by itself, for whichever simulator is running.
 
-FSA Companion reads the navigation database MSFS Blind Assist builds, and brings over its FS Airlines sign-in the first time it starts.
+With it, you get:
+
+- airport names instead of bare codes, in every list;
+- the landing-runway suggestion on the My flight tab;
+- the list of nearby airports on the client's divert page;
+- the warning for flying low away from both airports.
+
+Without it, everything else works normally. If your database is somewhere unusual, choose it on the General tab of Settings.
 
 ## If something goes wrong
 
@@ -179,7 +185,7 @@ FSA Companion reads the navigation database MSFS Blind Assist builds, and brings
 
 ## For developers
 
-FSA Companion is C#, .NET 10 and Windows Forms. It began as the FS Airlines support in [MSFS Blind Assist](https://github.com/oasis1701/msfs-blind-assist) and is licensed under the GNU GPL version 3, like MSFS Blind Assist.
+FSA Companion is C#, .NET 10 and Windows Forms. It includes code from [MSFS Blind Assist](https://github.com/oasis1701/msfs-blind-assist) (speech, accessible controls) and is licensed under the GNU GPL version 3, like MSFS Blind Assist.
 
 - Build: `dotnet build FsaCompanion.slnx -c Release`
 - Test: `dotnet test tests/FsaCompanion.Tests/FsaCompanion.Tests.csproj`
