@@ -57,3 +57,47 @@ public class SettingsTests
         Assert.True(s.GlobalHotkeys);
     }
 }
+
+public class UpdateCheckerTests
+{
+    [Theory]
+    [InlineData("1.0.3", "1.0.2", true)]
+    [InlineData("v1.0.10", "1.0.9", true)]
+    [InlineData("1.1", "1.0.9", true)]
+    [InlineData("1.0.2", "1.0.2", false)]
+    [InlineData("1.0.1", "1.0.2", false)]
+    [InlineData("2.0.0-beta", "1.9.0", true)]
+    [InlineData("", "1.0.2", false)]
+    [InlineData("nonsense", "1.0.2", false)]
+    public void Compares_versions_numerically(string latest, string current, bool newer) =>
+        Assert.Equal(newer, FsaCompanion.Infrastructure.UpdateChecker.IsNewer(latest, current));
+}
+
+public class OcrExplainTests
+{
+    [Fact]
+    public void A_missing_english_recognizer_names_the_fix()
+    {
+        string s = FsaCompanion.Services.FsaOcr.Explain(FsaCompanion.Services.FsaOcr.OcrProblem.NoLanguage);
+        Assert.Contains("English (United States)", s);
+        Assert.Contains("Language.OCR~~~en-US~0.0.1.0", s);
+        Assert.Equal(s, FsaCompanion.Services.FsaOcr.Explain(FsaCompanion.Services.FsaOcr.OcrProblem.NotEnglish));
+    }
+
+    [Fact]
+    public void The_key_property_never_throws() => Assert.NotNull(FsaCompanion.Services.FsaDefaults.ApiKey);
+}
+
+/// <summary>Manual, LIVE: FSA_LIVE_KEY=1 checks the key built into this build reaches the airline.</summary>
+public class BuiltInKeyLiveProbe
+{
+    [Fact]
+    public async Task The_built_in_key_reaches_the_airline()
+    {
+        if (Environment.GetEnvironmentVariable("FSA_LIVE_KEY") != "1") return;
+        Assert.NotEqual("", FsaCompanion.Services.FsaDefaults.ApiKey);
+        var api = new FsaCompanion.Services.FsaApiClient(() => (FsaCompanion.Services.FsaDefaults.VaId, FsaCompanion.Services.FsaDefaults.ApiKey));
+        var r = await api.GetAirlineNameAsync();
+        Assert.True(r.Ok, r.Explain());
+    }
+}

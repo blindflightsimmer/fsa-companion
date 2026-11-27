@@ -6,3 +6,4 @@ publish/
 .vs/
 TestResults/
 *.zip
+fsa_api_key.txt

@@ -13,7 +13,7 @@
     <RootNamespace>FsaCompanion</RootNamespace>
     <Product>FSA Companion</Product>
     <Description>A screen-reader companion for the FS Airlines client and website</Description>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <!-- No trimming: WinForms and the SimConnect C++/CLI assembly are not trim-safe. -->
     <PublishTrimmed>false</PublishTrimmed>
@@ -22,6 +22,15 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="FsaCompanion.Tests" />
+  </ItemGroup>
+
+  <!-- The built-in airline key is never in the source. CI passes -p:FsaApiKey from the FSA_API_KEY secret; a local
+       build reads the untracked fsa_api_key.txt beside the solution. Without either, the key is empty. -->
+  <PropertyGroup Condition="'$(FsaApiKey)' == '' And Exists('$(MSBuildThisFileDirectory)../../fsa_api_key.txt')">
+    <FsaApiKey>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../fsa_api_key.txt').Trim())</FsaApiKey>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FsaApiKey)' != ''">
+    <AssemblyMetadata Include="FsaApiKey" Value="$(FsaApiKey)" />
   </ItemGroup>
 
   <ItemGroup>

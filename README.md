@@ -27,7 +27,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 
 Nothing else needs installing: everything it needs is in the folder. Windows SmartScreen may warn about an unrecognised app the first time. Choose **More info**, then **Run anyway**.
 
-To update, download the new zip and extract it over the old folder. Your settings are kept separately, so nothing is lost.
+To update, download the new zip and extract it over the old folder. Your settings are kept separately, so nothing is lost. FSA Companion tells you when a new version is out.
 
 ## First start
 
@@ -159,6 +159,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 
 - **Speech output**: your screen reader, or Windows speech.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
+- **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, you hear *"FSA Companion 1.0.3 is available. Help, Check for updates opens the download page."* Nothing is sent about you; it only asks GitHub for the latest version number. **Help, Check for updates** checks at any time and offers to open the download page.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
 ## The navigation database
@@ -177,7 +178,8 @@ Without it, everything else works normally. If your database is somewhere unusua
 ## If something goes wrong
 
 - **The Client tab says the client is not running.** Start the FSAirlines client. FSA Companion finds it within a few seconds.
-- **"Could not read the FS Airlines client's window."** FSA Companion reads the client with Windows' own text recognition. Make sure the client's window is not minimized, and that an English language pack is installed in Windows (it usually is).
+- **"Windows English text recognition is not installed."** FSA Companion reads the client with Windows' own text recognition, which needs English. Open Windows Settings, Time and language, Language and region, and add English (United States). Or, in PowerShell opened as administrator, run `Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0`. Then restart FSA Companion.
+- **"Could not read the FS Airlines client's window."** Make sure the client's window is not minimized.
 - **The website tabs say to sign in.** Enter your username and password on the FS Airlines tab of Settings and press Test connection and sign-in.
 - **"FS Airlines refused the airline's key."** The key has been replaced or is for another airline. Ask the airline for a new developer key and enter it in Settings.
 - **No penalty warnings.** They need the simulator. Ctrl+Alt+Shift+S says whether it is connected.
@@ -189,6 +191,7 @@ FSA Companion is C#, .NET 10 and Windows Forms. It includes code from [MSFS Blin
 
 - Build: `dotnet build FsaCompanion.slnx -c Release`
 - Test: `dotnet test tests/FsaCompanion.Tests/FsaCompanion.Tests.csproj`
-- Release: push a tag such as `v1.0.1`. The release workflow builds a self-contained package and attaches the zip to a GitHub release.
+- Release: push a tag such as `v1.0.3`. The release workflow builds a self-contained package and attaches the zip to a GitHub release.
+- The built-in BVI virtual key is not in the source. The release workflow adds it from the repository secret `FSA_API_KEY`. For a local build, put the key alone in a file called `fsa_api_key.txt` beside the solution (it is git-ignored). A build without either has no built-in key, so it needs one entered in Settings.
 
 The rules the code follows are in [docs/design.md](docs/design.md).

@@ -25,6 +25,9 @@ public class UserSettings
     /// <summary>Ctrl+Alt+Shift+A shows the window and Ctrl+Alt+Shift+S speaks the status, from any program.</summary>
     public bool GlobalHotkeys { get; set; } = true;
 
+    /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 

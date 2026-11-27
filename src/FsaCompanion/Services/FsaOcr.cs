@@ -33,8 +33,10 @@ $null=[Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsR
 $asTask=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
 function Await($op,[Type]$t){ $task=$asTask.MakeGenericMethod($t).Invoke($null,@($op)); $task.Wait(); $task.Result }
 $eng=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US'))
+if(-not $eng){ foreach($l in [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages){ if($l.LanguageTag -like 'en*'){ $eng=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($l); if($eng){ break } } } }
 if(-not $eng){ $eng=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-[Console]::Out.WriteLine('READY'); [Console]::Out.Flush()
+$tag = if($eng){ $eng.RecognizerLanguage.LanguageTag } else { 'none' }
+[Console]::Out.WriteLine('READY ' + $tag); [Console]::Out.Flush()
 while($true){
   $path=[Console]::In.ReadLine()
   if($path -eq $null -or $path -eq 'QUIT'){ break }
@@ -51,6 +53,27 @@ while($true){
   [Console]::Out.Flush()
 }
 ";
+
+    public enum OcrProblem { None, NoLanguage, NotEnglish, HelperFailed }
+
+    /// <summary>What is wrong with Windows text recognition, once the helper has tried to start.</summary>
+    public OcrProblem Problem { get; private set; }
+
+    /// <summary>The recognizer language in use ("en-US"), or "none".</summary>
+    public string Language { get; private set; } = "";
+
+    /// <summary>What to tell the pilot when the client cannot be read, naming the exact fix.</summary>
+    public static string Explain(OcrProblem problem) => problem switch
+    {
+        OcrProblem.NoLanguage or OcrProblem.NotEnglish =>
+            "Windows English text recognition is not installed, so FSA Companion cannot read the FS Airlines client. " +
+            "To install it, open Windows Settings, Time and language, Language and region, and add English (United States). " +
+            "Or run this command in PowerShell opened as administrator: Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0",
+        OcrProblem.HelperFailed =>
+            "Windows text recognition could not be started, so FSA Companion cannot read the FS Airlines client. " +
+            "It needs Windows PowerShell, which is part of Windows 10 and 11. The log has the details.",
+        _ => "Could not read the FS Airlines client's window. Make sure it is not minimized.",
+    };
 
     private const int Scale = 3;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -139,17 +162,28 @@ while($true){
             _proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Debug("fsairlines", "ocr stderr: " + e.Data); };
             _proc.BeginErrorReadLine();
             var ready = _proc.StandardOutput.ReadLineAsync();
-            if (!ready.Wait(15000) || ready.Result != "READY")
+            if (!ready.Wait(15000) || ready.Result is not { } line || !line.StartsWith("READY", StringComparison.Ordinal))
             {
                 Log.Warn("fsairlines", "OCR helper did not start");
+                Problem = OcrProblem.HelperFailed;
                 Kill();
                 return false;
             }
+            Language = line.Length > 6 ? line[6..].Trim() : "";
+            Log.Info("fsairlines", $"OCR language: {Language}");
+            if (Language is "" or "none")
+            {
+                Problem = OcrProblem.NoLanguage;
+                Kill();
+                return false;
+            }
+            Problem = Language.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? OcrProblem.None : OcrProblem.NotEnglish;
             return true;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             Log.Warn("fsairlines", $"OCR helper failed to start: {ex.Message}");
+            Problem = OcrProblem.HelperFailed;
             Kill();
             return false;
         }

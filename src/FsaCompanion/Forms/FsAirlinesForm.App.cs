@@ -30,7 +30,7 @@ public sealed partial class FsAirlinesForm
         var guide = new ToolStripMenuItem("&User guide") { ShortcutKeys = Keys.F1 };
         guide.Click += (_, _) => OpenGuide();
         var updates = new ToolStripMenuItem("Check for &updates");
-        updates.Click += (_, _) => Open(ProjectUrl + "/releases/latest");
+        updates.Click += async (_, _) => await CheckForUpdatesAsync();
         var about = new ToolStripMenuItem("&About");
         about.Click += (_, _) => MessageBox.Show(this,
             $"{AppPaths.AppName} {AppPaths.Version}\n\nA screen-reader companion for the FS Airlines client and website.\n" +
@@ -63,6 +63,28 @@ public sealed partial class FsAirlinesForm
             Log.Warn("App", $"guide: {ex.Message}");
             Open(ProjectUrl + "#readme");
         }
+    }
+
+    /// <summary>Help, Check for updates: asks GitHub, says the answer, and offers to open the download page.</summary>
+    private async Task CheckForUpdatesAsync()
+    {
+        var r = await UpdateChecker.CheckAsync();
+        if (!r.Ok)
+        {
+            if (MessageBox.Show(this, $"{r.Error}, so FSA Companion could not check for updates. Open the download page instead?",
+                    "Check for updates", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                Open(UpdateChecker.ReleasesPage);
+            return;
+        }
+        if (!r.Newer)
+        {
+            MessageBox.Show(this, $"You have the latest version, {AppPaths.Version}.", "Check for updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nOpen the download page? " +
+                "Download the zip and extract it over your current folder; your settings are kept.",
+                "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            Open(UpdateChecker.ReleasesPage);
     }
 
     private static void Open(string target)

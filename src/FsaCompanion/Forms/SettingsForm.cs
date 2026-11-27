@@ -19,6 +19,7 @@ public sealed class SettingsForm : Form
         Text = "Use the global hotkeys: Ctrl+Alt+Shift+A shows this window, Ctrl+Alt+Shift+S speaks the status",
         AutoSize = true, FlatStyle = FlatStyle.System,
     };
+    private readonly CheckBox _updates = new() { Text = "Check for a new version when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly TextBox _navPath = new() { Width = 420, AccessibleName = "Navigation database file (blank to find it automatically)" };
     private readonly Button _browse = new() { Text = "&Browse...", AutoSize = true };
     private readonly TextBox _navStatus = new() { Width = 520, ReadOnly = true, AccessibleName = "Navigation database status" };
@@ -54,6 +55,7 @@ public sealed class SettingsForm : Form
         _speech.Items.AddRange(new object[] { "Screen reader (NVDA, JAWS and others)", "Windows speech" });
         _speech.SelectedIndex = _settings.AnnouncementMode == "SAPI" ? 1 : 0;
         _hotkeys.Checked = _settings.GlobalHotkeys;
+        _updates.Checked = _settings.CheckForUpdates;
         _navPath.Text = _settings.NavDatabasePath;
         _navPath.TextChanged += (_, _) => ShowNavStatus();
         _browse.Click += (_, _) => Browse();
@@ -68,6 +70,7 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(L("Speech output:"));
         flow.Controls.Add(_speech);
         flow.Controls.Add(_hotkeys);
+        flow.Controls.Add(_updates);
         flow.Controls.Add(L("Navigation database (optional). It names airports, suggests a landing runway, lists nearby " +
                             "airports when diverting and powers the wrong-airport warning. FSA Companion finds the one " +
                             "MSFS Blind Assist builds by itself; leave this blank unless yours is elsewhere."));
@@ -107,6 +110,7 @@ public sealed class SettingsForm : Form
         _fsa.ApplyTo(_settings);
         _settings.AnnouncementMode = _speech.SelectedIndex == 1 ? "SAPI" : "ScreenReader";
         _settings.GlobalHotkeys = _hotkeys.Checked;
+        _settings.CheckForUpdates = _updates.Checked;
         _settings.NavDatabasePath = _navPath.Text.Trim();
         SettingsManager.Replace(_settings);
         DialogResult = DialogResult.OK;

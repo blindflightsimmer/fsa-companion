@@ -24,8 +24,15 @@ jobs:
 
       # Self-contained, so pilots need no .NET install. Not single-file: the SimConnect assembly is C++/CLI,
       # which a single-file bundle cannot load.
+      # The built-in airline key comes from the FSA_API_KEY repository secret, never the source. A release
+      # without it would ship an app that cannot reach the airline, so stop instead.
       - name: Publish
-        run: dotnet publish src/FsaCompanion/FsaCompanion.csproj -c Release -r win-x64 --self-contained true -o publish/FSACompanion
+        shell: pwsh
+        env:
+          FSA_API_KEY: ${{ secrets.FSA_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:FSA_API_KEY)) { Write-Error "The FSA_API_KEY repository secret is not set."; exit 1 }
+          dotnet publish src/FsaCompanion/FsaCompanion.csproj -c Release -r win-x64 --self-contained true -o publish/FSACompanion "-p:FsaApiKey=$env:FSA_API_KEY"
 
       - name: Package
         shell: pwsh

@@ -4,8 +4,8 @@ using System.Text;
 namespace FsaCompanion.Services;
 
 /// <summary>
-/// The airline BA talks to by default: BVI virtual (47011), with its developer key. The owner of the airline put it
-/// here on purpose (2026-11-27): the key alone only READS the airline's data — booking, cancelling or moving a pilot
+/// The airline FSA Companion talks to by default: BVI virtual (47011), with its developer key. The owner of the
+/// airline chose to ship it (2026-11-27): the key alone only READS the airline's data — booking, cancelling or moving a pilot
 /// also needs that pilot's own FS Airlines sign-in — and it can be revoked and replaced on the website at any time
 /// (the Settings field overrides it, so a new key needs no new build). A developer key is not locked to one IP
 /// address, which is why it is not the "website" kind.
@@ -14,7 +14,15 @@ public static class FsaDefaults
 {
     public const int VaId = 47011;
     public const string AirlineName = "BVI virtual";
-    public const string ApiKey = "ebkm98ropehl";
+    /// <summary>
+    /// BVI virtual's developer key. It is NOT in the source: the release build adds it from the repository secret
+    /// FSA_API_KEY (and a local build from the untracked file fsa_api_key.txt beside the solution) as assembly
+    /// metadata. Empty in a build made without it — the pilot then enters a key in Settings.
+    /// </summary>
+    public static string ApiKey { get; } =
+        typeof(FsaDefaults).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "FsaApiKey")?.Value ?? "";
 }
 
 /// <summary>

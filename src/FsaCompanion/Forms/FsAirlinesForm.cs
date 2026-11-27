@@ -201,7 +201,7 @@ public sealed partial class FsAirlinesForm : Form
             if (IsDisposed) return;
             if (pageData == null)
             {
-                _clientStatus.Text = "Could not read the FS Airlines client's window. Windows text recognition may be unavailable.";
+                _clientStatus.Text = FsaOcr.Explain(_svc.Ocr.Problem);
                 return;
             }
             ShowPage(pageData, dialogChanged);

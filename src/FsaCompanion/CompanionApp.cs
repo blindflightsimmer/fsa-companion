@@ -46,6 +46,8 @@ internal sealed class CompanionApp
         _sim.Start();
         ApplyHotkeys(announceProblems: true);
 
+        if (SettingsManager.Current.CheckForUpdates) _ = AnnounceUpdateAsync();
+
         if (!SettingsManager.Current.FirstRunDone)
         {
             SettingsManager.Current.FirstRunDone = true;
@@ -53,6 +55,15 @@ internal sealed class CompanionApp
             // first launch: open Settings so the sign-in is the first thing the pilot sees
             if (string.IsNullOrWhiteSpace(SettingsManager.Current.FsAirlinesUsername)) _form.BeginInvoke(new Action(OpenSettings));
         }
+    }
+
+    /// <summary>At start-up: one queued sentence when a newer release exists; silent otherwise, and on any failure.</summary>
+    private async Task AnnounceUpdateAsync()
+    {
+        await Task.Delay(5000);   // after the window and any first-run Settings have been read out
+        var r = await UpdateChecker.CheckAsync();
+        if (r.Ok && r.Newer && !_form.IsDisposed)
+            _announcer.AnnounceWithQueue($"FSA Companion {r.Latest} is available. Help, Check for updates opens the download page.");
     }
 
     private void ApplyHotkeys(bool announceProblems)
