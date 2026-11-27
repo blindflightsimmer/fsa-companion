@@ -80,10 +80,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             case 0: await PollClientAsync(force: true); break;
             case 1: if (_flightList.Items.Count == 0) await RefreshFlightAsync(); break;
-            case 2:
-                if (_routes == null) await LoadRoutesAsync();
-                if (_charterList.Count == 0 && !IsDisposed) await LoadCharterAircraftAsync();
-                break;
+            case 2: if (!_quietBookSwitch) await LoadBookKindIfNeededAsync(); break;
             case 3: if (_pkgDestinations == null) await LoadPackageDestinationsAsync(); break;
             case 4: if (_fleet == null) await LoadFleetAsync(); break;
             case 5: if (_reports == null) await LoadReportsAsync(); break;
@@ -95,7 +92,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         0 => PollClientAsync(force: true),
         1 => RefreshFlightAsync(),
-        2 => LoadRoutesAsync(refresh: true),
+        2 => CharterShown ? LoadCharterAircraftAsync(speak: true) : LoadRoutesAsync(refresh: true),
         3 => LoadPackageDestinationsAsync(),
         4 => LoadFleetAsync(refresh: true),
         5 => LoadReportsAsync(),
@@ -612,7 +609,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly ComboBox _length = Combo("Flight length");
     private readonly ComboBox _day = Combo("Days");
     private readonly CheckBox _bookableOnly = new() { Text = "Only flights I can book now", AutoSize = true, Checked = true, FlatStyle = FlatStyle.System };
-    private readonly TextBox _bookStatus = StatusBox("Booking status");
+    private readonly TextBox _bookStatus = StatusBox("Scheduled flight status");
     private readonly DisplayListBox _routeList = List("Routes", 260);
     private List<FsaRoute>? _routes;
     private List<FsaRoute>? _bookable;
@@ -631,10 +628,61 @@ public sealed partial class FsAirlinesForm : Form
     private List<string> _charterTypes = new();
     private int? _charterPreselect;
 
+    // Scheduled flights and charters are two different bookings, so the tab shows one at a time: the Flight type
+    // box comes first, and only the chosen half is visible (hidden controls leave the tab order). Each half has
+    // its own status box, and charter aircraft load only once Charter is chosen.
+    private readonly ComboBox _bookKind = Combo("Flight type", 200);
+    private readonly TextBox _charterStatus = StatusBox("Charter status");
+    private readonly FlowLayoutPanel _scheduledPanel = Section();
+    private readonly FlowLayoutPanel _charterPanel = Section();
+    private const int ScheduledKind = 0, CharterKind = 1;
+    private bool _quietBookSwitch;
+
+    private static FlowLayoutPanel Section() => new()
+    {
+        AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0),
+    };
+
+    private bool CharterShown => _bookKind.SelectedIndex == CharterKind;
+
+    private void ApplyBookKind()
+    {
+        _scheduledPanel.Visible = !CharterShown;
+        _charterPanel.Visible = CharterShown;
+    }
+
+    private async Task LoadBookKindIfNeededAsync()
+    {
+        if (CharterShown) { if (_charterList.Count == 0) await LoadCharterAircraftAsync(); }
+        else if (_routes == null) await LoadRoutesAsync();
+    }
+
+    /// Opens the Book tab on one flight type without the automatic load, for a caller that loads (or selects) itself.
+    private void ShowBook(int kind)
+    {
+        _quietBookSwitch = true;
+        try { _bookKind.SelectedIndex = kind; _tabs.SelectedIndex = 2; }
+        finally { _quietBookSwitch = false; }
+    }
+
     private TabPage BuildBookTab()
     {
         var page = new TabPage("Book");
-        var col = Column();
+        var tabCol = Column();
+        var kindRow = Row();
+        kindRow.Controls.Add(new Label { Text = "Flight type:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        kindRow.Controls.Add(_bookKind);
+        tabCol.Controls.Add(kindRow);
+        _bookKind.Items.AddRange(new object[] { "Scheduled flight", "Charter" });
+        _bookKind.SelectedIndex = ScheduledKind;
+        _bookKind.SelectedIndexChanged += async (_, _) =>
+        {
+            ApplyBookKind();
+            if (!_quietBookSwitch) await LoadBookKindIfNeededAsync();
+        };
+
+        // ---- scheduled flights ----
+        var col = _scheduledPanel;
         col.Controls.Add(Heading("Status"));
         col.Controls.Add(_bookStatus);
         var f1 = Row();
@@ -660,8 +708,10 @@ public sealed partial class FsAirlinesForm : Form
         col.Controls.Add(buttons);
 
         // ---- charter: the website's own wizard, driven from here ----
-        // The aircraft list loads with the tab; this button only re-reads it, keeping the selection.
-        col.Controls.Add(Heading("Book a charter"));
+        // The aircraft list loads when Charter is chosen; this button only re-reads it, keeping the selection.
+        col = _charterPanel;
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_charterStatus);
         var c1 = Row();
         c1.Controls.Add(new Label { Text = "Aircraft:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); c1.Controls.Add(_charterAircraft);
         var loadAc = new Button { Text = "Refresh charter aircraft &list", AutoSize = true };
@@ -682,7 +732,10 @@ public sealed partial class FsAirlinesForm : Form
             var apt = icao.Length >= 3 ? _svc.Airports?.GetAirport(icao) : null;
             _charterDestName.Text = icao.Length < 3 ? "" : apt != null ? $"{apt.Name}" : "Not found in your navigation database";
         };
-        page.Controls.Add(col);
+        tabCol.Controls.Add(_scheduledPanel);
+        tabCol.Controls.Add(_charterPanel);
+        ApplyBookKind();
+        page.Controls.Add(tabCol);
 
         _length.Items.AddRange(new object[] { "Any length", "Under 1 hour", "1 to 3 hours", "3 to 6 hours", "Over 6 hours" });
         _length.SelectedIndex = 0;
@@ -825,16 +878,16 @@ public sealed partial class FsAirlinesForm : Form
     {
         int? previous = _charterAircraft.SelectedIndex >= 0 && _charterAircraft.SelectedIndex < _charterList.Count
             ? _charterList[_charterAircraft.SelectedIndex].Id : null;
-        _bookStatus.Text = "Loading the aircraft you can charter...";
+        _charterStatus.Text = "Loading the aircraft you can charter...";
         var (dep, list, error) = await _svc.CharterAircraftAsync();
         if (IsDisposed) return;
         if (list == null || list.Count == 0)
         {
-            _bookStatus.Text = (error ?? "No aircraft can be chartered from your airport") + ".";
+            _charterStatus.Text = (error ?? "No aircraft can be chartered from your airport") + ".";
             _charterList = new();
             _charterTypes = new();
             _charterAircraft.Items.Clear();
-            if (speak) SayResult(_bookStatus.Text);
+            if (speak) SayResult(_charterStatus.Text);
             return;
         }
         var fleet = (await _svc.AircraftAsync())?.ToDictionary(a => a.Id) ?? new Dictionary<int, FsaAircraft>();
@@ -853,8 +906,8 @@ public sealed partial class FsAirlinesForm : Form
         _charterAircraft.SelectedIndex = pick;
         _charterPreselect = null;
         string chosen = pick >= 0 ? $" Selected: {list[pick].Registration}, {_charterTypes[pick]}." : " Choose one in the Aircraft list.";
-        _bookStatus.Text = $"{list.Count} aircraft you can charter from {dep ?? "your airport"}.{chosen}";
-        if (speak) SayResult(_bookStatus.Text);
+        _charterStatus.Text = $"{list.Count} aircraft you can charter from {dep ?? "your airport"}.{chosen}";
+        if (speak) SayResult(_charterStatus.Text);
     }
 
     private async Task BookCharterAsync()
@@ -870,7 +923,7 @@ public sealed partial class FsAirlinesForm : Form
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
                          + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?";
         if (MessageBox.Show(this, summary, "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-        _bookStatus.Text = "Booking the charter...";
+        _charterStatus.Text = "Booking the charter...";
         var r = await _svc.BookCharterAsync(ac.Id, dest, pax, cargo);
         // the website may answer with a confirmation step: show its words and ask again
         while (!r.Booked && r.Confirm is { } pending)
@@ -878,12 +931,12 @@ public sealed partial class FsAirlinesForm : Form
             if (MessageBox.Show(this, (pending.Text.Length > 0 ? pending.Text : "FS Airlines asks you to confirm the charter.") + $"\n\nPress Yes to {pending.SubmitLabel}.",
                     "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
-                _bookStatus.Text = "Charter not booked.";
+                _charterStatus.Text = "Charter not booked.";
                 return;
             }
             r = await _svc.ConfirmCharterAsync(pending);
         }
-        _bookStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
+        _charterStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
         SayResult(r.Booked ? $"Charter booked, {ac.Registration} to {dest}. Open My flight for the briefing." : r.Message);
         if (r.Booked) { _flightList.SetLines(Array.Empty<string>()); _briefingList.SetLines(Array.Empty<string>()); }
     }
@@ -957,7 +1010,7 @@ public sealed partial class FsAirlinesForm : Form
                 return;
             }
             _charterPreselect = a.Id;
-            _tabs.SelectedIndex = 2;
+            ShowBook(CharterKind);
             await LoadCharterAircraftAsync();
             _charterDest.Focus();
         };
@@ -1047,7 +1100,7 @@ public sealed partial class FsAirlinesForm : Form
     private void ShowFlightsFrom(string? icao)
     {
         if (string.IsNullOrEmpty(icao)) { SayResult("Choose an aircraft first."); return; }
-        _tabs.SelectedIndex = 2;
+        ShowBook(ScheduledKind);
         void Select()
         {
             int i = _from.Items.IndexOf(icao);

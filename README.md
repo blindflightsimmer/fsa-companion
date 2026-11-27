@@ -118,9 +118,11 @@ The buttons are:
 
 ### Book
 
-The Book tab lists the airline's flights you can book from where you are. Filter them by departure, destination, country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost.
+The Book tab books either a flight from the airline's schedule or a charter. The first thing on the tab is **Flight type**: choose **Scheduled flight** or **Charter**, and the rest of the tab shows only that kind of booking, with its own status box. It starts on Scheduled flight. F5 refreshes whichever one is showing.
 
-At the bottom, **Book a charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes.
+**Scheduled flight** lists the airline's flights you can book from where you are. Filter them by departure, destination, country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost.
+
+**Charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes.
 
 ### Packages
 
@@ -128,11 +130,11 @@ FS Airlines has paid cargo packages waiting at airports. The Packages tab lists 
 
 - **Show packages** (or Enter) lists each package's size, whether it is priority, and its pay.
 - **Load packages onto an aircraft** fills an aircraft with the best paying packages that fit it, priority ones first, after you confirm.
-- **Charter there** takes you to the charter booking with that destination filled in.
+- **Charter there** opens the Book tab on Charter with that destination filled in.
 
 ### Fleet
 
-The Fleet tab lists the airline's aircraft by exact type, for example Airbus A350-900ULR, with where each is parked and its condition. Filter by fleet, type, location and condition, or search. **Aircraft details** (or Enter) gives the type's weights, range and speeds, and that aircraft's cabin layout and condition. You can also show flights from an aircraft's airport, charter with it, or move to it.
+The Fleet tab lists the airline's aircraft by exact type, for example Airbus A350-900ULR, with where each is parked and its condition. Filter by fleet, type, location and condition, or search. **Aircraft details** (or Enter) gives the type's weights, range and speeds, and that aircraft's cabin layout and condition. You can also show flights from an aircraft's airport (the Book tab on Scheduled flight), charter with it (the Book tab on Charter, with that aircraft selected), or move to it.
 
 ### Reports
 
@@ -159,7 +161,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 
 - **Speech output**: your screen reader, or Windows speech.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
-- **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, you hear *"FSA Companion 1.0.3 is available. Help, Check for updates opens the download page."* Nothing is sent about you; it only asks GitHub for the latest version number. **Help, Check for updates** checks at any time and offers to open the download page.
+- **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, you hear *"FSA Companion 1.0.4 is available. Help, Check for updates opens the download page."* Nothing is sent about you; it only asks GitHub for the latest version number. **Help, Check for updates** checks at any time and offers to open the download page.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
 ## The navigation database
@@ -191,7 +193,7 @@ FSA Companion is C#, .NET 10 and Windows Forms. It includes code from [MSFS Blin
 
 - Build: `dotnet build FsaCompanion.slnx -c Release`
 - Test: `dotnet test tests/FsaCompanion.Tests/FsaCompanion.Tests.csproj`
-- Release: push a tag such as `v1.0.3`. The release workflow builds a self-contained package and attaches the zip to a GitHub release.
+- Release: push a tag such as `v1.0.4`. The release workflow builds a self-contained package and attaches the zip to a GitHub release.
 - The built-in BVI virtual key is not in the source. The release workflow adds it from the repository secret `FSA_API_KEY`. For a local build, put the key alone in a file called `fsa_api_key.txt` beside the solution (it is git-ignored). A build without either has no built-in key, so it needs one entered in Settings.
 
 The rules the code follows are in [docs/design.md](docs/design.md).

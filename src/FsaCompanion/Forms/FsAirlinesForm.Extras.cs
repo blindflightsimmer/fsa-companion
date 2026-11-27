@@ -34,7 +34,7 @@ public sealed partial class FsAirlinesForm
         Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
         buttons.Controls.Add(B("Show &packages", ShowPackagesForSelectedAsync));
         buttons.Controls.Add(B("&Load packages onto an aircraft", () => SelectedDestination() is { } d ? LoadPackagesAsync(d.Icao, null) : NoDestination()));
-        buttons.Controls.Add(B("&Charter there", () => { CharterTo(SelectedDestination()?.Icao); return Task.CompletedTask; }));
+        buttons.Controls.Add(B("&Charter there", () => CharterToAsync(SelectedDestination()?.Icao)));
         buttons.Controls.Add(B("&Refresh", () => LoadPackageDestinationsAsync()));
         col.Controls.Add(buttons);
         col.Controls.Add(Heading("Packages to the destination"));
@@ -157,12 +157,13 @@ public sealed partial class FsAirlinesForm
         return true;
     }
 
-    private void CharterTo(string? icao)
+    private async Task CharterToAsync(string? icao)
     {
         if (string.IsNullOrEmpty(icao)) { SayResult("Choose a destination first."); return; }
-        _tabs.SelectedIndex = 2;
+        ShowBook(CharterKind);
         _charterDest.Text = icao;
-        _charterAircraft.Focus();
+        if (_charterList.Count == 0) await LoadCharterAircraftAsync();
+        if (!IsDisposed) _charterAircraft.Focus();
     }
 
     // =====================================================================
