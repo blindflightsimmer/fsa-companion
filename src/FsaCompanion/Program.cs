@@ -1,0 +1,72 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion;
+
+internal static class Program
+{
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? cls, string title);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [STAThread]
+    private static void Main()
+    {
+        using var mutex = new Mutex(true, @"Local\FSACompanion.SingleInstance", out bool first);
+        if (!first)
+        {
+            // already running: bring that window forward instead of starting a second copy
+            IntPtr w = FindWindow(null, "FSA Companion");
+            if (w != IntPtr.Zero) { ShowWindow(w, 9); SetForegroundWindow(w); }
+            return;
+        }
+
+        Log.Init();
+        SettingsManager.Load();
+        // Must run before anything touches a SimConnect type (CompanionApp is only JIT-compiled after this).
+        SelectSimConnectDll();
+
+        ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Error("App", "unhandled UI exception", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("App", "unhandled exception", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("App", "unobserved task exception", e.Exception); e.SetObserved(); };
+
+        try
+        {
+            var app = new CompanionApp();
+            Application.Run(app.CreateMainWindow());
+        }
+        finally
+        {
+            Log.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// SimConnect.dll must match the simulator: FS2024's when it is running, FS2020's otherwise (FS2020's also
+    /// talks to FS2024, so a sim started later still connects). Best effort — a read-only install folder keeps the
+    /// FS2020 copy the package ships as SimConnect.dll.
+    /// </summary>
+    private static void SelectSimConnectDll()
+    {
+        try
+        {
+            string dir = AppContext.BaseDirectory;
+            bool fs2024 = Process.GetProcessesByName("FlightSimulator2024").Length > 0;
+            string source = Path.Combine(dir, fs2024 ? "SimConnect_msfs_2024.dll" : "SimConnect_msfs_2020.dll");
+            string target = Path.Combine(dir, "SimConnect.dll");
+            if (!File.Exists(source)) return;
+            var s = new FileInfo(source);
+            var t = new FileInfo(target);
+            if (t.Exists && t.Length == s.Length && File.ReadAllBytes(source).AsSpan().SequenceEqual(File.ReadAllBytes(target))) return;
+            File.Copy(source, target, overwrite: true);
+            Log.Info("App", $"SimConnect.dll set to {s.Name}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("App", $"could not choose SimConnect.dll: {ex.Message}");
+        }
+    }
+}

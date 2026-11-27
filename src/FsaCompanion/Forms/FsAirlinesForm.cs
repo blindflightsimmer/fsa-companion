@@ -1,0 +1,1202 @@
+﻿using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using FsaCompanion.Accessibility;
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Forms;
+
+/// <summary>
+/// FSA Companion's main window (Ctrl+Alt+Shift+A from anywhere). Its tabs:
+/// <list type="bullet">
+/// <item><b>Client</b> â€” the FSAirlines client's current page, read off its window: the pilot panel, the page's
+/// lines, and the client's own buttons, boxes and dropdowns re-presented with proper names, each one named from
+/// the line it sits on ("Offload passengers to fit maximum take-off weight"). Pressing one presses the client's.
+/// It follows the client page by page; when a page changes under focus, focus moves to the page list so the screen
+/// reader reads the new page's name.</item>
+/// <item><b>My flight</b> / <b>Book</b> / <b>Fleet</b> / <b>Reports</b> â€” the airline's website data through the
+/// official API; booking needs the pilot's FS Airlines sign-in (Settings).</item>
+/// </list>
+/// Lists are <see cref="DisplayListBox"/>es updated in place (no focus theft); a list's accessible name carries
+/// its count ("Routes, 42 found") so filtering needs no announcement. Nothing here announces a UI interaction â€”
+/// only results the screen reader cannot see (a booking's outcome, an error).
+/// </summary>
+public sealed partial class FsAirlinesForm : Form
+{
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    private readonly FsAirlinesService _svc;
+    private readonly ScreenReaderAnnouncer _announcer;
+    private readonly IntPtr _previous;
+    // AccessibleTabControl: NVDA says only the tab name when arrowing, not "tab control" before each (as in the EFB)
+    private readonly FsaCompanion.Controls.AccessibleTabControl _tabs = new() { Dock = DockStyle.Fill, AccessibleName = "" };
+    private readonly System.Windows.Forms.Timer _poll = new() { Interval = 1200 };
+
+    /// <summary>Raised by the File menu's Settings item; the app opens its Settings dialog.</summary>
+    public event Action? SettingsRequested;
+    /// <summary>True once File, Exit (or Windows shutting down) asked the app to close â€” closing the window
+    /// otherwise only minimises it, so announcements and the penalty guard keep running.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ExitRequested { get; set; }
+
+    public FsAirlinesForm(FsAirlinesService svc, ScreenReaderAnnouncer announcer)
+    {
+        _svc = svc;
+        _announcer = announcer;
+        _previous = IntPtr.Zero;
+        Text = "FSA Companion";
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(820, 640);
+        KeyPreview = true;
+        ShowInTaskbar = true;
+
+        _tabs.TabPages.Add(BuildClientTab());
+        _tabs.TabPages.Add(BuildFlightTab());
+        _tabs.TabPages.Add(BuildBookTab());
+        _tabs.TabPages.Add(BuildPackagesTab());
+        _tabs.TabPages.Add(BuildFleetTab());
+        _tabs.TabPages.Add(BuildReportsTab());
+        _tabs.TabPages.Add(BuildCareerTab());
+        Controls.Add(_tabs);
+        var menu = BuildMenu();
+        Controls.Add(menu);
+        MainMenuStrip = menu;
+
+        _tabs.SelectedIndexChanged += async (_, _) => await OnTabShownAsync();
+        _poll.Tick += async (_, _) => await PollClientAsync();
+        Shown += async (_, _) => { _poll.Start(); await OnTabShownAsync(); };
+        FormClosed += (_, _) => { _poll.Stop(); _poll.Dispose(); };
+        FormClosing += (_, e) =>
+        {
+            // The window is the app. Closing it (Alt+F4, Escape) minimises it so FS Airlines events, the penalty
+            // guard and the hotkeys keep working; File, Exit (or Windows shutting down) really quits.
+            if (!ExitRequested && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                WindowState = FormWindowState.Minimized;
+            }
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { e.Handled = true; WindowState = FormWindowState.Minimized; }
+            else if (e.KeyCode == Keys.F5) { e.Handled = true; _ = RefreshCurrentTabAsync(); }
+        };
+    }
+
+    public void ShowTab(int index) { if (index >= 0 && index < _tabs.TabCount) _tabs.SelectedIndex = index; }
+
+    private async Task OnTabShownAsync()
+    {
+        switch (_tabs.SelectedIndex)
+        {
+            case 0: await PollClientAsync(force: true); break;
+            case 1: if (_flightList.Items.Count == 0) await RefreshFlightAsync(); break;
+            case 2:
+                if (_routes == null) await LoadRoutesAsync();
+                if (_charterList.Count == 0 && !IsDisposed) await LoadCharterAircraftAsync();
+                break;
+            case 3: if (_pkgDestinations == null) await LoadPackageDestinationsAsync(); break;
+            case 4: if (_fleet == null) await LoadFleetAsync(); break;
+            case 5: if (_reports == null) await LoadReportsAsync(); break;
+            case 6: if (_careerList.Items.Count == 0) await LoadCareerAsync(); break;
+        }
+    }
+
+    private Task RefreshCurrentTabAsync() => _tabs.SelectedIndex switch
+    {
+        0 => PollClientAsync(force: true),
+        1 => RefreshFlightAsync(),
+        2 => LoadRoutesAsync(refresh: true),
+        3 => LoadPackageDestinationsAsync(),
+        4 => LoadFleetAsync(refresh: true),
+        5 => LoadReportsAsync(),
+        _ => LoadCareerAsync(),
+    };
+
+    private static Label Heading(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 2) };
+
+    private static TextBox StatusBox(string name) => new()
+    {
+        ReadOnly = true, Width = 760, AccessibleName = name, TabStop = true, BorderStyle = BorderStyle.FixedSingle,
+    };
+
+    private static DisplayListBox List(string name, int height) => new()
+    {
+        Width = 760, Height = height, AccessibleName = name, Font = new Font("Segoe UI", 10f),
+    };
+
+    private static FlowLayoutPanel Column() => new()
+    {
+        Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(8),
+    };
+
+    private static FlowLayoutPanel Row() => new() { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Width = 770 };
+
+    private static ComboBox Combo(string name, int width = 180) => new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList, Width = width, AccessibleName = name,
+    };
+
+    private void SayResult(string text) => _announcer.AnnounceImmediate(text);
+
+    // =====================================================================
+    // Client tab
+    // =====================================================================
+
+    private readonly TextBox _clientStatus = StatusBox("Client status");
+    private readonly DisplayListBox _pilotList = List("Pilot", 100);
+    private readonly Label _pageHeading = Heading("Page");
+    private readonly DisplayListBox _pageList = List("Page", 220);
+    private readonly FlowLayoutPanel _clientControls = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 770 };
+    private string _clientSignature = "";
+    private string _controlsKey = "";
+    private string _lastTitle = "";
+    private bool _polling;
+
+    private TabPage BuildClientTab()
+    {
+        var page = new TabPage("Client");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_clientStatus);
+        col.Controls.Add(_pageHeading);
+        col.Controls.Add(_pageList);
+        col.Controls.Add(Heading("Controls on this page"));
+        col.Controls.Add(_clientControls);
+        col.Controls.Add(Heading("Pilot"));
+        col.Controls.Add(_pilotList);
+        page.Controls.Add(col);
+        return page;
+    }
+
+    private DateTime _lastOcr = DateTime.MinValue;
+    private IntPtr _shownDialog;
+
+    /// <summary>
+    /// Every 1.2 s while the Client tab shows. The page's STRUCTURE (controls, title, label column) is checked on a
+    /// worker thread â€” talking to the client must never block this window â€” and only a changed structure costs a
+    /// full OCR. Figures on an unchanged page: the Flying page's come from the sim every poll (no OCR); other
+    /// pages are re-read at most every 6 s.
+    /// </summary>
+    private async Task PollClientAsync(bool force = false)
+    {
+        if (_polling || !Visible || _tabs.SelectedIndex != 0) return;
+        _polling = true;
+        try
+        {
+            if (!FsAirlinesService.Enabled)
+            {
+                _clientStatus.Text = "FS Airlines support is off.";
+                return;
+            }
+            if (!_svc.ClientRunning)
+            {
+                _clientStatus.Text = "The FS Airlines client is not running.";
+                _pageHeading.Text = "Page";
+                _pageList.SetLines(Array.Empty<string>());
+                ClearClientControls();
+                return;
+            }
+            IntPtr w = _svc.ClientWindow;
+            string sig = await Task.Run(() => FsAirlinesService.PageStructure(w));
+            bool dialogChanged = (_svc.CurrentDialog?.Handle ?? IntPtr.Zero) != _shownDialog;
+            bool structural = force || sig != _clientSignature;
+            _clientSignature = sig;
+            FsaPage? pageData;
+            if (structural || (DateTime.UtcNow - _lastOcr).TotalSeconds >= 6)
+            {
+                pageData = await _svc.ReadPageAsync(structural ? 0 : 3000);
+                _lastOcr = DateTime.UtcNow;
+            }
+            else pageData = await _svc.ReadPageAsync(figuresOnly: true);
+            if (IsDisposed) return;
+            if (pageData == null)
+            {
+                _clientStatus.Text = "Could not read the FS Airlines client's window. Windows text recognition may be unavailable.";
+                return;
+            }
+            ShowPage(pageData, dialogChanged);
+        }
+        catch (Exception ex) { FsaCompanion.Infrastructure.Log.Warn("fsairlines", $"poll: {ex.Message}"); }
+        finally { _polling = false; }
+    }
+
+    private void ShowPage(FsaPage page, bool dialogChanged = false)
+    {
+        bool focusInClientTab = _tabs.SelectedIndex == 0 && ContainsFocus;
+        bool titleChanged = page.Title != _lastTitle;
+        _lastTitle = page.Title;
+        string title = page.Title.Length > 0 ? page.Title : "Page";
+        var dialog = _svc.CurrentDialog;
+        _clientStatus.Text = dialog != null
+            ? $"FS Airlines client is waiting for an answer: {dialog.Title}."
+            : $"FS Airlines client running. Page: {title}.";
+        _pageHeading.Text = title;
+        _pageList.AccessibleName = $"{title} page";
+        var lines = page.Lines.Select(l => l.Text).ToList();
+        // Never rewrite the line the pilot is on: a changed selected row makes the list re-select it and the
+        // screen reader start reading it again every second. It refreshes once they move off it.
+        int sel = _pageList.SelectedIndex;
+        if (!titleChanged && _pageList.Focused && sel >= 0 && sel < lines.Count && sel < _pageList.Items.Count
+            && lines.Count == _pageList.Items.Count)
+            lines[sel] = _pageList.Items[sel] as string ?? lines[sel];
+        _pageList.SetLines(lines);
+        _pilotList.SetLines(page.Pilot.ToList());
+
+        string key = (dialog != null ? $"dlg{dialog.Handle}|" : "") + string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Control.Kind}:{c.Name}"));
+        int? focusedId = _clientControls.ContainsFocus ? FocusedClientControlId() : null;
+        if (key != _controlsKey)
+        {
+            _controlsKey = key;
+            RebuildClientControls(page);
+            Control? again = focusedId is int id ? FindClientControl(id) : null;
+            if (dialog != null && dialogChanged && focusInClientTab) _clientControls.Controls[0].Focus();
+            else if (again != null) again.Focus();
+            else if (focusInClientTab && (titleChanged || focusedId != null || dialogChanged)) _pageList.Focus();
+            _shownDialog = dialog?.Handle ?? IntPtr.Zero;
+        }
+        else UpdateClientControlValues(page);
+    }
+
+    private int? FocusedClientControlId()
+    {
+        foreach (Control c in _clientControls.Controls)
+            if (c.ContainsFocus) return FindId(c);
+        return null;
+    }
+
+    private static int? FindId(Control c) => c.Tag is FsaPageControl p ? p.Control.Id
+        : c.Controls.Cast<Control>().Select(FindId).FirstOrDefault(i => i != null);
+
+    private Control? FindClientControl(int id)
+    {
+        foreach (Control c in _clientControls.Controls)
+        {
+            if (c.Tag is FsaPageControl p && p.Control.Id == id) return c;
+            foreach (Control inner in c.Controls) if (inner.Tag is FsaPageControl q && q.Control.Id == id) return inner;
+        }
+        return null;
+    }
+
+    private void ClearClientControls()
+    {
+        _controlsKey = "";
+        foreach (Control c in _clientControls.Controls.Cast<Control>().ToList()) { _clientControls.Controls.Remove(c); c.Dispose(); }
+    }
+
+    private void RebuildClientControls(FsaPage page)
+    {
+        _clientControls.SuspendLayout();
+        ClearClientControls();
+        var dialog = _svc.CurrentDialog;
+        _controlsKey = (dialog != null ? $"dlg{dialog.Handle}|" : "") + string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Control.Kind}:{c.Name}"));
+        if (dialog != null)
+        {
+            string question = string.Join(". ", new[] { dialog.Title, dialog.Text }.Where(t => t.Length > 0).Distinct());
+            _clientControls.Controls.Add(new TextBox
+            {
+                ReadOnly = true, Width = 740, Text = "The client asks: " + question, AccessibleName = "FS Airlines client question",
+                BorderStyle = BorderStyle.FixedSingle,
+            });
+            for (int i = 0; i < dialog.Buttons.Count; i++)
+            {
+                int index = i;
+                var b = new Button { Text = dialog.Buttons[i].label, AutoSize = true, MinimumSize = new Size(220, 0), AccessibleDescription = "Answers the client's question" };
+                b.Click += (_, _) =>
+                {
+                    if (!_svc.AnswerDialog(index)) SayResult("The client's question has already gone.");
+                    _clientSignature = "";
+                    _ = Task.Delay(500).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(async () => await PollClientAsync(force: true))); }, TaskScheduler.Default);
+                };
+                _clientControls.Controls.Add(b);
+            }
+        }
+        _clientValues.Clear();
+        foreach (var pc in page.Controls) _clientValues[pc.Control.Id] = pc.Control.Text;
+        foreach (var pc in page.Controls)
+        {
+            var c = pc.Control;
+            switch (c.Kind)
+            {
+                case FsaControlKind.Button:
+                {
+                    var b = new Button { Text = pc.Name, AutoSize = true, Tag = pc, Enabled = c.Enabled, AccessibleDescription = pc.Description, MinimumSize = new Size(220, 0) };
+                    b.Click += (_, _) => PressClient(pc);
+                    _clientControls.Controls.Add(b);
+                    break;
+                }
+                case FsaControlKind.CheckBox:
+                {
+                    var cb = new CheckBox { Text = pc.Name, AutoSize = true, Tag = pc, Checked = c.Checked, Enabled = c.Enabled, AccessibleDescription = pc.Description, FlatStyle = FlatStyle.System };
+                    cb.CheckedChanged += (_, _) =>
+                    {
+                        if (_updatingValues) return;
+                        FsaClientWindow.Click(_svc.ClientWindow, c.Id);   // a click toggles the client's box
+                        _clientSignature = "";
+                    };
+                    _clientControls.Controls.Add(cb);
+                    break;
+                }
+                case FsaControlKind.ComboBox:
+                {
+                    var row = Row();
+                    row.Controls.Add(new Label { Text = pc.Name + ":", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+                    var combo = Combo(pc.Name, 220);
+                    combo.Tag = pc;
+                    combo.Items.AddRange(c.Items.Cast<object>().ToArray());
+                    if (c.SelectedIndex >= 0 && c.SelectedIndex < combo.Items.Count) combo.SelectedIndex = c.SelectedIndex;
+                    combo.SelectionChangeCommitted += (_, _) =>
+                    {
+                        IntPtr w = _svc.ClientWindow;
+                        int index = combo.SelectedIndex;
+                        _ = Task.Run(() => FsaClientWindow.SelectIndex(w, c.Id, index));   // never on the UI thread (FSA-2)
+                        _clientSignature = "";
+                    };
+                    row.Controls.Add(combo);
+                    _clientControls.Controls.Add(row);
+                    break;
+                }
+                case FsaControlKind.Edit:
+                {
+                    var row = Row();
+                    row.Controls.Add(new Label { Text = pc.Name + ":", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+                    bool multi = c.Bounds.Height > 40;
+                    var tb = new TextBox
+                    {
+                        Tag = pc, Text = c.Text, Width = multi ? 520 : 160, Multiline = multi, Height = multi ? 90 : 23,
+                        UseSystemPasswordChar = c.Password, AccessibleName = pc.Name, Enabled = c.Enabled,
+                    };
+                    void Commit()
+                    {
+                        if (_clientValues.TryGetValue(c.Id, out var known) && known == tb.Text && !c.Password) return;
+                        string text = tb.Text;
+                        IntPtr w = _svc.ClientWindow;
+                        _clientValues[c.Id] = text;
+                        _ = Task.Run(() => FsaClientWindow.SetText(w, c.Id, text));
+                        _clientSignature = "";
+                    }
+                    tb.Leave += (_, _) => Commit();
+                    tb.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter && !multi) { e.SuppressKeyPress = true; Commit(); } };
+                    row.Controls.Add(tb);
+                    _clientControls.Controls.Add(row);
+                    break;
+                }
+            }
+        }
+        if (IsDivertPage(page)) AddDivertHelper(page);
+        _clientControls.ResumeLayout();
+    }
+
+    private bool _updatingValues;
+    private readonly Dictionary<int, string> _clientValues = new();
+
+    private void UpdateClientControlValues(FsaPage page)
+    {
+        _updatingValues = true;
+        try
+        {
+            foreach (var pc in page.Controls)
+            {
+                var ctl = FindClientControl(pc.Control.Id);
+                switch (ctl)
+                {
+                    case CheckBox cb when cb.Checked != pc.Control.Checked: cb.Checked = pc.Control.Checked; break;
+                    case ComboBox combo when !combo.Focused && combo.SelectedIndex != pc.Control.SelectedIndex
+                                             && pc.Control.SelectedIndex < combo.Items.Count:
+                        combo.SelectedIndex = pc.Control.SelectedIndex; break;
+                    case TextBox tb when !tb.Focused && !pc.Control.Password && tb.Text != pc.Control.Text:
+                        tb.Text = pc.Control.Text; _clientValues[pc.Control.Id] = pc.Control.Text; break;
+                    case Button b: b.Enabled = pc.Control.Enabled; break;
+                }
+            }
+        }
+        finally { _updatingValues = false; }
+    }
+
+    private async void PressClient(FsaPageControl pc)
+    {
+        if (!_svc.ClientRunning) { SayResult("The FS Airlines client is not running."); return; }
+        // Fly!: the silent ready check first (booking vs simulator); a mismatch asks before going on
+        if (pc.Control.Id == 8 && !await ReadyToFlyAsync()) { _clientSignature = ""; return; }
+        if (pc.Confirm != null &&
+            MessageBox.Show(this, pc.Confirm, "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+        // commit any edit box the pilot typed in first (the client reads them when its button is pressed)
+        IntPtr w = _svc.ClientWindow;
+        var edits = new List<(int id, string text)>();
+        foreach (Control row in _clientControls.Controls)
+            foreach (Control inner in row.Controls)
+                if (inner is TextBox tb && tb.Tag is FsaPageControl tp
+                    && (!_clientValues.TryGetValue(tp.Control.Id, out var known) || known != tb.Text))
+                {
+                    edits.Add((tp.Control.Id, tb.Text));
+                    _clientValues[tp.Control.Id] = tb.Text;
+                }
+        int id = pc.Control.Id;
+        _ = Task.Run(() =>
+        {
+            foreach (var (eid, text) in edits) FsaClientWindow.SetText(w, eid, text);
+            FsaClientWindow.Click(w, id);   // posted: a press that opens the client's question never waits
+        });
+        _clientSignature = "";
+        _ = Task.Delay(500).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(async () => await PollClientAsync(force: true))); }, TaskScheduler.Default);
+    }
+
+    // =====================================================================
+    // My flight tab
+    // =====================================================================
+
+    private readonly TextBox _flightStatus = StatusBox("Booked flight status");
+    private readonly DisplayListBox _flightList = List("Booked flight", 200);
+    private readonly DisplayListBox _briefingList = List("Briefing", 260);
+    private FsaBriefing? _briefing;
+
+    private TabPage BuildFlightTab()
+    {
+        var page = new TabPage("My flight");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_flightStatus);
+        col.Controls.Add(Heading("Booked flight"));
+        col.Controls.Add(_flightList);
+        col.Controls.Add(Heading("Briefing (from the FS Airlines website)"));
+        col.Controls.Add(_briefingList);
+        var buttons = Row();
+        Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
+        buttons.Controls.Add(B("&Brief me", BriefAsync));
+        buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
+        buttons.Controls.Add(B("Plan in &SimBrief", () => { PlanInSimBrief(); return Task.CompletedTask; }));
+        buttons.Controls.Add(B("Suggest landing &runway", SuggestRunwayAsync));
+        buttons.Controls.Add(B("Load &packages for this flight", async () =>
+        {
+            if (_svc.Booked == null) await RefreshFlightAsync();
+            if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
+            await LoadPackagesAsync(b.Arr, b.AircraftId);
+        }));
+        buttons.Controls.Add(B("&Unload my packages", async () =>
+        {
+            if (_svc.Booked == null) await RefreshFlightAsync();
+            if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
+            await OfferUnloadAsync(b, beforeCancel: false);
+        }));
+        buttons.Controls.Add(B("&Refresh", RefreshFlightAsync));
+        buttons.Controls.Add(B("&Cancel booking", CancelAsync));
+        col.Controls.Add(buttons);
+        page.Controls.Add(col);
+        return page;
+    }
+
+    private async Task RefreshFlightAsync()
+    {
+        _flightStatus.Text = "Loading...";
+        var r = await _svc.LoadBookedFlightAsync();
+        if (!r.Ok || r.Data is not { } b)
+        {
+            _flightStatus.Text = r.Explain() + ".";
+            _flightList.SetLines(Array.Empty<string>());
+            return;
+        }
+        if (_svc.HasLogin) await _svc.TypesAsync();
+        var db = _svc.Airports;
+        var lines = new List<string>
+        {
+            b.Title + (b.InProgressState != null ? $", in progress: {b.InProgressState}" : ""),
+            $"From {FsAirlinesService.AirportName(db, b.Dep)}",
+            $"To {FsAirlinesService.AirportName(db, b.Arr)}",
+        };
+        if (b.Route is { } rt)
+        {
+            lines.Add($"Departs {Hhmm(rt.DepTime)}, arrives {Hhmm(rt.ArrTime)} (block time {Duration(rt.DurationMinutes)})");
+            if (rt.SimRate > 0) lines.Add(FormattableString.Invariant($"Maximum sim rate {rt.SimRate:0.##} times"));
+        }
+        if (b.Aircraft is { } ac)
+            lines.Add(FormattableString.Invariant($"Aircraft {_svc.TypeName(ac)}, {ac.Registration}{(ac.Name.Length > 0 ? $" \"{ac.Name}\"" : "")}, condition {ac.Condition:0} percent, at {ac.Location}"));
+        else lines.Add($"Aircraft number {b.AircraftId}");
+        lines.Add($"Passengers {b.Passengers}" + (b.PaxBusiness + b.PaxFirst > 0
+            ? $" (economy {b.PaxEconomy}, business {b.PaxBusiness}, first {b.PaxFirst})" : ""));
+        lines.Add(FormattableString.Invariant($"Cargo {b.CargoKg:0} kg"));
+        if (b.AircraftId > 0)
+        {
+            var onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
+            if (onBoard.Ok && onBoard.Data != null)
+            {
+                var forHere = onBoard.Data.Where(p => p.Arrival == b.Arr).ToList();
+                lines.Add(onBoard.Data.Count == 0 ? "Packages on board: none"
+                    : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({onBoard.Data.Sum(p => p.SizeKg):N0} kg), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$"));
+            }
+        }
+        if (_svc.Pilot is { } p) lines.Add($"You are at {p.Location}" + (p.Location != b.Dep ? $"; the flight departs {b.Dep}" : ""));
+        _flightList.SetLines(lines);
+        _ = LoadBriefingAsync();
+        _flightStatus.Text = (b.InProgressState != null ? "In progress: " : "Booked: ") + $"{(b.IsCharter ? "charter" : b.Number)}, {b.Dep} to {b.Arr}.";
+    }
+
+    private async Task LoadBriefingAsync()
+    {
+        _briefingList.SetLines(new[] { "Loading the briefing..." });
+        var (briefing, error) = await _svc.GetBriefingAsync();
+        if (IsDisposed) return;
+        _briefing = briefing;
+        if (briefing == null)
+        {
+            _briefingList.SetLines(new[] { (error ?? "No briefing") + "." });
+            _briefingList.AccessibleName = "Briefing";
+            return;
+        }
+        var lines = new List<string>();
+        foreach (var section in briefing.Sections)
+        {
+            lines.Add(section.Heading + ":");
+            lines.AddRange(section.Lines);
+        }
+        _briefingList.SetLines(lines);
+        _briefingList.AccessibleName = $"Briefing, {briefing.Sections.Count} sections";
+    }
+
+    private async Task BriefAsync()
+    {
+        if (_svc.Booked == null) await RefreshFlightAsync();
+        if (_svc.Booked is not { } b) { SayResult(_flightStatus.Text); return; }
+        var db = _svc.Airports;
+        string text = $"{(b.IsCharter ? "Charter flight" : b.Number)}, {FsAirlinesService.AirportName(db, b.Dep)} to {FsAirlinesService.AirportName(db, b.Arr)}."
+                      + (b.InProgressState != null ? $" In progress: {b.InProgressState}." : "");
+        if (b.Route is { } rt) text += $" Departs {Hhmm(rt.DepTime)}, block time {Duration(rt.DurationMinutes)}.";
+        if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
+        text += FormattableString.Invariant($" {b.Passengers} passengers, {b.CargoKg:0} kilograms of cargo.");
+        SayResult(text);
+    }
+
+    private async Task WeatherAsync()
+    {
+        if (_svc.Booked == null) await RefreshFlightAsync();
+        if (_svc.Booked is not { } b) { SayResult(_flightStatus.Text); return; }
+        var dep = await _svc.Api.GetMetarAsync(b.Dep);
+        var arr = await _svc.Api.GetMetarAsync(b.Arr);
+        var lines = _flightList.Items.Cast<object>().Select(o => o.ToString() ?? "").Where(l => !l.StartsWith("METAR ")).ToList();
+        lines.Add($"METAR {b.Dep}: {(dep.Ok && dep.Data?.Length > 0 ? dep.Data : "not available")}");
+        lines.Add($"METAR {b.Arr}: {(arr.Ok && arr.Data?.Length > 0 ? arr.Data : "not available")}");
+        _flightList.SetLines(lines);
+        _flightList.Focus();
+        _flightList.SelectedIndex = lines.Count - 2;
+    }
+
+    private void PlanInSimBrief()
+    {
+        // FS Airlines' own SimBrief link (in the briefing) already carries passengers, cargo and times
+        if (_briefing?.SimBriefUrl is { } link)
+        {
+            Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+            return;
+        }
+        if (_svc.Booked is not { } b) { SayResult("Load your booked flight first."); return; }
+        string airline = b.IsCharter ? "BVI" : new string(b.Number.TakeWhile(char.IsLetter).ToArray());
+        string num = b.IsCharter ? "" : b.Number[airline.Length..];
+        var q = new List<string> { "orig=" + b.Dep, "dest=" + b.Arr };
+        if (b.Aircraft is { } ac && ac.Icao.Length > 0) q.Add("type=" + Uri.EscapeDataString(ac.Icao));
+        if (airline.Length > 0) q.Add("airline=" + Uri.EscapeDataString(airline));
+        if (num.Length > 0) q.Add("fltnum=" + Uri.EscapeDataString(num));
+        if (b.Aircraft is { } a2 && a2.Registration.Length > 0) q.Add("reg=" + Uri.EscapeDataString(a2.Registration));
+        Process.Start(new ProcessStartInfo("https://www.simbrief.com/system/dispatch.php?" + string.Join("&", q)) { UseShellExecute = true });
+    }
+
+    private async Task CancelAsync()
+    {
+        if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
+        if (MessageBox.Show(this, $"Cancel {(b.IsCharter ? "the charter" : b.Number)}, {b.Dep} to {b.Arr}? FS Airlines charges a fine for cancelling.", "FS Airlines",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return; }
+        // packages this pilot loaded onto the booked aircraft: offer to unload them first (they stay on it otherwise)
+        if (await OfferUnloadAsync(b, beforeCancel: true) == false) return;
+        var r = await _svc.PilotCallAsync(p => _svc.Api.CancelFlightAsync(p));
+        SayResult(r.Ok ? FormattableString.Invariant($"Booking cancelled.{(r.Data > 0 ? FormattableString.Invariant($" Fine {r.Data:N0} v$.") : "")}") : r.Explain());
+        await RefreshFlightAsync();
+    }
+
+    // =====================================================================
+    // Book tab
+    // =====================================================================
+
+    private readonly ComboBox _from = Combo("From", 220);
+    private readonly ComboBox _to = Combo("To", 220);
+    private readonly ComboBox _country = Combo("Destination country", 200);
+    private readonly ComboBox _length = Combo("Flight length");
+    private readonly ComboBox _day = Combo("Days");
+    private readonly CheckBox _bookableOnly = new() { Text = "Only flights I can book now", AutoSize = true, Checked = true, FlatStyle = FlatStyle.System };
+    private readonly TextBox _bookStatus = StatusBox("Booking status");
+    private readonly DisplayListBox _routeList = List("Routes", 260);
+    private List<FsaRoute>? _routes;
+    private List<FsaRoute>? _bookable;
+    private List<FsaRoute> _shownRoutes = new();
+    private bool _fillingBook;
+
+    // charter (the website's wizard)
+    private readonly ComboBox _charterAircraft = Combo("Charter aircraft", 460);
+    private readonly TextBox _charterDest = new() { Width = 90, CharacterCasing = CharacterCasing.Upper, MaxLength = 7, AccessibleName = "Charter destination ICAO" };
+    private readonly TextBox _charterDestName = new() { Width = 360, ReadOnly = true, AccessibleName = "Destination airport", BorderStyle = BorderStyle.FixedSingle };
+    private readonly CheckBox _limitPax = new() { Text = "Limit passengers to", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly NumericUpDown _limitPaxValue = new() { Minimum = 0, Maximum = 1000, Width = 80, Enabled = false, AccessibleName = "Passenger limit" };
+    private readonly CheckBox _limitCargo = new() { Text = "Limit cargo to (kg)", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly NumericUpDown _limitCargoValue = new() { Minimum = 0, Maximum = 200000, Increment = 500, Width = 100, Enabled = false, AccessibleName = "Cargo limit in kilograms" };
+    private List<FsaCharterAircraft> _charterList = new();
+    private List<string> _charterTypes = new();
+    private int? _charterPreselect;
+
+    private TabPage BuildBookTab()
+    {
+        var page = new TabPage("Book");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_bookStatus);
+        var f1 = Row();
+        f1.Controls.Add(new Label { Text = "From:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f1.Controls.Add(_from);
+        f1.Controls.Add(new Label { Text = "To:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f1.Controls.Add(_to);
+        f1.Controls.Add(new Label { Text = "Country:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f1.Controls.Add(_country);
+        var f2 = Row();
+        f2.Controls.Add(new Label { Text = "Length:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f2.Controls.Add(_length);
+        f2.Controls.Add(new Label { Text = "Days:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f2.Controls.Add(_day);
+        f2.Controls.Add(_bookableOnly);
+        col.Controls.Add(f1);
+        col.Controls.Add(f2);
+        col.Controls.Add(Heading("Routes"));
+        col.Controls.Add(_routeList);
+        var buttons = Row();
+        var book = new Button { Text = "&Book selected flight", AutoSize = true };
+        book.Click += async (_, _) => await BookSelectedAsync();
+        var move = new Button { Text = "&Move me to the departure airport", AutoSize = true };
+        move.Click += async (_, _) => await TransferAsync(SelectedRoute()?.Dep);
+        var refresh = new Button { Text = "&Refresh", AutoSize = true };
+        refresh.Click += async (_, _) => await LoadRoutesAsync(refresh: true);
+        buttons.Controls.Add(book); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
+        col.Controls.Add(buttons);
+
+        // ---- charter: the website's own wizard, driven from here ----
+        // The aircraft list loads with the tab; this button only re-reads it, keeping the selection.
+        col.Controls.Add(Heading("Book a charter"));
+        var c1 = Row();
+        c1.Controls.Add(new Label { Text = "Aircraft:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); c1.Controls.Add(_charterAircraft);
+        var loadAc = new Button { Text = "Refresh charter aircraft &list", AutoSize = true };
+        loadAc.Click += async (_, _) => await LoadCharterAircraftAsync(speak: true);
+        c1.Controls.Add(loadAc);
+        var c2 = Row();
+        c2.Controls.Add(new Label { Text = "Destination ICAO:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); c2.Controls.Add(_charterDest); c2.Controls.Add(_charterDestName);
+        var c3 = Row();
+        c3.Controls.Add(_limitPax); c3.Controls.Add(_limitPaxValue); c3.Controls.Add(_limitCargo); c3.Controls.Add(_limitCargoValue);
+        var bookCharter = new Button { Text = "Book c&harter", AutoSize = true };
+        bookCharter.Click += async (_, _) => await BookCharterAsync();
+        col.Controls.Add(c1); col.Controls.Add(c2); col.Controls.Add(c3); col.Controls.Add(bookCharter);
+        _limitPax.CheckedChanged += (_, _) => _limitPaxValue.Enabled = _limitPax.Checked;
+        _limitCargo.CheckedChanged += (_, _) => _limitCargoValue.Enabled = _limitCargo.Checked;
+        _charterDest.TextChanged += (_, _) =>
+        {
+            string icao = _charterDest.Text.Trim();
+            var apt = icao.Length >= 3 ? _svc.Airports?.GetAirport(icao) : null;
+            _charterDestName.Text = icao.Length < 3 ? "" : apt != null ? $"{apt.Name}" : "Not found in your navigation database";
+        };
+        page.Controls.Add(col);
+
+        _length.Items.AddRange(new object[] { "Any length", "Under 1 hour", "1 to 3 hours", "3 to 6 hours", "Over 6 hours" });
+        _length.SelectedIndex = 0;
+        _day.Items.AddRange(new object[] { "Any day", "Operating today" });
+        _day.SelectedIndex = 0;
+        foreach (var c in new[] { _from, _to, _country, _length, _day })
+            c.SelectedIndexChanged += (_, _) => { if (!_fillingBook) { if (c == _from) FillToAndCountry(); ApplyRouteFilter(); } };
+        _bookableOnly.CheckedChanged += async (_, _) => await LoadRoutesAsync();
+        _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await BookSelectedAsync(); } };
+        return page;
+    }
+
+    private FsaRoute? SelectedRoute() =>
+        _routeList.SelectedIndex >= 0 && _routeList.SelectedIndex < _shownRoutes.Count ? _shownRoutes[_routeList.SelectedIndex] : null;
+
+    private async Task LoadRoutesAsync(bool refresh = false)
+    {
+        _bookStatus.Text = "Loading routes...";
+        _routes = await _svc.RoutesAsync(refresh);
+        _bookable = null;
+        if (_bookableOnly.Checked)
+        {
+            var login = await _svc.EnsureLoginAsync();
+            if (login.Ok)
+            {
+                var r = await _svc.PilotCallAsync(p => _svc.Api.GetBookableRoutesAsync(p));
+                if (r.Ok) _bookable = r.Data;
+                else if (r.Status != "NOT FOUND") _bookStatus.Text = r.Explain() + ".";
+                if (r.Status == "NOT FOUND") _bookable = new List<FsaRoute>();
+            }
+            else _bookStatus.Text = login.Explain() + ". Showing every route instead.";
+        }
+        if (_routes == null && _bookable == null) { _bookStatus.Text = "Could not load the routes from FS Airlines."; return; }
+        FillFrom();
+        ApplyRouteFilter();
+    }
+
+    private IEnumerable<FsaRoute> RouteSource() => _bookableOnly.Checked && _bookable != null ? _bookable : _routes ?? new List<FsaRoute>();
+
+    private void FillFrom()
+    {
+        _fillingBook = true;
+        string? keep = _from.SelectedItem as string;
+        _from.Items.Clear();
+        string? mine = _svc.Pilot?.Location;
+        _from.Items.Add("Any airport");
+        if (!string.IsNullOrEmpty(mine)) _from.Items.Add($"My airport ({mine})");
+        foreach (var d in RouteSource().Select(r => r.Dep).Distinct().OrderBy(x => x)) _from.Items.Add(d);
+        int idx = keep != null ? _from.Items.IndexOf(keep) : -1;
+        _from.SelectedIndex = idx >= 0 ? idx : (!string.IsNullOrEmpty(mine) ? 1 : 0);
+        _fillingBook = false;
+        FillToAndCountry();
+    }
+
+    private string? FromIcao()
+    {
+        string s = _from.SelectedItem as string ?? "";
+        if (s.StartsWith("Any")) return null;
+        if (s.StartsWith("My airport")) return _svc.Pilot?.Location;
+        return s;
+    }
+
+    private void FillToAndCountry()
+    {
+        _fillingBook = true;
+        string? from = FromIcao();
+        var pool = RouteSource().Where(r => from == null || r.Dep == from).ToList();
+        _to.Items.Clear();
+        _to.Items.Add("Any destination");
+        foreach (var a in pool.Select(r => r.Arr).Distinct().OrderBy(x => x)) _to.Items.Add(a);
+        _to.SelectedIndex = 0;
+        _country.Items.Clear();
+        _country.Items.Add("Any country");
+        foreach (var c in pool.Select(r => r.ArrCountry).Where(c => c.Length > 0).Distinct().OrderBy(x => x)) _country.Items.Add(c);
+        _country.SelectedIndex = 0;
+        _fillingBook = false;
+    }
+
+    private void ApplyRouteFilter()
+    {
+        string? from = FromIcao();
+        string? to = _to.SelectedIndex > 0 ? _to.SelectedItem as string : null;
+        string? country = _country.SelectedIndex > 0 ? _country.SelectedItem as string : null;
+        int len = _length.SelectedIndex;
+        string today = ((int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek).ToString(CultureInfo.InvariantCulture);
+        _shownRoutes = RouteSource()
+            .Where(r => from == null || r.Dep == from)
+            .Where(r => to == null || r.Arr == to)
+            .Where(r => country == null || r.ArrCountry == country)
+            .Where(r => len switch
+            {
+                1 => r.DurationMinutes > 0 && r.DurationMinutes < 60,
+                2 => r.DurationMinutes >= 60 && r.DurationMinutes <= 180,
+                3 => r.DurationMinutes > 180 && r.DurationMinutes <= 360,
+                4 => r.DurationMinutes > 360,
+                _ => true,
+            })
+            .Where(r => _day.SelectedIndex == 0 || r.Days.Length == 0 || r.Days.Contains(today))
+            .OrderBy(r => r.Dep).ThenBy(r => r.DepTime)
+            .ToList();
+        var db = _svc.Airports;
+        _routeList.SetLines(_shownRoutes.Select(r =>
+            $"{r.Number}, {FsAirlinesService.AirportName(db, r.Dep)} to {FsAirlinesService.AirportName(db, r.Arr)}, " +
+            $"{Hhmm(r.DepTime)} to {Hhmm(r.ArrTime)}, {Duration(r.DurationMinutes)}, {DaysText(r.Days)}").ToList());
+        _routeList.AccessibleName = $"Routes, {_shownRoutes.Count} found";
+        if (_bookStatus.Text.StartsWith("Loading")) _bookStatus.Text = _bookableOnly.Checked && _bookable != null
+            ? $"{_shownRoutes.Count} flights you can book." : $"{_shownRoutes.Count} routes.";
+    }
+
+    private async Task BookSelectedAsync()
+    {
+        if (SelectedRoute() is not { } route) { SayResult("Choose a route first."); return; }
+        var acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
+        if (!acs.Ok || acs.Data is not { Count: > 0 } aircraft)
+        {
+            SayResult(acs.Ok || acs.Status == "NOT FOUND" ? $"No aircraft is available for {route.Number}." : acs.Explain());
+            return;
+        }
+        var fleetById = (await _svc.AircraftAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
+        if (_svc.HasLogin) await _svc.TypesAsync();
+        aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
+        using var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft",
+            aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent, fuel {a.FuelKg:0} kg")).ToList(),
+            "&Book");
+        if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+        var ac = aircraft[pick.ChosenIndex];
+        var r = await _svc.PilotCallAsync(p => _svc.Api.BookFlightAsync(p, route.Id, ac.Id));
+        if (r.Ok)
+        {
+            SayResult($"Booked {route.Number}, {route.Dep} to {route.Arr}, with {ac.Registration}." + (string.IsNullOrWhiteSpace(r.Data) ? "" : " " + r.Data));
+            await _svc.LoadBookedFlightAsync();
+            _flightList.SetLines(Array.Empty<string>());
+        }
+        else SayResult(r.Explain() + (string.IsNullOrWhiteSpace(r.Data) ? "." : ": " + r.Data));
+    }
+
+    /// <param name="speak">True when the pilot pressed Refresh: the result is spoken. A load that comes with the
+    /// tab only writes the status box, so it never talks over the screen reader reading the tab.</param>
+    private async Task LoadCharterAircraftAsync(bool speak = false)
+    {
+        int? previous = _charterAircraft.SelectedIndex >= 0 && _charterAircraft.SelectedIndex < _charterList.Count
+            ? _charterList[_charterAircraft.SelectedIndex].Id : null;
+        _bookStatus.Text = "Loading the aircraft you can charter...";
+        var (dep, list, error) = await _svc.CharterAircraftAsync();
+        if (IsDisposed) return;
+        if (list == null || list.Count == 0)
+        {
+            _bookStatus.Text = (error ?? "No aircraft can be chartered from your airport") + ".";
+            _charterList = new();
+            _charterTypes = new();
+            _charterAircraft.Items.Clear();
+            if (speak) SayResult(_bookStatus.Text);
+            return;
+        }
+        var fleet = (await _svc.AircraftAsync())?.ToDictionary(a => a.Id) ?? new Dictionary<int, FsaAircraft>();
+        if (_svc.HasLogin) await _svc.TypesAsync();
+        if (IsDisposed) return;
+        _charterList = list;
+        _charterTypes = new();
+        _charterAircraft.Items.Clear();
+        foreach (var a in list)
+        {
+            string type = fleet.TryGetValue(a.Id, out var full) ? _svc.TypeName(full) : AircraftTypes.Name(a.Icao);
+            _charterTypes.Add(type);
+            _charterAircraft.Items.Add($"{a.Registration}, {type}, condition {a.Condition}, fuel {a.Fuel}" + (a.Operator.Length > 0 ? $", {a.Operator}" : ""));
+        }
+        int pick = FsaCharterPick.Choose(list, _charterPreselect, previous, _svc.SimAircraftIcao);
+        _charterAircraft.SelectedIndex = pick;
+        _charterPreselect = null;
+        string chosen = pick >= 0 ? $" Selected: {list[pick].Registration}, {_charterTypes[pick]}." : " Choose one in the Aircraft list.";
+        _bookStatus.Text = $"{list.Count} aircraft you can charter from {dep ?? "your airport"}.{chosen}";
+        if (speak) SayResult(_bookStatus.Text);
+    }
+
+    private async Task BookCharterAsync()
+    {
+        if (_charterList.Count == 0) await LoadCharterAircraftAsync();
+        if (_charterAircraft.SelectedIndex < 0 || _charterAircraft.SelectedIndex >= _charterList.Count) { SayResult("Choose a charter aircraft first."); _charterAircraft.Focus(); return; }
+        string dest = _charterDest.Text.Trim().ToUpperInvariant();
+        if (dest.Length < 3) { SayResult("Enter the destination's ICAO code."); _charterDest.Focus(); return; }
+        var ac = _charterList[_charterAircraft.SelectedIndex];
+        string acType = _charterAircraft.SelectedIndex < _charterTypes.Count ? _charterTypes[_charterAircraft.SelectedIndex] : ac.Icao;
+        int? pax = _limitPax.Checked ? (int)_limitPaxValue.Value : null;
+        int? cargo = _limitCargo.Checked ? (int)_limitCargoValue.Value : null;
+        string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
+                         + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?";
+        if (MessageBox.Show(this, summary, "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        _bookStatus.Text = "Booking the charter...";
+        var r = await _svc.BookCharterAsync(ac.Id, dest, pax, cargo);
+        // the website may answer with a confirmation step: show its words and ask again
+        while (!r.Booked && r.Confirm is { } pending)
+        {
+            if (MessageBox.Show(this, (pending.Text.Length > 0 ? pending.Text : "FS Airlines asks you to confirm the charter.") + $"\n\nPress Yes to {pending.SubmitLabel}.",
+                    "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                _bookStatus.Text = "Charter not booked.";
+                return;
+            }
+            r = await _svc.ConfirmCharterAsync(pending);
+        }
+        _bookStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
+        SayResult(r.Booked ? $"Charter booked, {ac.Registration} to {dest}. Open My flight for the briefing." : r.Message);
+        if (r.Booked) { _flightList.SetLines(Array.Empty<string>()); _briefingList.SetLines(Array.Empty<string>()); }
+    }
+
+    private async Task TransferAsync(string? icao)
+    {
+        if (string.IsNullOrEmpty(icao)) { SayResult("Choose a route or aircraft first."); return; }
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return; }
+        var p = login.Data!;
+        if (p.Location == icao) { SayResult($"You are already at {icao}."); return; }
+        var cost = await _svc.Api.GetTransferCostAsync(p.Location, icao);
+        string costText = cost.Ok ? FormattableString.Invariant($"{cost.Data:N0} v$") : "an unknown amount";
+        if (MessageBox.Show(this, $"Move from {p.Location} to {icao}? It costs {costText}.", "FS Airlines",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        var r = await _svc.PilotCallAsync(pilot => _svc.Api.TransferPilotAsync(pilot, icao));
+        if (r.Ok)
+        {
+            SayResult($"Moved to {icao}.");
+            await _svc.EnsureLoginAsync(force: true);
+            await LoadRoutesAsync();
+        }
+        else SayResult(r.Explain());
+    }
+
+    // =====================================================================
+    // Fleet tab
+    // =====================================================================
+
+    private readonly ComboBox _fleetFilter = Combo("Fleet", 200);
+    private readonly ComboBox _typeFilter = Combo("Aircraft type", 200);
+    private readonly ComboBox _locationFilter = Combo("Location", 200);
+    private readonly ComboBox _conditionFilter = Combo("Condition", 160);
+    private readonly TextBox _search = new() { Width = 200, AccessibleName = "Search registration or name" };
+    private readonly TextBox _fleetStatus = StatusBox("Fleet status");
+    private readonly DisplayListBox _fleetList = List("Aircraft", 280);
+    private List<FsaAircraft>? _fleet;
+    private List<FsaFleet> _fleets = new();
+    private List<FsaAircraft> _shownAircraft = new();
+    private bool _fillingFleet;
+
+    private TabPage BuildFleetTab()
+    {
+        var page = new TabPage("Fleet");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_fleetStatus);
+        var f1 = Row();
+        f1.Controls.Add(new Label { Text = "Fleet:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f1.Controls.Add(_fleetFilter);
+        f1.Controls.Add(new Label { Text = "Type:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f1.Controls.Add(_typeFilter);
+        f1.Controls.Add(new Label { Text = "Location:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f1.Controls.Add(_locationFilter);
+        var f2 = Row();
+        f2.Controls.Add(new Label { Text = "Condition:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f2.Controls.Add(_conditionFilter);
+        f2.Controls.Add(new Label { Text = "Search:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f2.Controls.Add(_search);
+        col.Controls.Add(f1);
+        col.Controls.Add(f2);
+        col.Controls.Add(Heading("Aircraft"));
+        col.Controls.Add(_fleetList);
+        var buttons = Row();
+        var flights = new Button { Text = "&Flights from this aircraft's airport", AutoSize = true };
+        flights.Click += (_, _) => ShowFlightsFrom(SelectedAircraft()?.Location);
+        var move = new Button { Text = "&Move me to this aircraft", AutoSize = true };
+        move.Click += async (_, _) => await TransferAsync(SelectedAircraft()?.Location);
+        var charterThis = new Button { Text = "&Charter with this aircraft", AutoSize = true };
+        charterThis.Click += async (_, _) =>
+        {
+            if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
+            if (_svc.Pilot is { } p && p.Location.Length > 0 && a.Location != p.Location)
+            {
+                SayResult($"{a.Registration} is at {a.Location} and you are at {p.Location}. Move to {a.Location} first.");
+                return;
+            }
+            _charterPreselect = a.Id;
+            _tabs.SelectedIndex = 2;
+            await LoadCharterAircraftAsync();
+            _charterDest.Focus();
+        };
+        buttons.Controls.Add(charterThis);
+        var details = new Button { Text = "Aircraft &details", AutoSize = true };
+        details.Click += async (_, _) => await ShowAircraftDetailsAsync();
+        buttons.Controls.Add(details);
+        var refresh = new Button { Text = "&Refresh", AutoSize = true };
+        refresh.Click += async (_, _) => await LoadFleetAsync(refresh: true);
+        buttons.Controls.Add(flights); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
+        col.Controls.Add(buttons);
+        page.Controls.Add(col);
+
+        _conditionFilter.Items.AddRange(new object[] { "Any condition", "90 percent or better", "Below 90 percent" });
+        _conditionFilter.SelectedIndex = 0;
+        foreach (var c in new[] { _fleetFilter, _typeFilter, _locationFilter, _conditionFilter })
+            c.SelectedIndexChanged += (_, _) => { if (!_fillingFleet) ApplyFleetFilter(); };
+        _search.TextChanged += (_, _) => ApplyFleetFilter();
+        _fleetList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ShowAircraftDetailsAsync(); } };
+        return page;
+    }
+
+    private FsaAircraft? SelectedAircraft() =>
+        _fleetList.SelectedIndex >= 0 && _fleetList.SelectedIndex < _shownAircraft.Count ? _shownAircraft[_fleetList.SelectedIndex] : null;
+
+    private async Task LoadFleetAsync(bool refresh = false)
+    {
+        _fleetStatus.Text = "Loading fleet...";
+        _fleet = await _svc.AircraftAsync(refresh);
+        if (_svc.HasLogin) await _svc.TypesAsync();   // exact variant names (one page, cached a week)
+        _fleets = await _svc.FleetsAsync() ?? new List<FsaFleet>();
+        if (_fleet == null) { _fleetStatus.Text = "Could not load the fleet from FS Airlines."; return; }
+        if (_svc.Pilot == null && _svc.HasLogin) await _svc.EnsureLoginAsync();
+        _fillingFleet = true;
+        _fleetFilter.Items.Clear();
+        _fleetFilter.Items.Add("All fleets");
+        foreach (var f in _fleets.OrderBy(f => f.Name)) _fleetFilter.Items.Add(f.Name);
+        _fleetFilter.SelectedIndex = 0;
+        _typeFilter.Items.Clear();
+        _typeFilter.Items.Add("All types");
+        foreach (var t in _fleet.Select(_svc.TypeName).Distinct().OrderBy(x => x)) _typeFilter.Items.Add(t);
+        _typeFilter.SelectedIndex = 0;
+        _locationFilter.Items.Clear();
+        _locationFilter.Items.Add("Anywhere");
+        if (_svc.Pilot?.Location is { Length: > 0 } mine) _locationFilter.Items.Add($"At my airport ({mine})");
+        foreach (var l in _fleet.Select(a => a.Location).Where(l => l.Length > 0).Distinct().OrderBy(x => x)) _locationFilter.Items.Add(l);
+        _locationFilter.SelectedIndex = 0;
+        _fillingFleet = false;
+        ApplyFleetFilter();
+        _fleetStatus.Text = $"{_fleet.Count} aircraft in {_fleets.Count} fleets.";
+    }
+
+    private void ApplyFleetFilter()
+    {
+        if (_fleet == null) return;
+        string? fleetName = _fleetFilter.SelectedIndex > 0 ? _fleetFilter.SelectedItem as string : null;
+        int? fleetId = fleetName != null ? _fleets.FirstOrDefault(f => f.Name == fleetName)?.Id : null;
+        string? type = _typeFilter.SelectedIndex > 0 ? _typeFilter.SelectedItem as string : null;
+        string loc = _locationFilter.SelectedItem as string ?? "";
+        string? location = loc.StartsWith("Anywhere") || loc.Length == 0 ? null : loc.StartsWith("At my airport") ? _svc.Pilot?.Location : loc;
+        string q = _search.Text.Trim();
+        _shownAircraft = _fleet
+            .Where(a => fleetId == null || a.FleetId == fleetId)
+            .Where(a => type == null || _svc.TypeName(a) == type)
+            .Where(a => location == null || a.Location == location)
+            .Where(a => _conditionFilter.SelectedIndex switch { 1 => a.Condition >= 90, 2 => a.Condition < 90, _ => true })
+            .Where(a => q.Length == 0 || a.Registration.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(a => a.Location).ThenBy(a => a.Registration)
+            .ToList();
+        var fleetNames = _fleets.ToDictionary(f => f.Id, f => f.Name);
+        _fleetList.SetLines(_shownAircraft.Select(a =>
+            FormattableString.Invariant($"{a.Registration}, {_svc.TypeName(a)}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, at {a.Location}, condition {a.Condition:0} percent") +
+            (fleetNames.TryGetValue(a.FleetId, out var fn) ? $", {fn}" : "")).ToList());
+        _fleetList.AccessibleName = $"Aircraft, {_shownAircraft.Count} found";
+    }
+
+    private async Task ShowAircraftDetailsAsync()
+    {
+        if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
+        _fleetStatus.Text = $"Loading {a.Registration}...";
+        var lines = await _svc.AircraftDetailsAsync(a);
+        _fleetStatus.Text = $"{_fleet?.Count ?? 0} aircraft.";
+        using var dlg = new FsaPickDialog($"{a.Registration} details", "Details", lines, "&Close");
+        dlg.ShowDialog(this);
+    }
+
+    private void ShowFlightsFrom(string? icao)
+    {
+        if (string.IsNullOrEmpty(icao)) { SayResult("Choose an aircraft first."); return; }
+        _tabs.SelectedIndex = 2;
+        void Select()
+        {
+            int i = _from.Items.IndexOf(icao);
+            if (i < 0 && _svc.Pilot?.Location == icao) i = 1;
+            if (i >= 0) _from.SelectedIndex = i;
+            _routeList.Focus();
+        }
+        if (_routes == null) _ = LoadRoutesAsync().ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(Select)); }, TaskScheduler.Default);
+        else Select();
+    }
+
+    // =====================================================================
+    // Reports tab
+    // =====================================================================
+
+    private readonly TextBox _reportStatus = StatusBox("Reports status");
+    private readonly DisplayListBox _reportList = List("Recent flights", 200);
+    private readonly DisplayListBox _reportDetail = List("Report", 220);
+    private List<FsaReportSummary>? _reports;
+
+    private TabPage BuildReportsTab()
+    {
+        var page = new TabPage("Reports");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_reportStatus);
+        col.Controls.Add(Heading("Recent flights (Enter opens the report)"));
+        col.Controls.Add(_reportList);
+        col.Controls.Add(Heading("Report"));
+        col.Controls.Add(_reportDetail);
+        var refresh = new Button { Text = "&Refresh", AutoSize = true };
+        refresh.Click += async (_, _) => await LoadReportsAsync();
+        col.Controls.Add(refresh);
+        page.Controls.Add(col);
+        _reportList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await OpenReportAsync(); } };
+        _reportList.DoubleClick += async (_, _) => await OpenReportAsync();
+        return page;
+    }
+
+    private async Task LoadReportsAsync()
+    {
+        _reportStatus.Text = "Loading...";
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { _reportStatus.Text = login.Explain() + "."; return; }
+        var r = await _svc.Api.GetFlightReportsAsync(login.Data!.PilotId, 20);
+        if (!r.Ok || r.Data == null) { _reportStatus.Text = r.Status == "NOT FOUND" ? "No flight reports yet." : r.Explain() + "."; return; }
+        _reports = r.Data;
+        _reportList.SetLines(_reports.Select(x =>
+            $"{(x.When is DateTime t ? t.ToLocalTime().ToString("d MMM", CultureInfo.InvariantCulture) + ", " : "")}{x.Number}, {x.Dep} to {x.Arr}" +
+            (x.PlannedArr.Length > 0 && x.PlannedArr != x.Arr ? $" (planned {x.PlannedArr})" : "") +
+            FormattableString.Invariant($", rating {x.Rating:0.#} percent, {AircraftTypes.Name(x.AircraftType)}")).ToList());
+        _reportList.AccessibleName = $"Recent flights, {_reports.Count}";
+        _reportStatus.Text = $"{_reports.Count} recent flights.";
+    }
+
+    private async Task OpenReportAsync()
+    {
+        if (_reports == null || _reportList.SelectedIndex < 0 || _reportList.SelectedIndex >= _reports.Count) return;
+        var summary = _reports[_reportList.SelectedIndex];
+        var r = await _svc.Api.GetReportDetailAsync(summary.Id);
+        if (!r.Ok || r.Data is not { } d) { SayResult(r.Explain()); return; }
+        var lines = new List<string>
+        {
+            $"{d.Number}, {d.Dep} to {d.Arr}" + (d.PlannedArr.Length > 0 && d.PlannedArr != d.Arr ? $", planned {d.PlannedArr}" : ""),
+            FormattableString.Invariant($"Rating {d.Rating:0.#} percent"),
+        };
+        lines.AddRange(d.RatingReasons.Count == 0 ? new[] { "No penalties" } : d.RatingReasons.Select(x => "Penalty or event: " + x));
+        if (d.LandingVs is int vs) lines.Add($"Touchdown {Math.Abs(vs)} feet per minute");
+        lines.Add(FormattableString.Invariant($"Flight time {d.Hours:0.0} hours, distance {d.Distance:0} nautical miles"));
+        lines.Add(FormattableString.Invariant($"Passengers {d.Passengers}, cargo {d.CargoKg:0} kg"));
+        lines.Add(FormattableString.Invariant($"Fuel used {d.FuelUsed:0} kg"));
+        lines.Add(FormattableString.Invariant($"Salary {d.Salary:N0} v$, profit {d.Profit:N0} v$"));
+        if (d.SimRate > 0) lines.Add(FormattableString.Invariant($"Sim rate {d.SimRate:0.##}"));
+        if (d.Cheat) lines.Add("Flagged for review by FS Airlines");
+        if (d.Comment.Length > 0) lines.Add("Comment: " + d.Comment);
+        foreach (var (label, value) in d.Extra.Take(25)) lines.Add($"{label}: {value}");
+        _reportDetail.SetLines(lines);
+        _reportDetail.AccessibleName = $"Report for {d.Number}";
+        _reportDetail.Focus();
+        if (_reportDetail.Items.Count > 0) _reportDetail.SelectedIndex = 0;
+    }
+
+    // ---------------- formatting ----------------
+
+    internal static string Hhmm(int t) => t < 0 ? "--:--" : FormattableString.Invariant($"{t / 100:00}:{t % 100:00}");
+
+    internal static string Duration(int minutes) => minutes <= 0 ? "unknown length"
+        : minutes < 60 ? $"{minutes} minutes" : FormattableString.Invariant($"{minutes / 60} h {minutes % 60:00}");
+
+    internal static string DaysText(string days)
+    {
+        if (days.Length == 0 || days == "1234567") return "daily";
+        string[] names = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+        return string.Join(" ", days.Where(char.IsDigit).Select(c => c - '1').Where(i => i is >= 0 and < 7).Select(i => names[i]));
+    }
+}
+
+/// <summary>A one-list chooser (OK / Cancel), Enter picks.</summary>
+internal sealed class FsaPickDialog : Form
+{
+    private readonly DisplayListBox _list;
+    public int ChosenIndex => _list.SelectedIndex;
+
+    public FsaPickDialog(string title, string listName, IReadOnlyList<string> items, string okText)
+    {
+        Text = title;
+        StartPosition = FormStartPosition.CenterParent;
+        Size = new Size(640, 360);
+        _list = new DisplayListBox { Dock = DockStyle.Fill, AccessibleName = $"{listName}, {items.Count}", Font = new Font("Segoe UI", 10f) };
+        _list.SetLines(items);
+        if (items.Count > 0) _list.SelectedIndex = 0;
+        var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
+        Controls.Add(_list);
+        Controls.Add(ok);
+        Controls.Add(cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+}
+
+/// <summary>Friendly names for the ICAO type codes the airline's fleet uses; unknown codes are spoken as they are.</summary>
+internal static class AircraftTypes
+{
+    private static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["A19N"] = "A319neo", ["A20N"] = "A320neo", ["A21N"] = "A321neo", ["A318"] = "A318", ["A319"] = "A319", ["A320"] = "A320", ["A321"] = "A321",
+        ["A332"] = "A330-200", ["A333"] = "A330-300", ["A338"] = "A330-800", ["A339"] = "A330-900", ["A306"] = "A300-600", ["A310"] = "A310",
+        ["A342"] = "A340-200", ["A343"] = "A340-300", ["A345"] = "A340-500", ["A346"] = "A340-600", ["A359"] = "A350-900", ["A35K"] = "A350-1000",
+        ["A388"] = "A380", ["BCS1"] = "A220-100", ["BCS3"] = "A220-300", ["B736"] = "737-600", ["B737"] = "737-700", ["B738"] = "737-800",
+        ["B739"] = "737-900", ["B37M"] = "737 MAX 7", ["B38M"] = "737 MAX 8", ["B39M"] = "737 MAX 9", ["B744"] = "747-400", ["B748"] = "747-8",
+        ["B74F"] = "747 freighter", ["B752"] = "757-200", ["B753"] = "757-300", ["B762"] = "767-200", ["B763"] = "767-300", ["B764"] = "767-400",
+        ["B772"] = "777-200", ["B77L"] = "777-200LR", ["B77W"] = "777-300ER", ["B788"] = "787-8", ["B789"] = "787-9", ["B78X"] = "787-10",
+        ["MD11"] = "MD-11", ["CRJ7"] = "CRJ-700", ["CRJ9"] = "CRJ-900", ["CRJX"] = "CRJ-1000", ["E170"] = "E170", ["E175"] = "E175",
+        ["E190"] = "E190", ["E195"] = "E195", ["DH8D"] = "Dash 8-400", ["AT76"] = "ATR 72-600", ["AT75"] = "ATR 72-500", ["C172"] = "Cessna 172",
+        ["B350"] = "King Air 350", ["GLEX"] = "Global Express", ["GL5T"] = "Global 5000", ["GL7T"] = "Global 7500", ["C700"] = "Citation Longitude",
+    };
+
+    public static string Name(string icao) => string.IsNullOrEmpty(icao) ? "unknown type" : Names.TryGetValue(icao, out var n) ? $"{n} ({icao})" : icao;
+}

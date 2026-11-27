@@ -1,0 +1,73 @@
+namespace FsaCompanion.Services;
+
+/// <summary>A signed-in FSAirlines pilot (<c>pilotLogin</c>).</summary>
+public sealed record FsaPilot(string Token, int PilotId, string Name, string Surname, string Rank, string Location,
+    double Budget, int VaId, string WeightUnit);
+
+/// <summary>A route of the airline (<c>getRouteList</c> / <c>getBookableRoutes</c>).</summary>
+public sealed record FsaRoute(int Id, string Number, string Dep, string DepCountry, string Arr, string ArrCountry,
+    int DepTime, int ArrTime, double SimRate, string Days, double Price, int FlightType, int AircraftId, string AircraftTypes)
+{
+    /// <summary>Block time in minutes from the HHMM times (wrapping midnight); 0 when unknown.</summary>
+    public int DurationMinutes
+    {
+        get
+        {
+            if (DepTime < 0 || ArrTime < 0) return 0;
+            int d = DepTime / 100 * 60 + DepTime % 100, a = ArrTime / 100 * 60 + ArrTime % 100;
+            int m = a - d;
+            if (m <= 0) m += 24 * 60;
+            return m;
+        }
+    }
+}
+
+/// <summary>An aircraft of the airline (<c>getAircraftList</c> / <c>getBookableAircraft</c>).</summary>
+public sealed record FsaAircraft(int Id, string Icao, string Registration, string Name, string Location,
+    double Condition, int FleetId, double FuelKg, int Status, DateTime? LastMaintenance, int TypeId = 0);
+
+/// <summary>An FS Airlines aircraft TYPE (its "acdb" database entry): the exact variant, e.g. "A350-900ULR" for
+/// the A359s BVI flies — the ICAO code alone cannot tell a 747-400 from a 747-400F.</summary>
+public sealed record FsaAircraftType(int Id, string Manufacturer, string Type, int Passengers);
+
+public sealed record FsaFleet(int Id, string Name);
+
+/// <summary>The pilot's booked flight, with its route when it could be found.</summary>
+public sealed record FsaBookedFlight(string Number, string Dep, string Arr, int Passengers, int PaxEconomy, int PaxBusiness,
+    int PaxFirst, double CargoKg, int AircraftId, FsaRoute? Route, FsaAircraft? Aircraft, string? InProgressState = null)
+{
+    /// <summary>A charter has the literal number "CHARTER" and no route.</summary>
+    public bool IsCharter => Number.Equals("CHARTER", StringComparison.OrdinalIgnoreCase);
+    public string Title => IsCharter ? "Charter flight" : $"Flight {Number}";
+}
+
+/// <summary>One line of <c>getFlightReports</c>.</summary>
+public sealed record FsaReportSummary(int Id, string Number, string Dep, string Arr, string PlannedArr, DateTime? When,
+    string AircraftType, double Rating, double Hours, int Passengers, double Distance);
+
+/// <summary><c>getReportDetail</c>, the fields a pilot reads.</summary>
+public sealed record FsaReportDetail(int Id, string Number, string Dep, string Arr, string PlannedArr, double Rating,
+    IReadOnlyList<string> RatingReasons, double Hours, double Distance, int Passengers, double CargoKg, double FuelUsed,
+    double Salary, double Profit, double SimRate, int? LandingVs, string Comment, bool Cheat,
+    IReadOnlyList<(string label, string value)> Extra);
+
+/// <summary>The outcome of one API call: the server's status word plus the data when it succeeded.</summary>
+public sealed record FsaResult<T>(string Status, T? Data, string? Error = null)
+{
+    public bool Ok => Status == "SUCCESS" && Error == null;
+
+    /// <summary>What to tell the pilot when it failed, in their words.</summary>
+    public string Explain() => Error ?? Status switch
+    {
+        "INVALID" or "INVALID API KEY" => "FS Airlines refused the airline's key",
+        "NOT FOUND" => "FS Airlines found nothing",
+        "FLIGHT BOOKED" => "You already have a flight booked",
+        "GROUNDED" => "That aircraft is grounded",
+        "SUSPENDED" => "Your FS Airlines account is suspended",
+        "VA INACTIVE" => "The airline is inactive",
+        "INSUFFICIENT FUNDS" => "You do not have enough money",
+        "RATE LIMIT" or "LIMIT" => "The airline's hourly FS Airlines allowance is used up; try again later",
+        "LOGIN" or "NO TOKEN" or "INVALID TOKEN" => "Your FS Airlines sign-in has expired",
+        _ => $"FS Airlines answered {Status}",
+    };
+}

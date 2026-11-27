@@ -1,0 +1,159 @@
+using FsaCompanion.Infrastructure;
+using Microsoft.Data.Sqlite;
+
+namespace FsaCompanion.NavData;
+
+/// <summary>What the FS Airlines features need from a navigation database: names, positions, runways.</summary>
+public interface IAirportDataProvider
+{
+    bool DatabaseExists { get; }
+    string DatabasePath { get; }
+    Airport? GetAirport(string icao);
+    List<Runway> GetRunways(string icao);
+    List<string> GetNearbyAirportICAOs(double latitude, double longitude, double radiusNm);
+}
+
+/// <summary>
+/// Read-only access to a Little Navmap-schema navigation database — the one MSFS Blind Assist builds with
+/// navdatareader (%APPDATA%\MSFSBlindAssist\databases\fs2024.sqlite or fs2020.sqlite). It is optional: without
+/// one, airports are named by their ICAO code, and the landing-runway suggestion, the nearby-airport list and the
+/// wrong-airport warning are unavailable.
+/// </summary>
+public sealed class NavDatabase : IAirportDataProvider
+{
+    private readonly string _connectionString;
+
+    public bool DatabaseExists { get; }
+    public string DatabasePath { get; }
+
+    public NavDatabase(string path)
+    {
+        DatabasePath = path;
+        DatabaseExists = File.Exists(path);
+        _connectionString = $"Data Source={path};Mode=ReadOnly;Pooling=false;";
+    }
+
+    /// <summary>
+    /// The database to use: the pilot's chosen file, else MSFS Blind Assist's for the simulator that is running,
+    /// else whichever of its two exists (newest first). Null when there is none.
+    /// </summary>
+    public static NavDatabase? Find(string? chosen)
+    {
+        if (!string.IsNullOrWhiteSpace(chosen) && File.Exists(chosen)) return new NavDatabase(chosen);
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var folders = new[] { Path.Combine(appData, "MSFSBlindAssist", "databases"), Path.Combine(appData, "FBWBA", "databases") };
+        bool fs2024Running = System.Diagnostics.Process.GetProcessesByName("FlightSimulator2024").Length > 0;
+        var names = fs2024Running ? new[] { "fs2024.sqlite", "fs2020.sqlite" } : new[] { "fs2020.sqlite", "fs2024.sqlite" };
+        bool simRunning = fs2024Running || System.Diagnostics.Process.GetProcessesByName("FlightSimulator").Length > 0;
+        var found = folders.SelectMany(f => names.Select(n => new FileInfo(Path.Combine(f, n)))).Where(f => f.Exists).ToList();
+        if (found.Count == 0) return null;
+        // the running sim's database wins; with no sim running, the most recently built one
+        var pick = simRunning ? found[0] : found.OrderByDescending(f => f.LastWriteTimeUtc).First();
+        Log.Info("NavData", $"using {pick.FullName}");
+        return new NavDatabase(pick.FullName);
+    }
+
+    public Airport? GetAirport(string icao)
+    {
+        if (!DatabaseExists || string.IsNullOrWhiteSpace(icao)) return null;
+        try
+        {
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = @"SELECT ident, icao, name, city, country, laty, lonx, altitude, mag_var FROM airport
+                                WHERE UPPER(icao) = UPPER(@i) OR UPPER(ident) = UPPER(@i) LIMIT 1";
+            cmd.Parameters.AddWithValue("@i", icao);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return null;
+            string code = r["icao"] is string s && s.Length > 0 ? s : r["ident"]?.ToString() ?? icao;
+            return new Airport(code, r["name"]?.ToString() ?? "", r["city"]?.ToString() ?? "", r["country"]?.ToString() ?? "",
+                D(r["laty"]), D(r["lonx"]), D(r["altitude"]), D(r["mag_var"]));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"GetAirport({icao}): {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>One entry per runway END ("09L" and "27R" separately), with its true heading, length in feet and
+    /// ILS (airport-scoped, so a shared ILS ident at another airport is never taken).</summary>
+    public List<Runway> GetRunways(string icao)
+    {
+        var list = new List<Runway>();
+        if (!DatabaseExists || string.IsNullOrWhiteSpace(icao)) return list;
+        try
+        {
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = @"
+                SELECT re.name, re.heading, re.laty, re.lonx, re.altitude, re.offset_threshold, r.length, r.width, r.surface,
+                       (SELECT i.frequency FROM ils i WHERE i.ident = re.ils_ident AND i.loc_airport_ident = @i LIMIT 1) AS ils_freq,
+                       (SELECT i.gs_pitch FROM ils i WHERE i.ident = re.ils_ident AND i.loc_airport_ident = @i LIMIT 1) AS ils_gs
+                FROM runway r
+                JOIN airport a ON a.airport_id = r.airport_id
+                JOIN runway_end re ON re.runway_end_id IN (r.primary_end_id, r.secondary_end_id)
+                WHERE UPPER(a.icao) = UPPER(@i) OR UPPER(a.ident) = UPPER(@i)
+                ORDER BY re.name";
+            cmd.Parameters.AddWithValue("@i", icao);
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read())
+            {
+                double freq = rd["ils_freq"] is DBNull ? 0 : D(rd["ils_freq"]) / 1000.0;
+                list.Add(new Runway
+                {
+                    AirportICAO = icao.ToUpperInvariant(),
+                    RunwayID = rd["name"]?.ToString() ?? "",
+                    Heading = D(rd["heading"]),
+                    StartLat = D(rd["laty"]),
+                    StartLon = D(rd["lonx"]),
+                    ThresholdElevation = D(rd["altitude"]),
+                    ThresholdOffset = D(rd["offset_threshold"]),
+                    Length = D(rd["length"]),
+                    Width = D(rd["width"]),
+                    ILSFreq = freq,
+                    ILSHasGlideslope = freq > 0 && rd["ils_gs"] is not DBNull && D(rd["ils_gs"]) > 0,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"GetRunways({icao}): {ex.Message}");
+        }
+        return list;
+    }
+
+    public List<string> GetNearbyAirportICAOs(double latitude, double longitude, double radiusNm)
+    {
+        var list = new List<string>();
+        if (!DatabaseExists) return list;
+        try
+        {
+            double latDelta = radiusNm / 60.0;
+            double lonDelta = radiusNm / (60.0 * Math.Max(0.01, Math.Cos(latitude * Math.PI / 180.0)));
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = @"SELECT COALESCE(NULLIF(icao, ''), ident) AS code FROM airport
+                                WHERE laty BETWEEN @a AND @b AND lonx BETWEEN @c AND @d
+                                ORDER BY ABS(laty - @lat) + ABS(lonx - @lon)";
+            cmd.Parameters.AddWithValue("@a", latitude - latDelta);
+            cmd.Parameters.AddWithValue("@b", latitude + latDelta);
+            cmd.Parameters.AddWithValue("@c", longitude - lonDelta);
+            cmd.Parameters.AddWithValue("@d", longitude + lonDelta);
+            cmd.Parameters.AddWithValue("@lat", latitude);
+            cmd.Parameters.AddWithValue("@lon", longitude);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) if (r["code"]?.ToString() is { Length: > 0 } code) list.Add(code);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"GetNearbyAirportICAOs: {ex.Message}");
+        }
+        return list;
+    }
+
+    private static double D(object? o) => o == null || o is DBNull ? 0 : Convert.ToDouble(o, System.Globalization.CultureInfo.InvariantCulture);
+}

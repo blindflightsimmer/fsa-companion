@@ -1,0 +1,294 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace FsaCompanion.Services;
+
+public enum FsaControlKind { Button, CheckBox, ComboBox, Edit, Other }
+
+/// <summary>One live control of the FSAirlines client window.</summary>
+public sealed record FsaControl(int Id, FsaControlKind Kind, string Text, Rectangle Bounds, bool Enabled,
+    bool Checked, bool Password, IReadOnlyList<string> Items, int SelectedIndex);
+
+/// <summary>
+/// The FSAirlines client (v2.6.2) window, from outside: a 600x380 native MFC window whose children are real Win32
+/// controls (owner-drawn Buttons, check boxes, ComboBoxes, Edits) while every label and value is PAINTED. Controls are
+/// read and driven with plain window messages (BM_CLICK, WM_GETTEXT/WM_SETTEXT, CB_SETCURSEL + CBN_SELCHANGE) — no
+/// focus change, no injection, nothing written to the program. Coordinates are relative to the window's top-left,
+/// which is also the origin of <see cref="Capture"/>.
+/// </summary>
+public static class FsaClientWindow
+{
+    public const string ProcessName = "FSAirlines";
+
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lParam);
+    private delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr h);
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr h);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
+    // Every message to the client is either POSTED (presses: never wait — a press that opens the client's own
+    // modal question would otherwise hold BA's thread until somebody answered it, freezing both programs, as it
+    // did on Exit) or SENT WITH A TIMEOUT (reads: a busy or hung client costs at most TimeoutMs, never a freeze).
+    private const uint SMTO_ABORTIFHUNG = 0x2, SMTO_ERRORONEXIT = 0x20, TimeoutMs = 250;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, StringBuilder l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
+
+    private static IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l) =>
+        SendMessageTimeout(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, TimeoutMs, out var r) == IntPtr.Zero ? IntPtr.Zero : r;
+    private static IntPtr SendMessage(IntPtr h, uint m, IntPtr w, StringBuilder l) =>
+        SendMessageTimeout(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, TimeoutMs, out var r) == IntPtr.Zero ? IntPtr.Zero : r;
+    private static IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l) =>
+        SendMessageTimeout(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, TimeoutMs, out var r) == IntPtr.Zero ? IntPtr.Zero : r;
+
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+
+    private const uint WM_GETTEXT = 0x000D, WM_GETTEXTLENGTH = 0x000E, WM_SETTEXT = 0x000C, WM_COMMAND = 0x0111;
+    private const uint BM_CLICK = 0x00F5, BM_GETCHECK = 0x00F0;
+    private const uint CB_GETCOUNT = 0x0146, CB_GETCURSEL = 0x0147, CB_GETLBTEXT = 0x0148, CB_GETLBTEXTLEN = 0x0149, CB_SETCURSEL = 0x014E;
+    private const int CBN_SELCHANGE = 1, EN_CHANGE = 0x0300, EN_KILLFOCUS = 0x0200;
+    private const int BS_TYPEMASK = 0xF, BS_CHECKBOX = 2, BS_AUTOCHECKBOX = 3, ES_PASSWORD = 0x20;
+
+    /// <summary>The client's main window, or zero when it is not running.</summary>
+    public static IntPtr Find()
+    {
+        foreach (var p in Process.GetProcessesByName(ProcessName))
+        {
+            try { if (p.MainWindowHandle != IntPtr.Zero) return p.MainWindowHandle; }
+            catch (InvalidOperationException) { }
+            finally { p.Dispose(); }
+        }
+        return IntPtr.Zero;
+    }
+
+    public static bool IsRunning() => Find() != IntPtr.Zero;
+
+    public static bool IsAlive(IntPtr h) => h != IntPtr.Zero && IsWindow(h);
+
+    /// <summary>All child controls; <paramref name="visibleOnly"/> keeps only what the page is showing.</summary>
+    public static List<FsaControl> Controls(IntPtr main, bool visibleOnly = true)
+    {
+        var list = new List<FsaControl>();
+        if (!IsAlive(main)) return list;
+        GetWindowRect(main, out var mr);
+        EnumChildWindows(main, (h, _) =>
+        {
+            if (GetParent(h) != main) return true;
+            if (visibleOnly && !IsWindowVisible(h)) return true;
+            var cls = new StringBuilder(64);
+            GetClassName(h, cls, 64);
+            int style = GetWindowLong(h, -16);
+            GetWindowRect(h, out var r);
+            var bounds = new Rectangle(r.L - mr.L, r.T - mr.T, r.R - r.L, r.B - r.T);
+            int id = GetDlgCtrlID(h);
+            string c = cls.ToString();
+            FsaControlKind kind = c switch
+            {
+                "Button" => (style & BS_TYPEMASK) is BS_CHECKBOX or BS_AUTOCHECKBOX ? FsaControlKind.CheckBox : FsaControlKind.Button,
+                "ComboBox" => FsaControlKind.ComboBox,
+                "Edit" => FsaControlKind.Edit,
+                _ => FsaControlKind.Other,
+            };
+            bool password = kind == FsaControlKind.Edit && (style & ES_PASSWORD) != 0;
+            var items = new List<string>();
+            int sel = -1;
+            if (kind == FsaControlKind.ComboBox)
+            {
+                int n = (int)SendMessage(h, CB_GETCOUNT, IntPtr.Zero, IntPtr.Zero);
+                for (int i = 0; i < n && i < 100; i++)
+                {
+                    // CB_GETLBTEXT takes no buffer size: a length call that timed out (0) or failed (-1) must not size
+                    // the buffer, or the text call that does get through writes past its end
+                    int len = (int)SendMessage(h, CB_GETLBTEXTLEN, (IntPtr)i, IntPtr.Zero);
+                    if (len <= 0 || len > 1024) { items.Add(""); continue; }
+                    var sb = new StringBuilder(len + 16);
+                    SendMessage(h, CB_GETLBTEXT, (IntPtr)i, sb);
+                    items.Add(sb.ToString());
+                }
+                sel = (int)SendMessage(h, CB_GETCURSEL, IntPtr.Zero, IntPtr.Zero);
+            }
+            list.Add(new FsaControl(id, kind, password ? "" : Text(h), bounds, IsWindowEnabled(h),
+                kind == FsaControlKind.CheckBox && (int)SendMessage(h, BM_GETCHECK, IntPtr.Zero, IntPtr.Zero) == 1,
+                password, items, sel));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    private static string Text(IntPtr h)
+    {
+        int len = (int)SendMessage(h, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero);
+        if (len <= 0) return "";
+        var sb = new StringBuilder(len + 2);
+        SendMessage(h, WM_GETTEXT, (IntPtr)(len + 1), sb);
+        return sb.ToString();
+    }
+
+    /// <summary>A press, exactly as a mouse click on the button would make it (and a toggle on a check box).</summary>
+    public static bool Click(IntPtr main, int id)
+    {
+        var h = GetDlgItem(main, id);
+        if (h == IntPtr.Zero || !IsWindowVisible(h)) return false;
+        return PostMessage(h, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    /// <summary>Types into an edit box: the text plus the change/leave notifications its owner listens for.</summary>
+    public static bool SetText(IntPtr main, int id, string text)
+    {
+        var h = GetDlgItem(main, id);
+        if (h == IntPtr.Zero) return false;
+        SendMessage(h, WM_SETTEXT, IntPtr.Zero, text);
+        PostMessage(main, WM_COMMAND, (IntPtr)((EN_CHANGE << 16) | (id & 0xFFFF)), h);
+        PostMessage(main, WM_COMMAND, (IntPtr)((EN_KILLFOCUS << 16) | (id & 0xFFFF)), h);
+        return true;
+    }
+
+    public static string GetText(IntPtr main, int id)
+    {
+        var h = GetDlgItem(main, id);
+        return h == IntPtr.Zero ? "" : Text(h);
+    }
+
+    /// <summary>Picks a dropdown entry and tells the owner, as a real selection would.</summary>
+    public static bool SelectIndex(IntPtr main, int id, int index)
+    {
+        var h = GetDlgItem(main, id);
+        if (h == IntPtr.Zero) return false;
+        SendMessage(h, CB_SETCURSEL, (IntPtr)index, IntPtr.Zero);
+        PostMessage(main, WM_COMMAND, (IntPtr)((CBN_SELCHANGE << 16) | (id & 0xFFFF)), h);
+        return true;
+    }
+
+    /// <summary>The window as drawn (PrintWindow renders it even when covered), 24-bit.</summary>
+    public static Bitmap? Capture(IntPtr main)
+    {
+        if (!IsAlive(main) || !GetWindowRect(main, out var r)) return null;
+        int w = r.R - r.L, h = r.B - r.T;
+        if (w < 50 || h < 50) return null;
+        var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr dc = g.GetHdc();
+            try { PrintWindow(main, dc, 2); }
+            finally { g.ReleaseHdc(dc); }
+        }
+        return bmp;
+    }
+
+    // ---------------- the client's own message boxes ----------------
+
+    /// <summary>A message box the client has open ("Abort flight?"): its text and its buttons.</summary>
+    public sealed record FsaDialog(IntPtr Handle, string Title, string Text, IReadOnlyList<(IntPtr handle, string label)> Buttons);
+
+    /// <summary>The client's open message box (a visible #32770 window of its process), or null.</summary>
+    public static FsaDialog? FindDialog(IntPtr main)
+    {
+        if (!IsAlive(main)) return null;
+        GetWindowThreadProcessId(main, out uint pid);
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            if (h == main || !IsWindowVisible(h)) return true;
+            GetWindowThreadProcessId(h, out uint p);
+            if (p != pid) return true;
+            var cls = new StringBuilder(64);
+            GetClassName(h, cls, 64);
+            if (cls.ToString() != "#32770") return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        if (found == IntPtr.Zero) return null;
+        var texts = new List<string>();
+        var buttons = new List<(IntPtr, string)>();
+        EnumChildWindows(found, (c, _) =>
+        {
+            if (!IsWindowVisible(c)) return true;
+            var cls = new StringBuilder(64);
+            GetClassName(c, cls, 64);
+            string t = Text(c).Replace("&", "").Trim();
+            if (t.Length == 0) return true;
+            if (cls.ToString() == "Button") buttons.Add((c, t));
+            else if (cls.ToString() is "Static" or "Edit") texts.Add(t);
+            return true;
+        }, IntPtr.Zero);
+        return new FsaDialog(found, Text(found), string.Join(" ", texts), buttons);
+    }
+
+    /// <summary>Presses a button of the client's message box (posted, never waited on).</summary>
+    public static bool PressDialogButton(IntPtr button) => IsWindow(button) && PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+
+    // ---------------- accessibility labels on the client itself ----------------
+
+    [ComImport, Guid("6E26E776-04F0-495d-80E4-3330352E3169"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAccPropServices
+    {
+        void SetPropValue(IntPtr pIDString, int dwIDStringLen, Guid idProp, object var);
+        void SetPropServer(IntPtr pIDString, int dwIDStringLen, IntPtr paProps, int cProps, IntPtr pServer, int annoScope);
+        void ClearProps(IntPtr pIDString, int dwIDStringLen, IntPtr paProps, int cProps);
+        void SetHwndProp(IntPtr hwnd, uint idObject, uint idChild, Guid idProp, object var);
+        void SetHwndPropStr(IntPtr hwnd, uint idObject, uint idChild, Guid idProp, [MarshalAs(UnmanagedType.LPWStr)] string str);
+    }
+
+    private static readonly Guid CLSID_AccPropServices = new("b5f8350b-0548-48b1-a6ee-88bd00b4a5e7");
+    private static readonly Guid PROPID_ACC_NAME = new("608d3df8-8128-4aa7-a428-f55e49267291");
+    private static readonly Guid PROPID_ACC_ROLE = new("cb905ff2-7bd1-4c05-b3c8-e6c241364d70");
+    private const uint OBJID_CLIENT = 0xFFFFFFFC, CHILDID_SELF = 0;
+    private const int ROLE_PUSHBUTTON = 0x2B, ROLE_CHECKBUTTON = 0x2C;
+
+    /// <summary>
+    /// Gives the client's own controls proper names and roles through Windows' Dynamic Annotation (oleacc
+    /// IAccPropServices) — the documented way for one program to correct another's accessible names. The client
+    /// is not modified; the annotation lives with the window and is gone when it closes.
+    /// </summary>
+    public static int Relabel(IntPtr main, IEnumerable<(int id, string name, bool isCheckBox, bool isButton)> labels)
+    {
+        if (!IsAlive(main)) return 0;
+        int done = 0;
+        IAccPropServices? svc = null;
+        try
+        {
+            var t = Type.GetTypeFromCLSID(CLSID_AccPropServices);
+            if (t == null) return 0;
+            svc = (IAccPropServices?)Activator.CreateInstance(t);
+            if (svc == null) return 0;
+            foreach (var (id, name, isCheck, isButton) in labels)
+            {
+                var h = GetDlgItem(main, id);
+                if (h == IntPtr.Zero) continue;
+                try
+                {
+                    if (!string.IsNullOrEmpty(name)) svc.SetHwndPropStr(h, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_NAME, name);
+                    if (isCheck) svc.SetHwndProp(h, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_ROLE, ROLE_CHECKBUTTON);
+                    else if (isButton) svc.SetHwndProp(h, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_ROLE, ROLE_PUSHBUTTON);
+                    done++;
+                }
+                catch (COMException) { }
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            FsaCompanion.Infrastructure.Log.Warn("fsairlines", $"relabel failed: {ex.Message}");
+        }
+        finally
+        {
+            if (svc != null) Marshal.ReleaseComObject(svc);
+        }
+        return done;
+    }
+}

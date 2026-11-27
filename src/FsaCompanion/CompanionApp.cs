@@ -1,0 +1,131 @@
+using FsaCompanion.Accessibility;
+using FsaCompanion.Forms;
+using FsaCompanion.Infrastructure;
+using FsaCompanion.NavData;
+using FsaCompanion.Services;
+using FsaCompanion.Sim;
+
+namespace FsaCompanion;
+
+/// <summary>
+/// Puts the pieces together: speech, the SimConnect link, the optional navigation database, the FS Airlines
+/// service (client reader, log watcher, penalty guard, website/API) and the main window with its hotkeys.
+/// </summary>
+internal sealed class CompanionApp
+{
+    private ScreenReaderAnnouncer _announcer = null!;
+    private SimConnectManager _sim = null!;
+    private FsAirlinesService _service = null!;
+    private FsAirlinesForm _form = null!;
+    private GlobalHotkeys? _hotkeys;
+    private NavDatabase? _nav;
+
+    public Form CreateMainWindow()
+    {
+        _announcer = new ScreenReaderAnnouncer(IntPtr.Zero);
+        _sim = new SimConnectManager();
+        _nav = NavDatabase.Find(SettingsManager.Current.NavDatabasePath);
+        _service = new FsAirlinesService(_announcer, _sim, () => _nav);
+        _form = new FsAirlinesForm(_service, _announcer);
+
+        _form.SettingsRequested += OpenSettings;
+        _form.Shown += (_, _) => OnStarted();
+        _form.FormClosed += (_, _) => Shutdown();
+        _sim.ConnectionChanged += connected =>
+        {
+            if (!connected) return;
+            if (_nav == null) _nav = NavDatabase.Find(SettingsManager.Current.NavDatabasePath);   // the sim's own database, now it is known
+            _service.Refresh();
+        };
+        return _form;
+    }
+
+    private void OnStarted()
+    {
+        _service.Start();
+        _sim.Start();
+        ApplyHotkeys(announceProblems: true);
+
+        if (!SettingsManager.Current.FirstRunDone)
+        {
+            bool imported = SettingsManager.TryImportFromBlindAssist();
+            SettingsManager.Current.FirstRunDone = true;
+            SettingsManager.Save();
+            if (imported)
+            {
+                _announcer.AnnounceWithQueue("Your FS Airlines sign-in was brought over from MSFS Blind Assist.");
+                _service.SignOut();
+                _service.Refresh();
+            }
+            else
+            {
+                // first launch with nothing to import: open Settings so the sign-in is the first thing they see
+                _form.BeginInvoke(new Action(OpenSettings));
+            }
+        }
+    }
+
+    private void ApplyHotkeys(bool announceProblems)
+    {
+        _hotkeys?.Dispose();
+        _hotkeys = null;
+        if (!SettingsManager.Current.GlobalHotkeys) return;
+        _hotkeys = new GlobalHotkeys();
+        _hotkeys.ShowPressed += () => _form.BringForward();
+        _hotkeys.StatusPressed += () => _ = AnnounceStatusAsync();
+        var taken = _hotkeys.Register();
+        if (announceProblems && taken.Count > 0)
+            _announcer.AnnounceWithQueue($"{string.Join(" and ", taken)} {(taken.Count == 1 ? "is" : "are")} already used by another program, so FSA Companion cannot use {(taken.Count == 1 ? "it" : "them")}.");
+    }
+
+    private void OpenSettings()
+    {
+        string oldUser = SettingsManager.Current.FsAirlinesUsername, oldPw = SettingsManager.Current.FsAirlinesPasswordProtected;
+        using var dlg = new SettingsForm(SettingsManager.Current);
+        if (dlg.ShowDialog(_form) != DialogResult.OK) return;
+        var s = SettingsManager.Current;
+        _announcer.SetAnnouncementMode(s.AnnouncementMode == "SAPI" ? AnnouncementMode.SAPI : AnnouncementMode.ScreenReader);
+        _nav = NavDatabase.Find(s.NavDatabasePath);
+        ApplyHotkeys(announceProblems: true);
+        if (s.FsAirlinesUsername != oldUser || s.FsAirlinesPasswordProtected != oldPw) _service.SignOut();   // a changed sign-in must sign in afresh
+        _service.Refresh();
+    }
+
+    /// <summary>Ctrl+Alt+Shift+S: one sentence — client state, its page, the flight's phase and penalties, the booked flight.</summary>
+    private async Task AnnounceStatusAsync()
+    {
+        var parts = new List<string>
+        {
+            _service.ClientRunning ? "FS Airlines client running" : "FS Airlines client not running",
+            _sim.IsConnected ? "simulator connected" : "simulator not connected",
+        };
+        if (_service.ClientRunning)
+        {
+            var page = await _service.ReadPageAsync(3000);
+            if (page != null && page.Title.Length > 0) parts.Add($"page {page.Title}");
+            if (page?.Title == "Flying")
+            {
+                string? state = page.Lines.FirstOrDefault(l => l.Label == "Flight State")?.Text;
+                if (state != null) parts.Add(state);
+                if (page.PenaltyLines.Count > 0) parts.Add("penalties: " + string.Join(", ", page.PenaltyLines));
+            }
+        }
+        if (_service.HasLogin)
+        {
+            var booked = _service.Booked != null
+                ? new FsaResult<FsaBookedFlight>("SUCCESS", _service.Booked)
+                : await _service.LoadBookedFlightAsync();
+            parts.Add(booked.Ok && booked.Data is { } b ? $"booked {b.Number}, {b.Dep} to {b.Arr}" : booked.Explain().ToLowerInvariant());
+        }
+        else parts.Add("not signed in to FS Airlines");
+        _announcer.AnnounceImmediate(string.Join(". ", parts) + ".");
+    }
+
+    private void Shutdown()
+    {
+        _hotkeys?.Dispose();
+        _service.Dispose();
+        _sim.Dispose();
+        _announcer.Dispose();
+    }
+}

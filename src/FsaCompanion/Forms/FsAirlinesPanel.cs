@@ -1,0 +1,130 @@
+using FsaCompanion.Services;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Forms;
+
+/// <summary>
+/// The FS Airlines tab of the Settings dialog. The airline
+/// defaults to BVI virtual and its key (blank fields mean "use the default"); the username and password are only
+/// needed for the website features (booked flight, booking, reports) — the password is stored DPAPI-protected.
+/// Status lines are read-only TextBoxes so they are in the tab order (the VATSIM panel's rule).
+/// </summary>
+public class FsAirlinesPanel : UserControl
+{
+    private readonly CheckBox _events = new() { Text = "Speak FS Airlines flight events (phases, touchdown, report)", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _guard = new() { Text = "Warn before FS Airlines penalties (taxi speed, 250 knots below 10,000 feet, low altitude, sim rate, parking brake)", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _report = new() { Text = "Speak the flight report after it is uploaded", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _labels = new() { Text = "Fix the FS Airlines client's screen reader labels", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly TextBox _vaId = new() { Width = 120, AccessibleName = "Airline ID (blank for BVI virtual)" };
+    private readonly TextBox _key = new() { Width = 260, AccessibleName = "Airline API key (blank for the built-in BVI key)" };
+    private readonly TextBox _user = new() { Width = 260, AccessibleName = "FS Airlines username" };
+    private readonly TextBox _password = new() { Width = 260, UseSystemPasswordChar = true, AccessibleName = "FS Airlines password" };
+    private readonly Button _test = new() { Text = "&Test connection and sign-in", AutoSize = true };
+    private readonly TextBox _status = new() { Width = 520, ReadOnly = true, AccessibleName = "Connection status", Text = "Not tested." };
+    private string _storedPassword = "";
+    private bool _passwordEdited;
+
+    public FsAirlinesPanel()
+    {
+        AutoScroll = true;
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(12) };
+        Label L(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(3, 10, 3, 0) };
+        flow.Controls.Add(new Label
+        {
+            Text = "FSA Companion reads the FS Airlines client, speaks its events and warns before its penalties. " +
+                   "Your FS Airlines username and password are only needed for your booked flight, booking, packages, fleet and reports.",
+            AutoSize = true, MaximumSize = new Size(520, 0),
+        });
+        flow.Controls.Add(_events);
+        flow.Controls.Add(_guard);
+        flow.Controls.Add(_report);
+        flow.Controls.Add(_labels);
+        flow.Controls.Add(L("Airline ID (blank for BVI virtual):"));
+        flow.Controls.Add(_vaId);
+        flow.Controls.Add(L("Airline API key (blank for the built-in BVI key):"));
+        flow.Controls.Add(_key);
+        flow.Controls.Add(L("FS Airlines username:"));
+        flow.Controls.Add(_user);
+        flow.Controls.Add(L("FS Airlines password:"));
+        flow.Controls.Add(_password);
+        flow.Controls.Add(_test);
+        flow.Controls.Add(_status);
+        Controls.Add(flow);
+
+        _password.TextChanged += (_, _) => _passwordEdited = true;
+        _test.Click += async (_, _) => await TestAsync();
+    }
+
+    public void LoadFrom(UserSettings s)
+    {
+        _events.Checked = s.FsAirlinesSpeakEvents;
+        _guard.Checked = s.FsAirlinesPenaltyGuard;
+        _report.Checked = s.FsAirlinesSpeakReport;
+        _labels.Checked = s.FsAirlinesFixClientLabels;
+        _vaId.Text = s.FsAirlinesVaId > 0 ? s.FsAirlinesVaId.ToString() : "";
+        _key.Text = s.FsAirlinesApiKey;
+        _user.Text = s.FsAirlinesUsername;
+        _storedPassword = s.FsAirlinesPasswordProtected;
+        _password.Text = string.IsNullOrEmpty(_storedPassword) ? "" : "        ";
+        _passwordEdited = false;
+    }
+
+    public bool Validate(out string error, out Control? focus)
+    {
+        error = ""; focus = null;
+        if (_vaId.Text.Trim().Length > 0 && (!int.TryParse(_vaId.Text.Trim(), out int id) || id <= 0))
+        {
+            error = "The airline ID must be a number, or blank for BVI virtual.";
+            focus = _vaId;
+            return false;
+        }
+        return true;
+    }
+
+    public void ApplyTo(UserSettings s)
+    {
+        s.FsAirlinesSpeakEvents = _events.Checked;
+        s.FsAirlinesPenaltyGuard = _guard.Checked;
+        s.FsAirlinesSpeakReport = _report.Checked;
+        s.FsAirlinesFixClientLabels = _labels.Checked;
+        s.FsAirlinesVaId = int.TryParse(_vaId.Text.Trim(), out int id) && id > 0 ? id : 0;
+        s.FsAirlinesApiKey = _key.Text.Trim();
+        s.FsAirlinesUsername = _user.Text.Trim();
+        s.FsAirlinesPasswordProtected = PasswordToStore();
+    }
+
+    private string PasswordToStore() =>
+        !_passwordEdited ? _storedPassword : _password.Text.Length == 0 ? "" : FsaSecret.Protect(_password.Text);
+
+    /// <summary>One airline call with the entered key, then a sign-in if a username is given. Uses the values in
+    /// the boxes (not yet saved).</summary>
+    private async Task TestAsync()
+    {
+        _test.Enabled = false;
+        _status.Text = "Testing...";
+        try
+        {
+            int va = int.TryParse(_vaId.Text.Trim(), out int id) && id > 0 ? id : FsaDefaults.VaId;
+            string key = _key.Text.Trim().Length > 0 ? _key.Text.Trim() : FsaDefaults.ApiKey;
+            var api = new FsaApiClient(() => (va, key));
+            var airline = await api.GetAirlineNameAsync();
+            if (!airline.Ok) { _status.Text = airline.Explain() + "."; return; }
+            string msg = $"Connected to {airline.Data}.";
+            if (_user.Text.Trim().Length > 0)
+            {
+                string pw = _passwordEdited ? _password.Text : FsaSecret.Unprotect(_storedPassword);
+                var login = await api.LoginAsync(_user.Text.Trim(), pw);
+                msg += login.Ok && login.Data != null
+                    ? $" Signed in as {login.Data.Name} {login.Data.Surname}, {login.Data.Rank}, at {login.Data.Location}."
+                    : " Sign-in failed: FS Airlines did not accept the username or password.";
+            }
+            else msg += " Enter your username and password to use your booked flight, booking and reports.";
+            _status.Text = msg;
+        }
+        finally
+        {
+            _test.Enabled = true;
+            _status.Focus();
+        }
+    }
+}

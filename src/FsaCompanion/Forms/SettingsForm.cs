@@ -1,0 +1,115 @@
+using FsaCompanion.Controls;
+using FsaCompanion.Infrastructure;
+using FsaCompanion.NavData;
+
+namespace FsaCompanion.Forms;
+
+/// <summary>
+/// Settings: an FS Airlines tab (sign-in, airline, what is spoken) and a General tab (speech, hotkeys, the
+/// navigation database). Works on a copy; OK saves it, Cancel throws it away. Status lines are read-only TextBoxes
+/// so a screen reader reaches them with Tab.
+/// </summary>
+public sealed class SettingsForm : Form
+{
+    private readonly UserSettings _settings;
+    private readonly FsAirlinesPanel _fsa = new() { Dock = DockStyle.Fill };
+    private readonly ComboBox _speech = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, AccessibleName = "Speech output" };
+    private readonly CheckBox _hotkeys = new()
+    {
+        Text = "Use the global hotkeys: Ctrl+Alt+Shift+A shows this window, Ctrl+Alt+Shift+S speaks the status",
+        AutoSize = true, FlatStyle = FlatStyle.System,
+    };
+    private readonly TextBox _navPath = new() { Width = 420, AccessibleName = "Navigation database file (blank to find it automatically)" };
+    private readonly Button _browse = new() { Text = "&Browse...", AutoSize = true };
+    private readonly TextBox _navStatus = new() { Width = 520, ReadOnly = true, AccessibleName = "Navigation database status" };
+
+    public SettingsForm(UserSettings current)
+    {
+        _settings = current.Clone();
+        Text = "FSA Companion Settings";
+        StartPosition = FormStartPosition.CenterParent;
+        Size = new Size(640, 600);
+        MinimizeBox = false;
+        MaximizeBox = false;
+        ShowInTaskbar = false;
+
+        var tabs = new AccessibleTabControl { Dock = DockStyle.Fill, AccessibleName = "" };
+        var fsaPage = new TabPage("FS Airlines");
+        fsaPage.Controls.Add(_fsa);
+        tabs.TabPages.Add(fsaPage);
+        tabs.TabPages.Add(BuildGeneralTab());
+
+        var ok = new Button { Text = "OK", DialogResult = DialogResult.None, AutoSize = true };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(8) };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(ok);
+        Controls.Add(tabs);
+        Controls.Add(buttons);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ok.Click += (_, _) => Save();
+
+        _fsa.LoadFrom(_settings);
+        _speech.Items.AddRange(new object[] { "Screen reader (NVDA, JAWS and others)", "Windows speech" });
+        _speech.SelectedIndex = _settings.AnnouncementMode == "SAPI" ? 1 : 0;
+        _hotkeys.Checked = _settings.GlobalHotkeys;
+        _navPath.Text = _settings.NavDatabasePath;
+        _navPath.TextChanged += (_, _) => ShowNavStatus();
+        _browse.Click += (_, _) => Browse();
+        ShowNavStatus();
+    }
+
+    private TabPage BuildGeneralTab()
+    {
+        var page = new TabPage("General");
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(12) };
+        Label L(string t) => new() { Text = t, AutoSize = true, Margin = new Padding(3, 10, 3, 0), MaximumSize = new Size(560, 0) };
+        flow.Controls.Add(L("Speech output:"));
+        flow.Controls.Add(_speech);
+        flow.Controls.Add(_hotkeys);
+        flow.Controls.Add(L("Navigation database (optional). It names airports, suggests a landing runway, lists nearby " +
+                            "airports when diverting and powers the wrong-airport warning. FSA Companion finds the one " +
+                            "MSFS Blind Assist builds by itself; leave this blank unless yours is elsewhere."));
+        var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        row.Controls.Add(_navPath);
+        row.Controls.Add(_browse);
+        flow.Controls.Add(row);
+        flow.Controls.Add(_navStatus);
+        page.Controls.Add(flow);
+        return page;
+    }
+
+    private void ShowNavStatus()
+    {
+        var db = NavDatabase.Find(_navPath.Text.Trim());
+        _navStatus.Text = db != null
+            ? $"Using {db.DatabasePath}."
+            : _navPath.Text.Trim().Length > 0
+                ? "That file does not exist."
+                : "No navigation database found. Without one, airports are named by their codes and the runway suggestion, nearby airports and wrong-airport warning are unavailable. MSFS Blind Assist builds one.";
+    }
+
+    private void Browse()
+    {
+        using var dlg = new OpenFileDialog { Title = "Choose a navigation database", Filter = "SQLite database (*.sqlite)|*.sqlite|All files (*.*)|*.*" };
+        if (dlg.ShowDialog(this) == DialogResult.OK) _navPath.Text = dlg.FileName;
+    }
+
+    private void Save()
+    {
+        if (!_fsa.Validate(out string error, out Control? focus))
+        {
+            MessageBox.Show(this, error, "Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            focus?.Focus();
+            return;
+        }
+        _fsa.ApplyTo(_settings);
+        _settings.AnnouncementMode = _speech.SelectedIndex == 1 ? "SAPI" : "ScreenReader";
+        _settings.GlobalHotkeys = _hotkeys.Checked;
+        _settings.NavDatabasePath = _navPath.Text.Trim();
+        SettingsManager.Replace(_settings);
+        DialogResult = DialogResult.OK;
+        Close();
+    }
+}

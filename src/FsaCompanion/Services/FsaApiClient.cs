@@ -1,0 +1,364 @@
+using System.Globalization;
+using System.Net.Http;
+using System.Text.Json;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// FSAirlines' official "XML-Interface v2" (https://wiki.fsairlines.net/index.php/XML-Interface-v2), JSON mode:
+/// <c>va_interface2.php?function=X&amp;va_id=..&amp;apikey=..&amp;format=json</c> answering
+/// <c>{"status": "...", "data": [...]}</c>. A key works ONLY for the airline that created it (measured: BVI's key
+/// against va_id 7 answers "INVALID API KEY"). <c>pilotLogin</c> is a POST of user + password and returns the token
+/// every pilot action (book, cancel, transfer, bookable routes/aircraft) takes. Booking calls do not count against
+/// the airline's rate limit; everything else does, so lists are cached (<see cref="FsAirlinesService"/>).
+/// The key and password are never logged.
+/// </summary>
+public sealed class FsaApiClient
+{
+    private const string Endpoint = "https://www.fsairlines.net/va_interface2.php";
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
+
+    private readonly Func<(int vaId, string key)> _credentials;
+
+    public FsaApiClient(Func<(int vaId, string key)> credentials) => _credentials = credentials;
+
+    // ---------------- transport ----------------
+
+    private async Task<(string status, JsonElement data, string? error)> CallAsync(string function,
+        IDictionary<string, string>? args = null, IDictionary<string, string>? post = null, CancellationToken ct = default)
+    {
+        var (vaId, key) = _credentials();
+        var q = new List<string>
+        {
+            "function=" + Uri.EscapeDataString(function),
+            "va_id=" + vaId.ToString(CultureInfo.InvariantCulture),
+            "apikey=" + Uri.EscapeDataString(key),
+            "format=json",
+        };
+        if (args != null) q.AddRange(args.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
+        string url = Endpoint + "?" + string.Join("&", q);
+        try
+        {
+            using var resp = post == null
+                ? await Http.GetAsync(url, ct).ConfigureAwait(false)
+                : await Http.PostAsync(url, new FormUrlEncodedContent(post), ct).ConfigureAwait(false);
+            string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                Log.Warn("fsairlines", $"{function}: HTTP {(int)resp.StatusCode}");
+                return ("HTTP", default, $"FS Airlines could not be reached (HTTP {(int)resp.StatusCode})");
+            }
+            using var doc = JsonDocument.Parse(body);
+            string status = doc.RootElement.TryGetProperty("status", out var st) ? st.ToString() : "?";
+            JsonElement data = doc.RootElement.TryGetProperty("data", out var d) ? d.Clone() : default;
+            Log.Info("fsairlines", $"{function}: {status}");
+            return (status, data, null);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            Log.Warn("fsairlines", $"{function}: timed out");
+            return ("TIMEOUT", default, "FS Airlines did not answer in time");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            Log.Warn("fsairlines", $"{function}: {ex.GetType().Name} {ex.Message}");
+            return ("ERROR", default, "FS Airlines could not be reached");
+        }
+    }
+
+    private static IEnumerable<JsonElement> Rows(JsonElement data)
+    {
+        if (data.ValueKind == JsonValueKind.Array) foreach (var e in data.EnumerateArray()) yield return e;
+        else if (data.ValueKind == JsonValueKind.Object) yield return data;
+    }
+
+    internal static string S(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return "";
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString() ?? "",
+            JsonValueKind.Null or JsonValueKind.Undefined => "",
+            _ => v.ToString(),
+        };
+    }
+
+    internal static double D(JsonElement e, string name) =>
+        double.TryParse(S(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 0;
+
+    internal static int I(JsonElement e, string name) => (int)Math.Round(D(e, name));
+
+    private static DateTime? Unix(JsonElement e, string name)
+    {
+        double v = D(e, name);
+        return v > 100000 ? DateTimeOffset.FromUnixTimeSeconds((long)v).UtcDateTime : null;
+    }
+
+    // ---------------- parsing (internal for tests) ----------------
+
+    internal static FsaRoute ParseRoute(JsonElement r) => new(
+        I(r, "id"), S(r, "number"), S(r, "dep"), S(r, "dep_country"), S(r, "arr"), S(r, "arr_country"),
+        I(r, "deptime"), I(r, "arrtime"), D(r, "simrate"), S(r, "days"), D(r, "price"), I(r, "flighttype"),
+        I(r, "ac_id"), S(r, "acdb_list"));
+
+    internal static FsaAircraft ParseAircraft(JsonElement a) => new(
+        I(a, "id"), S(a, "icao") is { Length: > 0 } icao ? icao : S(a, "type"), S(a, "registration"),
+        S(a, "ac_name") is { Length: > 0 } n ? n : S(a, "name"), S(a, "location"), D(a, "state"), I(a, "fleet_id"),
+        D(a, "fuel"), I(a, "status"), Unix(a, "last_maintenance"), I(a, "acdb_id"));
+
+    internal static FsaReportDetail ParseReport(JsonElement r)
+    {
+        var reasons = SplitReasons(S(r, "ratingreasons"));
+        int? vs = int.TryParse(S(r, "vs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : null;
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "id", "number", "dep", "arr", "pln_arr", "rating", "ratingreasons", "hours", "distance", "pax", "cargo_kg",
+            "fuel_used", "salary", "profit", "simrate", "vs", "comment", "cheat", "pic", "pid", "va", "va_id", "pilot_id",
+            "ac_id", "route_id", "os", "interface", "simversion", "location_lat", "location_lon", "location_heading",
+            "location_altitude", "comment64",
+        };
+        var extra = new List<(string, string)>();
+        if (r.ValueKind == JsonValueKind.Object)
+            foreach (var p in r.EnumerateObject())
+                if (!known.Contains(p.Name) && p.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number && p.Value.ToString().Length > 0)
+                    extra.Add((Humanise(p.Name), p.Value.ToString()));
+        string cheat = S(r, "cheat");
+        return new FsaReportDetail(I(r, "id"), S(r, "number"), S(r, "dep"), S(r, "arr"), S(r, "pln_arr"), D(r, "rating"),
+            reasons, D(r, "hours"), D(r, "distance"), I(r, "pax"), D(r, "cargo_kg"), D(r, "fuel_used"), D(r, "salary"),
+            D(r, "profit"), D(r, "simrate"), vs, S(r, "comment"), cheat.Length > 0 && cheat != "0", extra);
+    }
+
+    /// <summary>The report's rating reasons, one per penalty/event. The server joins them with line breaks,
+    /// semicolons or "|" depending on age; any of those split.</summary>
+    internal static IReadOnlyList<string> SplitReasons(string raw) =>
+        raw.Replace("<br>", "\n", StringComparison.OrdinalIgnoreCase).Replace("<br/>", "\n", StringComparison.OrdinalIgnoreCase)
+            .Split(new[] { '\n', '\r', ';', '|' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+
+    private static string Humanise(string field)
+    {
+        string s = field.Replace('_', ' ');
+        return s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
+    }
+
+    // ---------------- functions ----------------
+
+    public async Task<FsaResult<FsaPilot>> LoginAsync(string user, string password, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("pilotLogin", post: new Dictionary<string, string> { ["user"] = user, ["password"] = password }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        if (err != null || st != "SUCCESS" || row.ValueKind != JsonValueKind.Object) return new(st, null, err);
+        return new(st, new FsaPilot(S(row, "token"), I(row, "pilot_id"), S(row, "name"), S(row, "surname"), S(row, "rank"),
+            S(row, "location"), D(row, "budget"), I(row, "va_id"), S(row, "weightunit")));
+    }
+
+    public async Task<FsaResult<(string location, double budget, string rank)>> GetPilotDataAsync(int pilotId, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getPilotData", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        if (err != null || st != "SUCCESS" || row.ValueKind != JsonValueKind.Object) return new(st, default, err);
+        return new(st, (S(row, "location"), D(row, "budget"), S(row, "rank")));
+    }
+
+    public async Task<FsaResult<List<FsaRoute>>> GetRouteListAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getRouteList", ct: ct);
+        return new(st, err == null ? Rows(data).Select(ParseRoute).ToList() : null, err);
+    }
+
+    public async Task<FsaResult<List<FsaAircraft>>> GetAircraftListAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getAircraftList", ct: ct);
+        return new(st, err == null ? Rows(data).Select(ParseAircraft).ToList() : null, err);
+    }
+
+    /// <summary>One aircraft in full (<c>getAircraftData</c>): cabin layout and the engine/gear/hull condition, as lines.</summary>
+    public async Task<FsaResult<List<string>>> GetAircraftDetailAsync(int aircraftId, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getAircraftData", new Dictionary<string, string> { ["ac_id"] = Num(aircraftId) }, ct: ct);
+        var a = Rows(data).FirstOrDefault();
+        if (err != null || st != "SUCCESS" || a.ValueKind != JsonValueKind.Object) return new(st, null, err);
+        var lines = new List<string>();
+        if (S(a, "config_name") is { Length: > 0 } cfg) lines.Add($"Cabin layout: {cfg}");
+        int eco = I(a, "pax_economy"), bus = I(a, "pax_business"), first = I(a, "pax_first");
+        if (eco + bus + first > 0) lines.Add($"Seats: economy {eco}, business {bus}, first {first}");
+        lines.Add(FormattableString.Invariant($"Condition: overall {D(a, "state"):0} percent, engines {D(a, "stateeng1"):0}, gear {D(a, "stategear"):0}, hull {D(a, "statehull"):0}"));
+        lines.Add(FormattableString.Invariant($"Fuel on board: {D(a, "fuel"):0} kg"));
+        if (D(a, "value") > 0) lines.Add(FormattableString.Invariant($"Value: {D(a, "value"):N0} v$"));
+        return new(st, lines);
+    }
+
+    /// <summary>Packages waiting at an airport, by destination (<c>getAirportPackageSummary</c>: data.arr is an object
+    /// keyed by ICAO, each with a count per size bucket, bearing, city, distance and total_kg).</summary>
+    public async Task<FsaResult<List<FsaPackageDestination>>> GetAirportPackageSummaryAsync(string icao, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getAirportPackageSummary", new Dictionary<string, string> { ["icao"] = icao }, ct: ct);
+        if (err != null || st != "SUCCESS") return new(st, null, err);
+        var list = new List<FsaPackageDestination>();
+        var root = Rows(data).FirstOrDefault();
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("arr", out var arr) && arr.ValueKind == JsonValueKind.Object)
+            foreach (var dest in arr.EnumerateObject())
+            {
+                var v = dest.Value;
+                var sizes = new Dictionary<int, int>();
+                int count = 0;
+                foreach (var p in v.EnumerateObject())
+                    if (int.TryParse(p.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int size))
+                    {
+                        int n = (int)D(v, p.Name);
+                        sizes[size] = n;
+                        count += n;
+                    }
+                list.Add(new FsaPackageDestination(dest.Name, S(v, "city"), D(v, "distance"), D(v, "bearing"), count, D(v, "total_kg"), sizes));
+            }
+        return new(st, list);
+    }
+
+    /// <summary>The packages loaded on one aircraft (<c>getAircraftPackages</c>).</summary>
+    public async Task<FsaResult<List<FsaLoadedPackage>>> GetAircraftPackagesAsync(int aircraftId, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getAircraftPackages", new Dictionary<string, string> { ["ac_id"] = Num(aircraftId) }, ct: ct);
+        return new(st, err == null && st == "SUCCESS"
+            ? Rows(data).Where(r => S(r, "delivered") is not ("true" or "1" or "True"))
+                .Select(r => new FsaLoadedPackage((long)D(r, "id"), S(r, "arr"), I(r, "size_kg"), D(r, "payment"))).ToList()
+            : null, err);
+    }
+
+    /// <summary>The pilot's profile and totals (<c>getPilotData</c>) as raw fields.</summary>
+    public async Task<FsaResult<JsonElement>> GetPilotProfileAsync(int pilotId, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getPilotData", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        return new(st, row, err);
+    }
+
+    /// <summary>The airline's ranks (<c>getRankList</c>): id → full name.</summary>
+    public async Task<FsaResult<Dictionary<int, string>>> GetRankNamesAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getRankList", ct: ct);
+        return new(st, err == null ? Rows(data).GroupBy(r => I(r, "id")).ToDictionary(g => g.Key, g => S(g.First(), "name")) : null, err);
+    }
+
+    public async Task<FsaResult<List<FsaFleet>>> GetFleetListAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getFleetList", ct: ct);
+        return new(st, err == null ? Rows(data).Select(r => new FsaFleet(I(r, "id"), S(r, "name").Trim())).ToList() : null, err);
+    }
+
+    /// <summary>The airline's booked flights; the caller picks the pilot's own by <c>user_id</c>.</summary>
+    public async Task<FsaResult<List<(int userId, string number, string dep, string arr, int pax, int eco, int bus, int first, double cargo, int acId)>>>
+        GetBookedFlightsAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getBookedFlights", ct: ct);
+        return new(st, err == null
+            ? Rows(data).Select(r => (I(r, "user_id"), S(r, "number"), S(r, "departure"), S(r, "arrival"), I(r, "passengers"),
+                I(r, "pax_economy"), I(r, "pax_business"), I(r, "pax_first"), D(r, "cargo"), I(r, "ac_id"))).ToList()
+            : null, err);
+    }
+
+    /// <summary>The airline's flights IN PROGRESS. Pressing Fly! in the client moves a booking here from
+    /// <see cref="GetBookedFlightsAsync"/> (measured 2026-11-27: an EIDW-EGKK charter listed here, "Boarding").</summary>
+    public async Task<FsaResult<List<(int userId, string number, string dep, string arr, int pax, int eco, int bus, int first, double cargo, int acId, string state)>>>
+        GetActiveFlightsAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getActiveFlights", ct: ct);
+        return new(st, err == null
+            ? Rows(data).Select(r => (I(r, "user_id"), S(r, "number"), S(r, "departure"), S(r, "arrival"), I(r, "passengers"),
+                I(r, "pax_economy"), I(r, "pax_business"), I(r, "pax_first"), D(r, "cargo"), I(r, "ac_id"), S(r, "flightstate"))).ToList()
+            : null, err);
+    }
+
+    public async Task<FsaResult<(int routeId, int acId, string dep, string arr, string status, int flightState)>> GetPilotStatusAsync(int pilotId, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getPilotStatus", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        if (err != null || st != "SUCCESS" || row.ValueKind != JsonValueKind.Object) return new(st, default, err);
+        return new(st, (I(row, "route_id"), I(row, "ac_id"), S(row, "departure"), S(row, "arrival"), S(row, "status"), I(row, "flightstate")));
+    }
+
+    public async Task<FsaResult<List<FsaRoute>>> GetBookableRoutesAsync(FsaPilot p, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getBookableRoutes", PilotArgs(p), ct: ct);
+        return new(st, err == null && st == "SUCCESS" ? Rows(data).Select(ParseRoute).ToList() : null, err);
+    }
+
+    public async Task<FsaResult<List<FsaAircraft>>> GetBookableAircraftAsync(FsaPilot p, int routeId, CancellationToken ct = default)
+    {
+        var args = PilotArgs(p);
+        args["route_id"] = Num(routeId);
+        var (st, data, err) = await CallAsync("getBookableAircraft", args, ct: ct);
+        return new(st, err == null && st == "SUCCESS" ? Rows(data).Select(ParseAircraft).ToList() : null, err);
+    }
+
+    public async Task<FsaResult<string>> BookFlightAsync(FsaPilot p, int routeId, int aircraftId, CancellationToken ct = default)
+    {
+        var args = PilotArgs(p);
+        args["route_id"] = Num(routeId);
+        args["ac_id"] = Num(aircraftId);
+        var (st, data, err) = await CallAsync("bookFlight", args, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        string msg = row.ValueKind == JsonValueKind.Object ? S(row, "message") : "";
+        return new(st, msg, err);
+    }
+
+    public async Task<FsaResult<double>> CancelFlightAsync(FsaPilot p, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("cancelFlight", PilotArgs(p), ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "loss") : 0, err);
+    }
+
+    public async Task<FsaResult<double>> GetTransferCostAsync(string from, string to, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getTransferCost", new Dictionary<string, string> { ["dep"] = from, ["arr"] = to }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "cost") : 0, err);
+    }
+
+    public async Task<FsaResult<double>> TransferPilotAsync(FsaPilot p, string icao, CancellationToken ct = default)
+    {
+        var args = PilotArgs(p);
+        args["icao"] = icao;
+        var (st, data, err) = await CallAsync("transferPilot", args, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "cost") : 0, err);
+    }
+
+    public async Task<FsaResult<List<FsaReportSummary>>> GetFlightReportsAsync(int pilotId, int count, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(count) }, ct: ct);
+        return new(st, err == null && st == "SUCCESS"
+            ? Rows(data).Select(r => new FsaReportSummary(I(r, "id"), S(r, "number"), S(r, "dep"), S(r, "arr"), S(r, "pln_arr"),
+                Unix(r, "ts"), S(r, "ac_type"), D(r, "rating"), D(r, "hours"), I(r, "pax"), D(r, "distance"))).ToList()
+            : null, err);
+    }
+
+    public async Task<FsaResult<FsaReportDetail>> GetReportDetailAsync(int reportId, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getReportDetail", new Dictionary<string, string> { ["report_id"] = Num(reportId) }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        if (err != null || st != "SUCCESS" || row.ValueKind != JsonValueKind.Object) return new(st, null, err);
+        return new(st, ParseReport(row));
+    }
+
+    public async Task<FsaResult<string>> GetMetarAsync(string icao, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getMetar", new Dictionary<string, string> { ["icao"] = icao }, ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        return new(st, row.ValueKind == JsonValueKind.Object ? S(row, "metar") : "", err);
+    }
+
+    /// <summary>The airline itself, used by the settings Test button.</summary>
+    public async Task<FsaResult<string>> GetAirlineNameAsync(CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getAirlineData", ct: ct);
+        var row = Rows(data).FirstOrDefault();
+        return new(st, row.ValueKind == JsonValueKind.Object ? S(row, "name") : "", err);
+    }
+
+    private static Dictionary<string, string> PilotArgs(FsaPilot p) =>
+        new() { ["pilot_id"] = Num(p.PilotId), ["token"] = p.Token };
+
+    private static string Num(int v) => v.ToString(CultureInfo.InvariantCulture);
+}

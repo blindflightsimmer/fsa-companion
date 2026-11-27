@@ -1,0 +1,890 @@
+using System.Globalization;
+using FsaCompanion.Accessibility;
+using FsaCompanion.NavData;
+using FsaCompanion.Infrastructure;
+using FsaCompanion.Sim;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// BA's FS Airlines support, switched on in Settings (off by default). While the FSAirlines client runs it:
+/// follows the client's log and speaks the flight's events; reads the client's Flying page for new penalties;
+/// runs the <see cref="FsaPenaltyGuard"/> on its own 1 Hz sim frame; corrects the client's accessibility labels;
+/// and gives the FS Airlines window the website (API) data. Everything spoken is QUEUED, never interrupting —
+/// taxi and landing guidance outrank it. Runs on the UI thread (a WinForms timer); API calls are awaited from it.
+/// </summary>
+public sealed class FsAirlinesService : IDisposable
+{
+    private readonly ScreenReaderAnnouncer _announcer;
+    private readonly SimConnectManager _sim;
+    private readonly Func<IAirportDataProvider?> _airports;
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
+    private readonly FsaLogWatcher _log = new();
+    public FsaPenaltyGuard Guard { get; } = new();
+    public FsaApiClient Api { get; }
+    public FsaOcr Ocr { get; } = new();
+    public FsaWebsite Web { get; } = new();
+
+    private IntPtr _client;
+    private bool _guardRunning;
+    private string? _lastPhase;
+    private HashSet<int> _lastControlIds = new();
+    private readonly HashSet<string> _penaltiesSpoken = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _lastPenaltyScan = DateTime.MinValue;
+    private DateTime _lastServerWarning = DateTime.MinValue;
+    private bool _readingPage;
+    private int _tick;
+    private bool _tickBusy;
+    private FsaClientWindow.FsaDialog? _dialog;
+    private FsaPage? _lastOcrPage;
+    private string _lastRelabelKey = "";
+
+    /// <summary>The client's open message box ("Abort flight?"), shown and answered in the window's Client tab.</summary>
+    public FsaClientWindow.FsaDialog? CurrentDialog => _dialog;
+
+    private FsaPage? _lastPage;
+    private DateTime _lastPageUtc = DateTime.MinValue;
+
+    // ---------------- website session + caches ----------------
+    public FsaPilot? Pilot { get; private set; }
+    private List<FsaRoute>? _routes;
+    private List<FsaAircraft>? _aircraft;
+    private List<FsaFleet>? _fleets;
+    private DateTime _routesAt, _aircraftAt;
+    public FsaBookedFlight? Booked { get; private set; }
+
+    public event EventHandler? StateChanged;
+
+    /// <summary>Raised (UI thread) once a started FS Airlines flight's destination is known — MainForm sets BA's
+    /// destination runway from it automatically.</summary>
+    public event Action<string>? FlightDestinationKnown;
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+
+    public FsAirlinesService(ScreenReaderAnnouncer announcer, SimConnectManager sim, Func<IAirportDataProvider?> airports)
+    {
+        _announcer = announcer;
+        _sim = sim;
+        _airports = airports;
+        Api = new FsaApiClient(Credentials);
+        _timer.Tick += (_, _) => Tick();
+        _sim.FsaGuardDataReceived += OnGuardFrame;
+    }
+
+    private static UserSettings S => SettingsManager.Current;
+    public static bool Enabled => S.FsAirlinesEnabled;
+    public bool ClientRunning => FsaClientWindow.IsAlive(_client);
+    public IntPtr ClientWindow => _client;
+
+    public static (int vaId, string key) Credentials()
+    {
+        int va = S.FsAirlinesVaId > 0 ? S.FsAirlinesVaId : FsaDefaults.VaId;
+        string key = string.IsNullOrWhiteSpace(S.FsAirlinesApiKey) ? FsaDefaults.ApiKey : S.FsAirlinesApiKey.Trim();
+        return (va, key);
+    }
+
+    public void Start() => _timer.Start();
+
+    /// <summary>Call after Settings change, and on a sim reconnect (the guard request must be re-issued).</summary>
+    public void Refresh()
+    {
+        if (!Enabled) Detach(silent: true);
+        else if (ClientRunning && _guardRunning) _sim.StartFsaGuardMonitoring();
+    }
+
+    private void Say(string text) => _announcer.AnnounceWithQueue(text);
+
+    // ---------------- the 1 s loop ----------------
+
+    /// <summary>
+    /// Once a second. Everything that talks to the client's window (finding it, listing its controls, its message
+    /// box) and reads its log runs on a WORKER thread — those calls wait on the client, and a busy client must
+    /// never freeze BA (or NVDA with it). Only the results come back to the UI thread.
+    /// </summary>
+    private async void Tick()
+    {
+        if (!Enabled || _tickBusy) return;
+        _tickBusy = true;
+        try
+        {
+            _tick++;
+            IntPtr known = _client;
+            bool look = known != IntPtr.Zero || _tick % 3 == 0;   // look for a closed client every 3 s
+            if (!look) return;
+            var snap = await Task.Run(() =>
+            {
+                IntPtr w = FsaClientWindow.IsAlive(known) ? known : FsaClientWindow.Find();
+                if (w == IntPtr.Zero) return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, (List<string>?)null);
+                var ids = FsaClientWindow.Controls(w).Select(c => c.Id).ToHashSet();
+                var dlg = FsaClientWindow.FindDialog(w);
+                var lines = w == known ? _log.ReadNewLines() : null;
+                return (w, ids, dlg, lines);
+            });
+            if (!Enabled) return;
+            if (snap.w == IntPtr.Zero)
+            {
+                if (_client != IntPtr.Zero) Detach(silent: false);
+                return;
+            }
+            if (snap.w != _client) Attach(snap.w, snap.Item2!);
+            if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
+            WatchControls(snap.Item2!);
+            WatchDialog(snap.Item3);
+            if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
+        }
+        catch (Exception ex) { Log.Warn("fsairlines", $"tick: {ex.Message}"); }
+        finally { _tickBusy = false; }
+    }
+
+    private void Attach(IntPtr window, HashSet<int> ids)
+    {
+        _client = window;
+        _log.Attach();
+        _lastControlIds = ids;
+        _dialog = null;
+        _guardRunning = true;
+        _sim.StartFsaGuardMonitoring();
+        if (S.FsAirlinesFixClientLabels) _ = Task.Run(RelabelStatic);
+        _ = Ocr.WarmAsync();
+        Say("FS Airlines client connected.");
+        Log.Info("fsairlines", "client attached");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Detach(bool silent)
+    {
+        if (_client == IntPtr.Zero && !_guardRunning) return;
+        _client = IntPtr.Zero;
+        _dialog = null;
+        _lastOcrPage = _lastPage = null;
+        Guard.EndFlight();
+        StopGuard();
+        _lastPhase = null;
+        if (!silent) Say("FS Airlines client closed.");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The frame runs whenever the client is attached (it also feeds the Flying page); the guard itself
+    /// only acts during a flight and only when its setting is on.</summary>
+    private void StartGuard()
+    {
+        if (_guardRunning) return;
+        _guardRunning = true;
+        _sim.StartFsaGuardMonitoring();
+    }
+
+    private void StopGuard()
+    {
+        if (!_guardRunning) return;
+        _guardRunning = false;
+        _sim.StopFsaGuardMonitoring();
+    }
+
+    /// <summary>Speaks the buttons that appear by themselves and mean "act now".</summary>
+    private void WatchControls(HashSet<int> ids)
+    {
+        if (ids.SetEquals(_lastControlIds)) return;
+        if (ids.Contains(9) && !_lastControlIds.Contains(9)) Say("End flight is available in the FS Airlines client.");
+        if (ids.Contains(22) && !_lastControlIds.Contains(22)) Say("The FS Airlines report was not uploaded. Upload Report is available in the FS Airlines window.");
+        if (ids.Contains(31) && !_lastControlIds.Contains(31)) Say("FS Airlines has a saved flight to continue.");
+        if (ids.Contains(19) && !_lastControlIds.Contains(19)) Say("An FS Airlines client update is available.");
+        _lastControlIds = ids;
+        if (S.FsAirlinesFixClientLabels) _ = Task.Run(RelabelStatic);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>A message box the client opened is spoken once (its title, text and buttons); the Client tab
+    /// shows it and answers it. Until answered the client does nothing else.</summary>
+    private IntPtr _answeredDialog;
+
+    private void WatchDialog(FsaClientWindow.FsaDialog? dlg)
+    {
+        // a question the pilot has just answered can still be in a snapshot taken before the click landed
+        if (dlg != null && dlg.Handle == _answeredDialog) return;
+        if (dlg == null) _answeredDialog = IntPtr.Zero;
+        if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; return; }
+        _dialog = dlg;
+        if (dlg != null)
+        {
+            string text = string.Join(". ", new[] { dlg.Title, dlg.Text }.Where(t => t.Length > 0).Distinct());
+            string buttons = string.Join(" or ", dlg.Buttons.Select(b => b.label));
+            Say($"FS Airlines client asks: {text}. {buttons}. Answer it in the FS Airlines window, Client tab.");
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Answers the client's message box with one of its buttons.</summary>
+    public bool AnswerDialog(int buttonIndex)
+    {
+        var d = _dialog;
+        if (d == null || buttonIndex < 0 || buttonIndex >= d.Buttons.Count) return false;
+        bool ok = FsaClientWindow.PressDialogButton(d.Buttons[buttonIndex].handle);
+        _answeredDialog = d.Handle;
+        _dialog = null;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return ok;
+    }
+
+    // ---------------- log events ----------------
+
+    private void OnLogEvent(FsaLogEvent e)
+    {
+        if (e.Kind == FsaLogEventKind.None) return;
+        Log.Info("fsairlines", $"event {e.Kind} {e.Text} {e.Value}");
+        bool speak = S.FsAirlinesSpeakEvents;
+        switch (e.Kind)
+        {
+            case FsaLogEventKind.FuelSet:
+                Guard.ResetFuelBaseline();   // the client loaded fuel itself (Fuel Up!): not a refuel
+                break;
+            case FsaLogEventKind.FlightStarted:
+                Guard.StartFlight();
+                _penaltiesSpoken.Clear();
+                _lastPhase = null;
+                StartGuard();
+                if (speak) Say("FS Airlines flight started.");
+                _ = LoadBookedFlightForGuardAsync();
+                break;
+            case FsaLogEventKind.Phase:
+                if (e.Text == _lastPhase) break;
+                _lastPhase = e.Text;
+                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); StartGuard(); }
+                if (speak) Say($"FS Airlines: {e.Text}.");
+                break;
+            case FsaLogEventKind.Touchdown when e.Value is int vs:
+                if (speak)
+                {
+                    int rate = Math.Abs(vs);
+                    string verdict = rate > 600 ? " That counts as a hard landing." : "";
+                    Say($"FS Airlines touchdown rate {rate} feet per minute.{verdict}");
+                }
+                break;
+            case FsaLogEventKind.ReportUploaded:
+                Guard.EndFlight();
+                if (speak) Say("FS Airlines report uploaded.");
+                if (S.FsAirlinesSpeakReport) _ = SpeakLatestReportAsync();
+                break;
+            case FsaLogEventKind.ReportUploadFailed:
+                Say("FS Airlines could not upload the report. Use Upload Report in the FS Airlines window.");
+                break;
+            case FsaLogEventKind.Penalty:
+                if (_penaltiesSpoken.Add(e.Text)) Say($"FS Airlines penalty: {e.Text}.");
+                break;
+            case FsaLogEventKind.FlightAborted:
+                Guard.EndFlight();
+                Say(e.Text.Length > 0 ? $"FS Airlines aborted the flight: {e.Text}." : "FS Airlines aborted the flight.");
+                break;
+            case FsaLogEventKind.SimConnectionLost:
+                if (Guard.FlightActive) Say("The FS Airlines client lost the simulator.");
+                break;
+            case FsaLogEventKind.InflightRefuel:
+                Say("FS Airlines noticed fuel being added during the flight.");
+                break;
+            case FsaLogEventKind.ServerProblem:
+                if ((DateTime.UtcNow - _lastServerWarning).TotalMinutes >= 10)
+                {
+                    _lastServerWarning = DateTime.UtcNow;
+                    Say("The FS Airlines client is having trouble reaching its server.");
+                }
+                break;
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The latest 1 Hz sim frame (the Flying page's figures come from it, not from OCR).</summary>
+    public SimConnectManager.FsaGuardData? LastFrame { get; private set; }
+    private DateTime _lastFrameUtc = DateTime.MinValue;
+
+    private void OnGuardFrame(object? sender, SimConnectManager.FsaGuardData d)
+    {
+        if (_ui != null && SynchronizationContext.Current != _ui) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
+        LastFrame = d;
+        _lastFrameUtc = DateTime.UtcNow;
+        if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
+        var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,
+            d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237, d.MaxGrossWeightLbs >= 300000);
+        foreach (var said in Guard.Process(sample)) _announcer.Announce(said);
+    }
+
+    // ---------------- reading the client's page ----------------
+
+    /// <summary>
+    /// The client's current page, read by OCR on a worker thread. Cached for <paramref name="maxAgeMs"/>.
+    /// <paramref name="figuresOnly"/> re-uses the last OCR and only refreshes the Flying page's sim figures
+    /// (cheap, no OCR) — the window calls it every poll while the page itself has not changed.
+    /// </summary>
+    public async Task<FsaPage?> ReadPageAsync(int maxAgeMs = 1500, bool figuresOnly = false)
+    {
+        if (!ClientRunning) return null;
+        if (figuresOnly && _lastOcrPage != null)
+            return _lastPage = _lastOcrPage.Title == "Flying" ? WithSimFigures(_lastOcrPage) : _lastOcrPage;
+        if (_lastPage != null && (DateTime.UtcNow - _lastPageUtc).TotalMilliseconds < maxAgeMs) return _lastPage;
+        if (_readingPage) return _lastPage;
+        _readingPage = true;
+        IntPtr w = _client;
+        try
+        {
+            var page = await Task.Run(async () =>
+            {
+                using var bmp = FsaClientWindow.Capture(w);
+                if (bmp == null) return null;
+                var controls = FsaClientWindow.Controls(w);
+                var masks = controls.Where(c => c.Bounds.X >= 190 || c.Kind != FsaControlKind.Button).Select(c => c.Bounds).ToList();
+                var words = await Ocr.ReadAsync(bmp, FsaPageBuilder.OcrRegions, masks).ConfigureAwait(false);
+                return words == null ? null : FsaPageBuilder.Build(words, controls);
+            });
+            if (page == null) return null;
+            _lastOcrPage = page;
+            if (page.Title == "Flying") page = WithSimFigures(page);
+            _lastPage = page;
+            _lastPageUtc = DateTime.UtcNow;
+            string key = string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Name}"));
+            if (S.FsAirlinesFixClientLabels && key != _lastRelabelKey)
+            {
+                _lastRelabelKey = key;
+                var labels = page.Controls.Select(p => (p.Control.Id, p.Name, p.Control.Kind == FsaControlKind.CheckBox, p.Control.Kind == FsaControlKind.Button)).ToList();
+                _ = Task.Run(() => FsaClientWindow.Relabel(w, labels));
+            }
+            return page;
+        }
+        finally { _readingPage = false; }
+    }
+
+    /// <summary>
+    /// What decides a full re-read: the visible controls (ids, captions, states), the title bar and the LABEL
+    /// column's ink — but not the figures, which change every second on Confirm Flight and Flying and used to
+    /// re-read (and rewrite the list under NVDA) constantly. Worker-thread safe.
+    /// </summary>
+    public static string PageStructure(IntPtr w)
+    {
+        var controls = FsaClientWindow.Controls(w);
+        var sb = new System.Text.StringBuilder(string.Join("|", controls.Select(c => $"{c.Id}:{c.Text}:{c.Enabled}:{c.Checked}:{c.SelectedIndex}")));
+        using var bmp = FsaClientWindow.Capture(w);
+        if (bmp != null)
+        {
+            sb.Append('#');
+            void Sample(int x0, int x1, int y0, int y1, int dx, int dy)
+            {
+                for (int y = y0; y < Math.Min(bmp.Height, y1); y += dy)
+                    for (int x = x0; x < Math.Min(bmp.Width, x1); x += dx)
+                    {
+                        var c = bmp.GetPixel(x, y);
+                        sb.Append((c.R + c.G + c.B) < 450 ? '1' : '0');
+                    }
+            }
+            Sample(195, 580, 88, 100, 6, 4);     // the title bar's text
+            Sample(200, 300, 106, 366, 5, 3);    // the label column
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// The Flying page's debug figures are in a small grey font Windows OCR misreads ("Distance 20.8" for 260.8),
+    /// so every figure BA can know is taken from the simulator instead, and distance/bearing are worked out to the
+    /// destination the page names. What BA cannot know (landing weight) stays as read, marked approximate.
+    /// </summary>
+    private FsaPage WithSimFigures(FsaPage page)
+    {
+        if (LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 5) return page;
+        string? dest = page.Lines.Select(l => System.Text.RegularExpressions.Regex.Match(l.Text, @"^Destination:\s*([A-Z0-9]{3,4})\b"))
+            .FirstOrDefault(m => m.Success)?.Groups[1].Value;
+        var destApt = dest != null ? _airports()?.GetAirport(dest) : null;
+        string? Value(string label) => label switch
+        {
+            "Parking Brakes" => f.ParkingBrake > 0.5 ? "set" : "released",
+            "Fuel" => FormattableString.Invariant($"{f.FuelLbs * 0.45359237:0} kg"),
+            "Current weight" => FormattableString.Invariant($"{f.TotalWeightLbs * 0.45359237:0} kg"),
+            "Speed (IAS)" => FormattableString.Invariant($"{f.IasKts:0} knots"),
+            "Speed (GS)" => FormattableString.Invariant($"{f.GroundSpeedKts:0} knots"),
+            "Altitude (above ground)" => FormattableString.Invariant($"{f.AglFt:0} ft"),
+            "Altitude (std)" => FormattableString.Invariant($"{f.PressureAltitudeFt:0} ft"),
+            "Sim Rate" => f.SimRate.ToString("0.##", CultureInfo.InvariantCulture),
+            "Landing Gear" => f.GearHandle > 0.5 ? "Down" : "Up",
+            "Distance" when destApt != null => FormattableString.Invariant($"{FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, destApt.Latitude, destApt.Longitude):0.0} nautical miles"),
+            "Bearing" when destApt != null => FormattableString.Invariant($"{BearingTrue(f.Latitude, f.Longitude, destApt.Latitude, destApt.Longitude):000} degrees true"),
+            _ => null,
+        };
+        var lines = page.Lines.Select(l =>
+        {
+            string? v = Value(l.Label);
+            if (v != null) return l with { Text = $"{l.Label}: {v}" };
+            if (l.Label == "Landing weight") return l with { Text = l.Text + " (read from the screen, may be misread)" };
+            return l;
+        }).ToList();
+        return page with { Lines = lines };
+    }
+
+    private static double BearingTrue(double lat1, double lon1, double lat2, double lon2)
+    {
+        double p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+        double y = Math.Sin(dl) * Math.Cos(p2), x = Math.Cos(p1) * Math.Sin(p2) - Math.Sin(p1) * Math.Cos(p2) * Math.Cos(dl);
+        return (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+
+    private async Task ScanPenaltiesAsync()
+    {
+        _lastPenaltyScan = DateTime.UtcNow;
+        var page = await ReadPageAsync(5000);
+        if (page == null || !page.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase)) return;
+        foreach (var p in page.PenaltyLines)
+            if (_penaltiesSpoken.Add(p)) Say($"FS Airlines penalty: {p}.");
+    }
+
+    private void RelabelStatic()
+    {
+        IntPtr w = _client;
+        var controls = FsaClientWindow.Controls(w, visibleOnly: false);
+        var labels = controls.Where(c => c.Kind != FsaControlKind.Other && c.Id is not (2 or 12 or 13))
+            .Select(c => FsaPageBuilder.Present(c, "", c.Bounds.X >= 190))
+            .Where(p => !p.Name.StartsWith("Field ", StringComparison.Ordinal) && !p.Name.StartsWith("Button ", StringComparison.Ordinal)
+                        && !(p.Control.Kind == FsaControlKind.Button && p.Control.Text is "Change" or "+" or "-"))
+            .Select(p => (p.Control.Id, p.Name, p.Control.Kind == FsaControlKind.CheckBox, p.Control.Kind == FsaControlKind.Button));
+        FsaClientWindow.Relabel(w, labels);
+    }
+
+    // ---------------- website ----------------
+
+    public bool HasLogin => !string.IsNullOrWhiteSpace(S.FsAirlinesUsername) && !string.IsNullOrEmpty(S.FsAirlinesPasswordProtected);
+
+    /// <summary>Signs in with the saved username and password (once per session, again when the token is refused).</summary>
+    public async Task<FsaResult<FsaPilot>> EnsureLoginAsync(bool force = false)
+    {
+        if (Pilot != null && !force) return new("SUCCESS", Pilot);
+        if (!HasLogin) return new("LOGIN", null, "Sign in to FS Airlines in Settings, FS Airlines tab, first");
+        var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
+        if (r.Ok) Pilot = r.Data;
+        else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = "FS Airlines did not accept the username or password" };
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return r;
+    }
+
+    /// <summary>Signs out and forgets everything tied to the airline (a changed airline ID or key must not keep the
+    /// previous airline's routes, fleet or type weights).</summary>
+    public void SignOut()
+    {
+        Pilot = null; Booked = null; Web.SignOut();
+        _routes = null; _aircraft = null; _fleets = null; _mtowByType.Clear();
+    }
+
+    /// <summary>The server's words for a refused or expired pilot token.</summary>
+    internal static bool IsTokenRefused(string status) =>
+        status.Contains("TOKEN", StringComparison.OrdinalIgnoreCase) || status.Contains("LOGIN", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A pilot call (book, cancel, transfer, bookable routes or aircraft) with a fresh sign-in and ONE retry when the
+    /// server refuses the token: the token is kept for the session, and it expires.
+    /// </summary>
+    public async Task<FsaResult<T>> PilotCallAsync<T>(Func<FsaPilot, Task<FsaResult<T>>> call)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return new(login.Status, default, login.Explain());
+        var r = await call(login.Data!);
+        if (r.Ok || !IsTokenRefused(r.Status)) return r;
+        login = await EnsureLoginAsync(force: true);
+        if (!login.Ok) return new(login.Status, default, login.Explain());
+        return await call(login.Data!);
+    }
+
+    /// <summary>The booked or in-progress flight's briefing from the website (what the API lacks: estimated fuel,
+    /// passengers by class, weights, destination frequencies and runways, FS Airlines' own SimBrief link).</summary>
+    public async Task<(FsaBriefing? briefing, string? error)> GetBriefingAsync()
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        var (va, _) = Credentials();
+        return await Web.GetBriefingAsync(va, Pilot!.PilotId,
+            () => Web.SignInAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected)));
+    }
+
+    public async Task<List<FsaRoute>?> RoutesAsync(bool refresh = false)
+    {
+        if (_routes != null && !refresh && DateTime.UtcNow - _routesAt < TimeSpan.FromMinutes(30)) return _routes;
+        var r = await Api.GetRouteListAsync();
+        if (r.Ok && r.Data != null) { _routes = r.Data; _routesAt = DateTime.UtcNow; }
+        return _routes;
+    }
+
+    public async Task<List<FsaAircraft>?> AircraftAsync(bool refresh = false)
+    {
+        if (_aircraft != null && !refresh && DateTime.UtcNow - _aircraftAt < TimeSpan.FromMinutes(10)) return _aircraft;
+        var r = await Api.GetAircraftListAsync();
+        if (r.Ok && r.Data != null) { _aircraft = r.Data; _aircraftAt = DateTime.UtcNow; }
+        return _aircraft;
+    }
+
+    public async Task<List<FsaFleet>?> FleetsAsync()
+    {
+        if (_fleets != null) return _fleets;
+        var r = await Api.GetFleetListAsync();
+        if (r.Ok) _fleets = r.Data;
+        return _fleets;
+    }
+
+    /// <summary>The signed-in pilot's booked flight, joined with its route and aircraft.</summary>
+    public async Task<FsaResult<FsaBookedFlight>> LoadBookedFlightAsync()
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return new(login.Status, null, login.Explain());
+        var r = await Api.GetBookedFlightsAsync();
+        // "NOT FOUND" is how the API answers an EMPTY list (no bookings in the airline): carry on to the active flights
+        if (!r.Ok && r.Status != "NOT FOUND") return new(r.Status, null, r.Explain());
+        var mine = (r.Data ?? new()).FirstOrDefault(b => b.userId == Pilot!.PilotId);
+        string? inProgress = null;
+        if (mine.number == null)
+        {
+            // pressing Fly! moves the booking to the active flights (measured 2026-11-27)
+            var active = await Api.GetActiveFlightsAsync();   // "NOT FOUND" (none) leaves Data null
+            var a = active.Data?.FirstOrDefault(x => x.userId == Pilot!.PilotId) ?? default;
+            if (a.number != null)
+            {
+                mine = (a.userId, a.number, a.dep, a.arr, a.pax, a.eco, a.bus, a.first, a.cargo, a.acId);
+                inProgress = a.state.Length > 0 ? a.state : "in progress";
+            }
+        }
+        if (mine.number == null) { Booked = null; return new("NOT FOUND", null, "You have no FS Airlines flight booked or in progress"); }
+        var routes = await RoutesAsync();
+        bool charter = mine.number.Equals("CHARTER", StringComparison.OrdinalIgnoreCase);
+        var route = charter ? null : routes?.FirstOrDefault(x => x.Number == mine.number && x.Dep == mine.dep && x.Arr == mine.arr)
+                    ?? routes?.FirstOrDefault(x => x.Number == mine.number);
+        var fleet = await AircraftAsync();
+        var ac = fleet?.FirstOrDefault(a => a.Id == mine.acId);
+        Booked = new FsaBookedFlight(mine.number, mine.dep, mine.arr, mine.pax, mine.eco, mine.bus, mine.first, mine.cargo, mine.acId, route, ac, inProgress);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return new("SUCCESS", Booked);
+    }
+
+    private async Task LoadBookedFlightForGuardAsync()
+    {
+        if (!HasLogin) return;
+        var r = await LoadBookedFlightAsync();
+        if (!r.Ok || r.Data is not { } b) return;
+        var db = _airports();
+        var dep = db?.GetAirport(b.Dep);
+        var arr = db?.GetAirport(b.Arr);
+        Guard.Departure = dep != null ? (dep.Latitude, dep.Longitude) : null;
+        Guard.Arrival = arr != null ? (arr.Latitude, arr.Longitude) : null;
+        Guard.MaxSimRate = b.Route?.SimRate > 0 ? b.Route.SimRate : null;
+        if (b.Arr.Length > 0) FlightDestinationKnown?.Invoke(b.Arr);
+    }
+
+    /// <summary>The landing runway at <paramref name="icao"/>, chosen from its METAR wind (FsaRunwayPicker).</summary>
+    public async Task<(NavData.Runway runway, NavData.Airport airport, string reason)?> PickDestinationRunwayAsync(string icao)
+    {
+        var db = _airports();
+        var airport = db?.GetAirport(icao);
+        if (db == null || airport == null) return null;
+        var runways = db.GetRunways(icao);
+        var metar = await Api.GetMetarAsync(icao);
+        var pick = FsaRunwayPicker.Pick(runways, FsaRunwayPicker.WindFromMetar(metar.Ok ? metar.Data : null));
+        return pick is { } p ? (p.runway, airport, p.reason) : null;
+    }
+
+    private async Task SpeakLatestReportAsync()
+    {
+        if (!HasLogin) return;
+        await Task.Delay(5000);
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return;
+        var list = await Api.GetFlightReportsAsync(Pilot!.PilotId, 1);
+        if (!list.Ok || list.Data is not { Count: > 0 } reports) return;
+        var detail = await Api.GetReportDetailAsync(reports[0].Id);
+        if (!detail.Ok || detail.Data is not { } d) return;
+        Say(DescribeReportBrief(d));
+    }
+
+    public static string DescribeReportBrief(FsaReportDetail d)
+    {
+        string rating = d.Rating.ToString("0.#", CultureInfo.InvariantCulture);
+        string reasons = d.RatingReasons.Count == 0 ? "No penalties." : "Penalties and events: " + string.Join(". ", d.RatingReasons) + ".";
+        return $"FS Airlines report, {d.Number} {d.Dep} to {d.Arr}. Rating {rating} percent. {reasons}";
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AirportNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>"Gatwick (EGKK)", remembered after the first look-up: lists of thousands of routes call this per
+    /// line, and a database query each time made filtering the Book tab lag.</summary>
+    public static string AirportName(IAirportDataProvider? db, string icao)
+    {
+        if (string.IsNullOrEmpty(icao)) return icao;
+        if (AirportNames.TryGetValue(icao, out var known)) return known;
+        var a = db?.GetAirport(icao);
+        string name = a != null && !string.IsNullOrWhiteSpace(a.Name) ? $"{a.Name} ({icao})" : icao;
+        if (db != null) AirportNames[icao] = name;
+        return name;
+    }
+
+    public IAirportDataProvider? Airports => _airports();
+
+    // ---------------- charters ----------------
+
+    private Task<bool> WebSignIn() => Web.SignInAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
+
+    public async Task<(string? departure, List<FsaCharterAircraft>? aircraft, string? error)> CharterAircraftAsync()
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, null, login.Explain());
+        var (va, _) = Credentials();
+        return await Web.GetCharterAircraftAsync(va, Pilot!.PilotId, WebSignIn);
+    }
+
+    public async Task<FsaCharterResult> BookCharterAsync(int aircraftId, string arrival, int? paxLimit, int? cargoLimit)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return FsaCharterResult.Failed(login.Explain());
+        var (va, _) = Credentials();
+        var r = await Web.BookCharterAsync(va, Pilot!.PilotId, aircraftId, arrival, paxLimit, cargoLimit, WebSignIn);
+        Log.Info("fsairlines", $"charter {arrival}: booked={r.Booked} confirm={(r.Confirm != null)}");
+        if (r.Booked) Booked = null;
+        return r;
+    }
+
+    public async Task<FsaCharterResult> ConfirmCharterAsync(FsaPendingForm pending)
+    {
+        var r = await Web.ConfirmCharterAsync(pending);
+        if (r.Booked) Booked = null;
+        return r;
+    }
+
+    // ---------------- packages ----------------
+
+    public async Task<FsaResult<List<FsaPackageDestination>>> PackageDestinationsAsync(string icao) => await Api.GetAirportPackageSummaryAsync(icao);
+
+    public async Task<(FsaPackagePage? page, string? error)> PackagesAsync(string? toIcao, int maxSizeKg)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        var (va, _) = Credentials();
+        return await Web.GetPackagesAsync(va, Pilot!.PilotId, toIcao, maxSizeKg, WebSignIn);
+    }
+
+    public async Task<(bool ok, string message)> LoadPackagesAsync(FsaPackageAircraft aircraft, IReadOnlyList<FsaPackage> packages)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (false, login.Explain());
+        var (va, _) = Credentials();
+        var r = await Web.LoadPackagesAsync(va, Pilot!.PilotId, aircraft.Action, packages.Select(p => p.Id), WebSignIn);
+        Log.Info("fsairlines", $"load {packages.Count} packages onto {aircraft.AircraftId}: {r.ok}");
+        // the website's answer is a page, not a verdict: count what the aircraft really carries now
+        var onBoard = await Api.GetAircraftPackagesAsync(aircraft.AircraftId);
+        if (onBoard.Ok && onBoard.Data != null)
+        {
+            int loaded = onBoard.Data.Count(p => packages.Any(x => x.Id == p.Id));
+            return (loaded > 0, loaded == packages.Count
+                ? FormattableString.Invariant($"Loaded {loaded} packages, {packages.Sum(p => p.SizeKg):N0} kg.")
+                : $"Loaded {loaded} of {packages.Count} packages. FS Airlines said: {r.message}");
+        }
+        return r;
+    }
+
+    /// <summary>The packages this pilot loaded onto the given aircraft (the Packages page's table for it, filtered to
+    /// the pilot's own name), with what releasing them costs. Empty when the aircraft is not at the pilot's airport.</summary>
+    public async Task<List<FsaLoadedOnAircraft>> MyLoadedPackagesAsync(FsaAircraft? aircraft)
+    {
+        if (aircraft == null) return new();
+        var (page, _) = await PackagesAsync(null, 0);
+        if (page == null || Pilot == null) return new();
+        string me = $"{Pilot.Name} {Pilot.Surname}".Trim();
+        return page.LoadedPackages.Where(l => l.Aircraft.EndsWith(aircraft.Registration, StringComparison.OrdinalIgnoreCase)
+                                              && (l.Pilot.Length == 0 || l.Pilot.Equals(me, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    public async Task<(bool ok, string message)> ReleasePackagesAsync(int aircraftId, IReadOnlyList<FsaPackage> packages)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (false, login.Explain());
+        var (va, _) = Credentials();
+        var r = await Web.ReleasePackagesAsync(va, Pilot!.PilotId, packages.Select(p => p.Id), WebSignIn);
+        var onBoard = await Api.GetAircraftPackagesAsync(aircraftId);
+        if (onBoard.Ok && onBoard.Data != null)
+        {
+            int still = onBoard.Data.Count(p => packages.Any(x => x.Id == p.Id));
+            return (still == 0, still == 0 ? $"Unloaded {packages.Count} packages." : $"{still} of {packages.Count} packages are still on board. FS Airlines said: {r.message}");
+        }
+        return r;
+    }
+
+    // ---------------- ready-to-fly check ----------------
+
+    private readonly Dictionary<int, double?> _mtowByType = new();
+
+    private async Task<double?> TypeMtowAsync(int typeId)
+    {
+        if (typeId <= 0) return null;
+        if (_mtowByType.TryGetValue(typeId, out var known)) return known;
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        var (va, _) = Credentials();
+        var (specs, _) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, typeId, WebSignIn);
+        var line = specs?.FirstOrDefault(l => l.StartsWith("Max Take Off Weight:", StringComparison.OrdinalIgnoreCase));
+        double? mtow = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
+        return _mtowByType[typeId] = mtow is > 0 ? mtow : null;
+    }
+
+    /// <summary>
+    /// The silent check before Fly!: the booking against the simulator now. Null when there is nothing to compare
+    /// (no sign-in, no booking, no sim frame) — the press then goes ahead without a word.
+    /// </summary>
+    /// <summary>The simulator aircraft's ICAO type ("A359"), or empty before one is detected.</summary>
+    public string SimAircraftIcao => _sim.CurrentAircraftIcaoType ?? "";
+
+    public async Task<List<string>?> ReadyCheckAsync()
+    {
+        if (!HasLogin || LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10) return null;
+        var booked = await LoadBookedFlightAsync();
+        if (!booked.Ok || booked.Data is not { } b) return null;
+        var (briefing, _) = await GetBriefingAsync();
+        await TypesAsync();
+        var dep = _airports()?.GetAirport(b.Dep);
+        double fuelKg = f.FuelLbs * 0.45359237, totalKg = f.TotalWeightLbs * 0.45359237;
+        var inputs = new FsaReadyInputs(
+            b.Aircraft?.Icao ?? "", b.Aircraft != null ? TypeName(b.Aircraft) : "", _sim.CurrentAircraftIcaoType ?? "",
+            dep != null ? FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, dep.Latitude, dep.Longitude) : null, b.Dep,
+            fuelKg, FsaReadyCheck.BriefingKg(briefing, "Estimated fuel"),
+            totalKg - fuelKg, FsaReadyCheck.BriefingKg(briefing, "ZFW"),
+            totalKg, await TypeMtowAsync(b.Aircraft?.TypeId ?? 0));
+        var warnings = FsaReadyCheck.Evaluate(inputs);
+        Log.Info("fsairlines", $"ready check: {warnings.Count} warning(s)");
+        return warnings;
+    }
+
+    // ---------------- career ----------------
+
+    public async Task<(List<string>? lines, string? error)> CareerAsync()
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        var p = await Api.GetPilotProfileAsync(Pilot!.PilotId);
+        if (!p.Ok || p.Data.ValueKind != System.Text.Json.JsonValueKind.Object) return (null, p.Explain());
+        var d = p.Data;
+        string Str(string n) => FsaApiClient.S(d, n);
+        double Dbl(string n) => FsaApiClient.D(d, n);
+        var ranks = await Api.GetRankNamesAsync();
+        int rankId = FsaApiClient.I(d, "rank_id");
+        string rank = ranks.Data != null && ranks.Data.TryGetValue(rankId, out var rn) && rn.Length > 0 ? rn : Str("rank");
+        double flights = Dbl("flights"), hours = Dbl("hours");
+        var lines = new List<string>
+        {
+            $"{Str("name")} {Str("surname")}, {rank}" + (Str("va_user") is { Length: > 0 } id ? $", pilot {id}" : ""),
+            $"FS Airlines rating: {Str("fsa_rating")}",
+            $"Location: {AirportName(_airports(), Str("location"))}",
+            FormattableString.Invariant($"Budget: {Dbl("budget"):N0} v$"),
+            FormattableString.Invariant($"Flights: {flights:N0}"),
+            FormattableString.Invariant($"Flight time: {Math.Floor(hours):N0} hours {Math.Round((hours - Math.Floor(hours)) * 60):00} minutes"),
+        };
+        // the profile's "rating" is the SUM of the flight ratings (86,950 over 873 flights = 99.6, matching the reports)
+        if (flights > 0) lines.Add(FormattableString.Invariant($"Average flight rating: {Dbl("rating") / flights:0.0} percent"));
+        lines.Add(FormattableString.Invariant($"Distance flown: {Dbl("distance"):N0} nautical miles"));
+        lines.Add(FormattableString.Invariant($"Passengers carried: {Dbl("pax"):N0}"));
+        lines.Add(FormattableString.Invariant($"Cargo carried: {Dbl("cargo_kg") / 1000:N0} tonnes"));
+        lines.Add(FormattableString.Invariant($"Packages delivered: {Dbl("packages_kg") / 1000:N0} tonnes"));
+        if (Dbl("lastactive") > 100000)
+            lines.Add($"Last active: {DateTimeOffset.FromUnixTimeSeconds((long)Dbl("lastactive")).LocalDateTime:d MMM yyyy, HH:mm}");
+        var recent = await Api.GetFlightReportsAsync(Pilot.PilotId, 10);
+        if (recent.Ok && recent.Data is { Count: > 0 } r)
+        {
+            lines.Add(FormattableString.Invariant($"Last {r.Count} flights: average rating {r.Average(x => x.Rating):0.0} percent, {r.Sum(x => x.Hours):0.0} hours"));
+            lines.Add(FormattableString.Invariant($"Last flight: {r[0].Number}, {r[0].Dep} to {r[0].Arr}, rating {r[0].Rating:0.#} percent"));
+        }
+        return (lines, null);
+    }
+
+    // ---------------- divert ----------------
+
+    /// <summary>Airports within <paramref name="radiusNm"/> of the aircraft, nearest first, with the longest runway.</summary>
+    public List<(string icao, string line)> NearbyAirports(double radiusNm = 150, int max = 25)
+    {
+        var db = _airports();
+        if (db == null || LastFrame is not { } f) return new();
+        var result = new List<(string icao, double dist, string line)>();
+        foreach (var icao in db.GetNearbyAirportICAOs(f.Latitude, f.Longitude, radiusNm).Where(i => i.Length == 4).Distinct().Take(200))
+        {
+            var apt = db.GetAirport(icao);
+            if (apt == null) continue;
+            double dist = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.Latitude, apt.Longitude);
+            if (dist > radiusNm) continue;
+            var rwys = db.GetRunways(icao);
+            double longest = rwys.Count > 0 ? rwys.Max(r => r.Length) : 0;
+            result.Add((icao, dist, FormattableString.Invariant($"{icao} {apt.Name}, {dist:N0} nautical miles") + (longest > 0 ? FormattableString.Invariant($", longest runway {longest:N0} feet") : "")));
+        }
+        return result.OrderBy(r => r.dist).Take(max).Select(r => (r.icao, r.line)).ToList();
+    }
+
+    // ---------------- aircraft types (exact variants) ----------------
+
+    private Dictionary<int, FsaAircraftType>? _types;
+    private static string TypesCachePath => Path.Combine(FsaCompanion.Infrastructure.AppPaths.DataFolder, "fsairlines_types.json");
+
+    /// <summary>
+    /// FS Airlines' aircraft-type database, so an aircraft is named by its exact variant ("Airbus A350-900ULR")
+    /// rather than its ICAO code. One website page, kept on disk for a week (types rarely change); needs the
+    /// pilot's sign-in. Null until loaded — names fall back to the ICAO code meanwhile.
+    /// </summary>
+    public async Task<Dictionary<int, FsaAircraftType>?> TypesAsync()
+    {
+        if (_types != null) return _types;
+        try
+        {
+            var fi = new FileInfo(TypesCachePath);
+            if (fi.Exists && DateTime.UtcNow - fi.LastWriteTimeUtc < TimeSpan.FromDays(7))
+            {
+                var cached = System.Text.Json.JsonSerializer.Deserialize<List<FsaAircraftType>>(await File.ReadAllTextAsync(fi.FullName));
+                if (cached is { Count: > 0 }) return _types = cached.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException) { Log.Debug("fsairlines", $"type cache: {ex.Message}"); }
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        var (va, _) = Credentials();
+        var list = await Web.GetAircraftTypesAsync(va, Pilot!.PilotId,
+            () => Web.SignInAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected)));
+        if (list is not { Count: > 0 }) return null;
+        _types = list.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(TypesCachePath)!);
+            await File.WriteAllTextAsync(TypesCachePath, System.Text.Json.JsonSerializer.Serialize(list));
+        }
+        catch (IOException ex) { Log.Debug("fsairlines", $"type cache write: {ex.Message}"); }
+        return _types;
+    }
+
+    /// <summary>"Airbus A350-900ULR (A359)" when the type is known, else the ICAO code's name.</summary>
+    public string TypeName(FsaAircraft a)
+    {
+        if (a.TypeId > 0 && _types != null && _types.TryGetValue(a.TypeId, out var t))
+            return $"{t.Manufacturer} {t.Type}" + (a.Icao.Length > 0 ? $" ({a.Icao})" : "");
+        return Forms.AircraftTypes.Name(a.Icao);
+    }
+
+    /// <summary>Everything known about one aircraft: its type's specifications (website) and its own cabin and
+    /// condition (API).</summary>
+    public async Task<List<string>> AircraftDetailsAsync(FsaAircraft a)
+    {
+        var lines = new List<string> { $"{a.Registration}, {TypeName(a)}" + (a.Name.Length > 0 ? $" \"{a.Name}\"" : ""), $"At {a.Location}" };
+        var own = await Api.GetAircraftDetailAsync(a.Id);
+        if (own.Ok && own.Data != null) lines.AddRange(own.Data);
+        if (a.LastMaintenance is DateTime m) lines.Add($"Last maintenance: {m.ToLocalTime():d MMM yyyy}");
+        if (a.TypeId > 0)
+        {
+            var login = await EnsureLoginAsync();
+            if (login.Ok)
+            {
+                var (va, _) = Credentials();
+                var (specs, error) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, a.TypeId,
+                    () => Web.SignInAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected)));
+                if (specs is { Count: > 0 }) { lines.Add("Type specifications:"); lines.AddRange(specs); }
+                else if (error != null) lines.Add($"Type specifications: {error}.");
+            }
+        }
+        return lines;
+    }
+
+    public void Dispose()
+    {
+        _timer.Stop();
+        _timer.Dispose();
+        _sim.FsaGuardDataReceived -= OnGuardFrame;
+        StopGuard();
+        Ocr.Dispose();
+    }
+}

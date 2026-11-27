@@ -1,0 +1,54 @@
+name: Release
+
+# Push a tag such as v1.0.1 (matching <Version> in the csproj) to publish a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test tests/FsaCompanion.Tests/FsaCompanion.Tests.csproj -c Release
+
+      # Self-contained, so pilots need no .NET install. Not single-file: the SimConnect assembly is C++/CLI,
+      # which a single-file bundle cannot load.
+      - name: Publish
+        run: dotnet publish src/FsaCompanion/FsaCompanion.csproj -c Release -r win-x64 --self-contained true -o publish/FSACompanion
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          Remove-Item publish/FSACompanion/*.pdb -ErrorAction SilentlyContinue
+          Compress-Archive -Path publish/FSACompanion -DestinationPath "FSACompanion-$tag.zip"
+          "ZIP=FSACompanion-$tag.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Create release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
+          generate_release_notes: true
+          body: |
+            **Download:** under Assets below, download `${{ env.ZIP }}`, extract it, and run `FSACompanion.exe` from the extracted folder. No installer and no .NET install needed.
+
+            See the [user guide](https://github.com/${{ github.repository }}#readme).
+
+      - name: Keep the package (manual runs)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FSACompanion
+          path: ${{ env.ZIP }}

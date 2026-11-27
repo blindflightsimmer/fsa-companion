@@ -1,0 +1,272 @@
+using System.Globalization;
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Forms;
+
+/// <summary>The FS Airlines window's Packages and Career tabs, the ready-to-fly check and the divert helper.</summary>
+public sealed partial class FsAirlinesForm
+{
+    // =====================================================================
+    // Packages tab
+    // =====================================================================
+
+    private readonly TextBox _pkgStatus = StatusBox("Packages status");
+    private readonly ComboBox _pkgWithin = Combo("Within distance", 160);
+    private readonly ComboBox _pkgSort = Combo("Sort", 200);
+    private readonly DisplayListBox _pkgDestList = List("Destinations", 220);
+    private readonly DisplayListBox _pkgList = List("Packages to the destination", 180);
+    private List<FsaPackageDestination>? _pkgDestinations;
+    private List<FsaPackageDestination> _shownDestinations = new();
+
+    private TabPage BuildPackagesTab()
+    {
+        var page = new TabPage("Packages");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_pkgStatus);
+        var f = Row();
+        f.Controls.Add(new Label { Text = "Within:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f.Controls.Add(_pkgWithin);
+        f.Controls.Add(new Label { Text = "Sort:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f.Controls.Add(_pkgSort);
+        col.Controls.Add(f);
+        col.Controls.Add(Heading("Destinations with packages waiting at your airport (Enter shows them)"));
+        col.Controls.Add(_pkgDestList);
+        var buttons = Row();
+        Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
+        buttons.Controls.Add(B("Show &packages", ShowPackagesForSelectedAsync));
+        buttons.Controls.Add(B("&Load packages onto an aircraft", () => SelectedDestination() is { } d ? LoadPackagesAsync(d.Icao, null) : NoDestination()));
+        buttons.Controls.Add(B("&Charter there", () => { CharterTo(SelectedDestination()?.Icao); return Task.CompletedTask; }));
+        buttons.Controls.Add(B("&Refresh", () => LoadPackageDestinationsAsync()));
+        col.Controls.Add(buttons);
+        col.Controls.Add(Heading("Packages to the destination"));
+        col.Controls.Add(_pkgList);
+        page.Controls.Add(col);
+
+        _pkgWithin.Items.AddRange(new object[] { "Any distance", "500 nautical miles", "1,000 nautical miles", "2,000 nautical miles", "3,000 nautical miles", "5,000 nautical miles" });
+        _pkgWithin.SelectedIndex = 0;
+        _pkgSort.Items.AddRange(new object[] { "Most weight first", "Most packages first", "Nearest first" });
+        _pkgSort.SelectedIndex = 0;
+        _pkgWithin.SelectedIndexChanged += (_, _) => ApplyPackageFilter();
+        _pkgSort.SelectedIndexChanged += (_, _) => ApplyPackageFilter();
+        _pkgDestList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ShowPackagesForSelectedAsync(); } };
+        return page;
+    }
+
+    private Task NoDestination() { SayResult("Choose a destination first."); return Task.CompletedTask; }
+
+    private FsaPackageDestination? SelectedDestination() =>
+        _pkgDestList.SelectedIndex >= 0 && _pkgDestList.SelectedIndex < _shownDestinations.Count ? _shownDestinations[_pkgDestList.SelectedIndex] : null;
+
+    private async Task LoadPackageDestinationsAsync()
+    {
+        _pkgStatus.Text = "Loading packages...";
+        var login = await _svc.EnsureLoginAsync();
+        string? here = login.Ok ? login.Data!.Location : null;
+        if (string.IsNullOrEmpty(here)) { _pkgStatus.Text = login.Ok ? "FS Airlines did not say where you are." : login.Explain() + "."; return; }
+        var r = await _svc.PackageDestinationsAsync(here);
+        if (!r.Ok || r.Data == null) { _pkgStatus.Text = r.Explain() + "."; return; }
+        _pkgDestinations = r.Data;
+        ApplyPackageFilter();
+        _pkgStatus.Text = FormattableString.Invariant($"{r.Data.Sum(d => d.Count):N0} packages waiting at {here}, for {r.Data.Count:N0} destinations.");
+    }
+
+    private void ApplyPackageFilter()
+    {
+        if (_pkgDestinations == null) return;
+        double max = _pkgWithin.SelectedIndex switch { 1 => 500, 2 => 1000, 3 => 2000, 4 => 3000, 5 => 5000, _ => double.MaxValue };
+        var q = _pkgDestinations.Where(d => d.DistanceNm <= max);
+        q = _pkgSort.SelectedIndex switch
+        {
+            1 => q.OrderByDescending(d => d.Count),
+            2 => q.OrderBy(d => d.DistanceNm),
+            _ => q.OrderByDescending(d => d.TotalKg),
+        };
+        _shownDestinations = q.ToList();
+        _pkgDestList.SetLines(_shownDestinations.Select(d =>
+            FormattableString.Invariant($"{d.Icao} {d.City}, {d.DistanceNm:N0} nautical miles, bearing {d.Bearing:000}: {d.Count} packages, {d.TotalKg:N0} kg") +
+            (d.BySize.Count > 1 ? " (" + string.Join(", ", d.BySize.OrderBy(s => s.Key).Select(s => FormattableString.Invariant($"{s.Value} of {s.Key:N0} kg"))) + ")" : "")).ToList());
+        _pkgDestList.AccessibleName = $"Destinations, {_shownDestinations.Count} found";
+    }
+
+    private async Task ShowPackagesForSelectedAsync()
+    {
+        if (SelectedDestination() is not { } d) { await NoDestination(); return; }
+        _pkgStatus.Text = $"Loading the packages to {d.Icao}...";
+        var (page, error) = await _svc.PackagesAsync(d.Icao, 100000);
+        if (page == null) { _pkgStatus.Text = (error ?? "The packages could not be read") + "."; return; }
+        var list = page.Packages.Where(p => p.Destination.EndsWith(d.Icao, StringComparison.OrdinalIgnoreCase)).ToList();
+        _pkgList.SetLines(list.Select(p => FormattableString.Invariant($"{p.SizeKg:N0} kg, {(p.Priority ? "priority, " : "")}pays {p.Payment:N0} v$, since {p.Date}")).ToList());
+        _pkgList.AccessibleName = $"Packages to {d.Icao}, {list.Count}";
+        _pkgStatus.Text = FormattableString.Invariant($"{list.Count} packages to {d.Icao}: {list.Sum(p => p.SizeKg):N0} kg, paying {list.Sum(p => p.Payment):N0} v$, {list.Count(p => p.Priority)} priority.");
+        _pkgList.Focus();
+        if (_pkgList.Items.Count > 0) _pkgList.SelectedIndex = 0;
+    }
+
+    /// <summary>
+    /// Fills one aircraft with the best packages to <paramref name="destIcao"/> that fit it (priority, then pay),
+    /// after the pilot confirms. <paramref name="aircraftId"/> picks the aircraft (the booked one); otherwise the
+    /// pilot chooses from the aircraft the Packages page can load.
+    /// </summary>
+    private async Task LoadPackagesAsync(string destIcao, int? aircraftId)
+    {
+        _pkgStatus.Text = $"Loading the packages to {destIcao}...";
+        var (page, error) = await _svc.PackagesAsync(destIcao, 100000);
+        if (page == null) { SayResult((error ?? "The packages could not be read") + "."); return; }
+        if (page.Aircraft.Count == 0) { SayResult("No aircraft at your airport can take packages."); return; }
+        FsaPackageAircraft? ac = aircraftId is int id ? page.Aircraft.FirstOrDefault(a => a.AircraftId == id) : null;
+        if (ac == null)
+        {
+            if (aircraftId != null) { SayResult("The booked aircraft is not at your airport, so it cannot take packages here."); return; }
+            using var pick = new FsaPickDialog($"Load packages to {destIcao}", "Aircraft",
+                page.Aircraft.Select(a => FormattableString.Invariant($"{a.Label}, free payload {a.AvailableKg:N0} kg, packages up to {a.MaxPackageKg:N0} kg")).ToList(), "&Choose");
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            ac = page.Aircraft[pick.ChosenIndex];
+        }
+        var candidates = page.Packages.Where(p => p.Destination.EndsWith(destIcao, StringComparison.OrdinalIgnoreCase));
+        var chosen = FsaPackagePicker.Pick(candidates, ac.AvailableKg, ac.MaxPackageKg);
+        if (chosen.Count == 0) { SayResult(FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {ac.AvailableKg:N0} kg, packages up to {ac.MaxPackageKg:N0} kg.")); return; }
+        string summary = FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {chosen.Sum(p => p.SizeKg):N0} kg of its {ac.AvailableKg:N0} kg free, ") +
+                         FormattableString.Invariant($"paying {chosen.Sum(p => p.Payment):N0} v$, {chosen.Count(p => p.Priority)} of them priority?");
+        if (MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
+        _pkgStatus.Text = message;
+        SayResult(message);
+        if (ok) _flightList.SetLines(Array.Empty<string>());
+    }
+
+    /// <summary>
+    /// Offers to unload the packages this pilot loaded onto the booked aircraft. Returns false when the pilot
+    /// chose Cancel (stop whatever was going on), true otherwise (unloaded, kept, or none to unload).
+    /// </summary>
+    private async Task<bool> OfferUnloadAsync(FsaBookedFlight b, bool beforeCancel)
+    {
+        var mine = await _svc.MyLoadedPackagesAsync(b.Aircraft);
+        if (mine.Count == 0)
+        {
+            if (!beforeCancel) SayResult("You have no packages loaded on the booked aircraft here.");
+            return true;
+        }
+        double release = mine.Sum(m => m.ReleaseValue);
+        string text = FormattableString.Invariant($"You loaded {mine.Count} packages onto {b.Aircraft?.Registration} ({mine.Sum(m => m.Package.SizeKg):N0} kg). ") +
+                      FormattableString.Invariant($"Unload them{(beforeCancel ? " before cancelling" : "")}? Releasing them costs {release:N0} v$.");
+        var answer = MessageBox.Show(this, text, "FS Airlines packages",
+            beforeCancel ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+        if (answer == DialogResult.Cancel) return false;
+        if (answer != DialogResult.Yes) return true;
+        var (ok, message) = await _svc.ReleasePackagesAsync(b.AircraftId, mine.Select(m => m.Package).ToList());
+        SayResult(message);
+        return true;
+    }
+
+    private void CharterTo(string? icao)
+    {
+        if (string.IsNullOrEmpty(icao)) { SayResult("Choose a destination first."); return; }
+        _tabs.SelectedIndex = 2;
+        _charterDest.Text = icao;
+        _charterAircraft.Focus();
+    }
+
+    // =====================================================================
+    // Career tab
+    // =====================================================================
+
+    private readonly TextBox _careerStatus = StatusBox("Career status");
+    private readonly DisplayListBox _careerList = List("Career", 360);
+
+    private TabPage BuildCareerTab()
+    {
+        var page = new TabPage("Career");
+        var col = Column();
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_careerStatus);
+        col.Controls.Add(Heading("My career"));
+        col.Controls.Add(_careerList);
+        var refresh = new Button { Text = "&Refresh", AutoSize = true };
+        refresh.Click += async (_, _) => await LoadCareerAsync();
+        col.Controls.Add(refresh);
+        page.Controls.Add(col);
+        return page;
+    }
+
+    private async Task LoadCareerAsync()
+    {
+        _careerStatus.Text = "Loading...";
+        var (lines, error) = await _svc.CareerAsync();
+        if (IsDisposed) return;
+        if (lines == null) { _careerStatus.Text = (error ?? "Your career could not be read") + "."; return; }
+        _careerList.SetLines(lines);
+        _careerStatus.Text = "Loaded.";
+    }
+
+    // =====================================================================
+    // the ready-to-fly check (before the client's Fly!)
+    // =====================================================================
+
+    /// <summary>True to go ahead with Fly!: silent when everything matches (or nothing can be compared), otherwise
+    /// the mismatches in one box — OK presses Fly! anyway, Cancel does not.</summary>
+    private async Task<bool> ReadyToFlyAsync()
+    {
+        _clientStatus.Text = "Checking the aircraft against your booking...";
+        List<string>? warnings;
+        try { warnings = await _svc.ReadyCheckAsync(); }
+        catch (Exception ex) { FsaCompanion.Infrastructure.Log.Warn("fsairlines", $"ready check: {ex.Message}"); warnings = null; }
+        if (warnings is not { Count: > 0 }) return true;
+        string text = "Before Fly!, FS Airlines may not accept this:\n\n" + string.Join("\n", warnings.Select(w => "- " + w)) +
+                      "\n\nPress OK to press Fly! anyway, or Cancel to fix it first.";
+        return MessageBox.Show(this, text, "FS Airlines ready check", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+    }
+
+    // =====================================================================
+    // divert helper (on the client's divert page)
+    // =====================================================================
+
+    private static bool IsDivertPage(FsaPage page) =>
+        page.Controls.Any(c => c.Control.Id == 34) || page.Title.StartsWith("Divert", StringComparison.OrdinalIgnoreCase);
+
+    private List<(string icao, string line)> _nearby = new();
+    private DateTime _nearbyAt = DateTime.MinValue;
+    private bool _nearbyLoading;
+
+    /// <summary>Refreshes the nearby-airport list in the background (database work off the window's thread), at
+    /// most every 30 s; the divert helper shows whatever is ready and is rebuilt when it arrives.</summary>
+    private async Task RefreshNearbyAsync()
+    {
+        if (_nearbyLoading || (DateTime.UtcNow - _nearbyAt).TotalSeconds < 30) return;
+        _nearbyLoading = true;
+        try
+        {
+            var list = await Task.Run(() => _svc.NearbyAirports());
+            bool changed = !list.Select(n => n.line).SequenceEqual(_nearby.Select(n => n.line));
+            _nearby = list;
+            _nearbyAt = DateTime.UtcNow;
+            if (changed) _controlsKey = "";   // rebuild the controls only when the list really changed (focus is kept otherwise)
+        }
+        finally { _nearbyLoading = false; }
+    }
+
+    private void AddDivertHelper(FsaPage page)
+    {
+        var nearby = _nearby;
+        _ = RefreshNearbyAsync();   // self-limited to every 30 s: the list follows the aircraft
+        var edit = page.Controls.FirstOrDefault(c => c.Control.Kind == FsaControlKind.Edit && c.InContent && c.Control.Id != 116);
+        _clientControls.Controls.Add(new Label { Text = "Nearby airports to divert to:", AutoSize = true, Margin = new Padding(3, 8, 3, 2) });
+        var combo = Combo("Nearby airports to divert to", 600);
+        foreach (var (_, line) in nearby) combo.Items.Add(line);
+        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+        else combo.Items.Add("No airports found nearby (the navigation database or the sim position is not available)");
+        _clientControls.Controls.Add(combo);
+        var use = new Button { Text = "Put it in the divert box", AutoSize = true, MinimumSize = new Size(220, 0), Enabled = edit != null && nearby.Count > 0 };
+        use.Click += (_, _) =>
+        {
+            if (edit == null || combo.SelectedIndex < 0 || combo.SelectedIndex >= nearby.Count) return;
+            string icao = nearby[combo.SelectedIndex].icao;
+            IntPtr w = _svc.ClientWindow;
+            int id = edit.Control.Id;
+            _clientValues[id] = icao;
+            _ = Task.Run(() => FsaClientWindow.SetText(w, id, icao));
+            var box = FindClientControl(id);
+            if (box is TextBox tb) tb.Text = icao;
+            SayResult($"{icao} entered. Press Confirm Divert to divert.");
+        };
+        _clientControls.Controls.Add(use);
+    }
+}
