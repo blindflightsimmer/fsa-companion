@@ -57,7 +57,7 @@ Inside the window:
 | Ctrl+Tab and Ctrl+Shift+Tab | Move between the tabs |
 | F5 | Refresh the current tab |
 | Ctrl+Comma | Open Settings |
-| F1 | Open this guide |
+| F1 | Open this guide in your browser. It is a plain page with a heading for every section, so press H to move between them. It works offline. |
 | Escape | Minimize the window |
 
 Closing or minimizing the window does not stop FSA Companion. It keeps speaking your flight's events and warning before penalties. To quit, choose **File, Exit**.

@@ -28,7 +28,7 @@ public sealed partial class FsAirlinesForm
 
         var help = new ToolStripMenuItem("&Help");
         var guide = new ToolStripMenuItem("&User guide") { ShortcutKeys = Keys.F1 };
-        guide.Click += (_, _) => Open(ProjectUrl + "#readme");
+        guide.Click += (_, _) => OpenGuide();
         var updates = new ToolStripMenuItem("Check for &updates");
         updates.Click += (_, _) => Open(ProjectUrl + "/releases/latest");
         var about = new ToolStripMenuItem("&About");
@@ -40,6 +40,29 @@ public sealed partial class FsAirlinesForm
 
         menu.Items.AddRange(new ToolStripItem[] { file, help });
         return menu;
+    }
+
+    /// <summary>
+    /// Help, User guide (F1): the README shipped beside the exe, rendered to a plain local page with real headings
+    /// and opened in the browser — offline, and without GitHub's page around it. Falls back to the online guide
+    /// only when the README is missing.
+    /// </summary>
+    private static void OpenGuide()
+    {
+        try
+        {
+            string readme = Path.Combine(AppContext.BaseDirectory, "README.md");
+            if (!File.Exists(readme)) { Open(ProjectUrl + "#readme"); return; }
+            string html = GuideRenderer.ToHtml(File.ReadAllText(readme), $"{AppPaths.AppName} user guide");
+            string target = Path.Combine(AppPaths.DataFolder, "guide.html");
+            File.WriteAllText(target, html, new UTF8Encoding(false));
+            Open(target);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("App", $"guide: {ex.Message}");
+            Open(ProjectUrl + "#readme");
+        }
     }
 
     private static void Open(string target)
