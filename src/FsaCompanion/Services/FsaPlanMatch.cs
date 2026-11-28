@@ -1,0 +1,91 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// Pure: how a SimBrief plan meets FS Airlines. A plan matches a scheduled flight by its departure and destination
+/// only, never by flight number: pilots dispatch every flight under one callsign (BVI's owner always plans as
+/// BVI2DW), so the plan's number says nothing about which scheduled flight it is.
+/// </summary>
+public static class FsaPlanMatch
+{
+    /// <summary>The airline's scheduled flights on the plan's route, the one departing nearest the plan's time first.</summary>
+    public static List<FsaRoute> ScheduledFlights(SimBriefPlan plan, IEnumerable<FsaRoute> routes) =>
+        routes.Where(r => Same(r.Dep, plan.Origin) && Same(r.Arr, plan.Destination))
+              .OrderBy(r => plan.DepTimeUtc < 0 || r.DepTime < 0 ? 0 : MinutesApart(r.DepTime, plan.DepTimeUtc))
+              .ThenBy(r => r.Number, StringComparer.Ordinal)
+              .ToList();
+
+    /// <summary>Clock distance between two HHMM times, wrapping midnight.</summary>
+    internal static int MinutesApart(int a, int b)
+    {
+        int ma = a / 100 * 60 + a % 100, mb = b / 100 * 60 + b % 100;
+        int d = Math.Abs(ma - mb);
+        return Math.Min(d, 24 * 60 - d);
+    }
+
+    /// <summary>
+    /// What a booked flight and the plan disagree on, one sentence each; empty when they agree. Passengers more
+    /// than 5 apart, or cargo more than 500 kg apart, change the fuel a plan carries, so they count.
+    /// </summary>
+    public static List<string> Differences(SimBriefPlan plan, FsaBookedFlight b, string bookedIcao)
+    {
+        var d = new List<string>();
+        if (!Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr))
+        {
+            d.Add($"Your latest SimBrief plan is {plan.Origin} to {plan.Destination}, not {b.Dep} to {b.Arr}.");
+            return d;   // a plan for another flight: its loads say nothing about this one
+        }
+        if (bookedIcao.Length > 0 && plan.AircraftIcao.Length > 0 && !Same(bookedIcao, plan.AircraftIcao))
+            d.Add($"The SimBrief plan is for a {plan.AircraftIcao}; the booked aircraft is a {bookedIcao}.");
+        if (Math.Abs(plan.Passengers - b.Passengers) > 5)
+            d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}.");
+        if (Math.Abs(plan.CargoKg - b.CargoKg) > 500)
+            d.Add(FormattableString.Invariant($"The SimBrief plan has {plan.CargoKg:N0} kg of cargo; the booking has {b.CargoKg:N0} kg."));
+        return d;
+    }
+
+    /// <summary>The route the Add to schedule window starts with: the website's next flight number (not the plan's
+    /// callsign, which would name every route the same), the plan's airports, times and route, daily, all aircraft
+    /// and sim rate 16, as BVI's schedule is set up.</summary>
+    public static FsaNewRoute NewRoute(SimBriefPlan plan, FsaRouteForm form) => new(
+        form.SuggestedNumber, plan.Origin, plan.Destination, plan.DepTimeUtc, plan.ArrTimeUtc, "1234567",
+        Truncate(plan.Route, MaxRoute), "", "", null, 16, null);
+
+    public const int MaxNumber = 7, MaxIcao = 7, MaxRoute = 512, MaxRemarks = 50;
+
+    /// <summary>Why the website would refuse the route (its own field limits), or null when it is fine.</summary>
+    public static string? Validate(FsaNewRoute r)
+    {
+        if (r.Number.Trim().Length is 0 or > MaxNumber) return $"The flight number must be 1 to {MaxNumber} characters.";
+        if (!Icao(r.Dep)) return "Enter the departure airport's ICAO code.";
+        if (!Icao(r.Arr)) return "Enter the destination airport's ICAO code.";
+        if (Same(r.Dep, r.Arr)) return "The departure and destination are the same airport.";
+        if (!ValidTime(r.DepTime)) return "Enter the departure time as four digits, for example 0930.";
+        if (!ValidTime(r.ArrTime)) return "Enter the arrival time as four digits, for example 1145.";
+        if (!r.Days.Any(c => c is >= '1' and <= '7')) return "Choose at least one day the flight operates.";
+        if (r.Route.Length > MaxRoute) return $"The route is longer than {MaxRoute} characters.";
+        if (r.Remarks.Length > MaxRemarks) return $"The remarks are longer than {MaxRemarks} characters.";
+        if (r.TechnicalStops.Length > MaxRemarks) return $"The technical stops are longer than {MaxRemarks} characters.";
+        if (r.Price is int p && (p < 1 || p > 9999)) return "The ticket price must be between 1 and 9999.";
+        return null;
+    }
+
+    /// <summary>"0930" or "930" → 930; anything else (or an impossible time) → -1.</summary>
+    public static int ParseTime(string text)
+    {
+        string t = text.Trim().Replace(":", "");
+        if (!Regex.IsMatch(t, @"^\d{3,4}$")) return -1;
+        int v = int.Parse(t, CultureInfo.InvariantCulture);
+        return ValidTime(v) ? v : -1;
+    }
+
+    public static bool ValidTime(int t) => t >= 0 && t / 100 < 24 && t % 100 < 60;
+
+    private static bool Icao(string s) => Regex.IsMatch(s.Trim(), @"^[A-Za-z0-9]{3,7}$");
+
+    private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+}

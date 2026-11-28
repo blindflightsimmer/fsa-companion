@@ -48,6 +48,16 @@ internal sealed class CompanionApp
 
         if (SettingsManager.Current.CheckForUpdates) _ = AnnounceUpdateAsync();
 
+        // the first start after an update says so (the update closed the app and started the new one by itself)
+        string last = SettingsManager.Current.LastRunVersion;
+        if (last != AppPaths.Version)
+        {
+            if (last.Length > 0 && UpdateChecker.IsNewer(AppPaths.Version, last))
+                _announcer.AnnounceWithQueue($"FSA Companion updated to version {AppPaths.Version}.");
+            SettingsManager.Current.LastRunVersion = AppPaths.Version;
+            SettingsManager.Save();
+        }
+
         if (!SettingsManager.Current.FirstRunDone)
         {
             SettingsManager.Current.FirstRunDone = true;
@@ -57,13 +67,13 @@ internal sealed class CompanionApp
         }
     }
 
-    /// <summary>At start-up: one queued sentence when a newer release exists; silent otherwise, and on any failure.</summary>
+    /// <summary>At start-up: offers to install a newer release (the window asks, Yes installs and restarts);
+    /// silent when there is none, and on any failure.</summary>
     private async Task AnnounceUpdateAsync()
     {
         await Task.Delay(5000);   // after the window and any first-run Settings have been read out
         var r = await UpdateChecker.CheckAsync();
-        if (r.Ok && r.Newer && !_form.IsDisposed)
-            _announcer.AnnounceWithQueue($"FSA Companion {r.Latest} is available. Help, Check for updates opens the download page.");
+        if (r.Ok && r.Newer && !_form.IsDisposed) await _form.OfferUpdateAsync(r);
     }
 
     private void ApplyHotkeys(bool announceProblems)

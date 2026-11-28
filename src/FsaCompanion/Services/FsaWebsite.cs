@@ -19,7 +19,7 @@ public sealed record FsaBriefing(IReadOnlyList<FsaBriefingSection> Sections, str
 /// and runways) — while there is a flight; with none it shows the booking form instead and there is no briefing.
 /// The password is never logged.
 /// </summary>
-public sealed class FsaWebsite
+public sealed partial class FsaWebsite
 {
     private const string Base = "https://www.fsairlines.net";
     private readonly CookieContainer _cookies = new();

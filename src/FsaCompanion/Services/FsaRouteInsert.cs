@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>What the website's Insert Route form offers this pilot: the next flight number it suggests and the
+/// aircraft types a route can be limited to (their FS Airlines type ids, the "acdb" ids the fleet carries).</summary>
+public sealed record FsaRouteForm(string SuggestedNumber, IReadOnlyList<(int id, string label)> AircraftTypes);
+
+/// <summary>A route to add to the airline's schedule. Times are UTC HHMM. <see cref="AircraftTypeId"/> null means
+/// all aircraft (how nearly every BVI route is set up); <see cref="Price"/> null takes the website's standard price.</summary>
+public sealed record FsaNewRoute(string Number, string Dep, string Arr, int DepTime, int ArrTime, string Days,
+    string Route, string Remarks, string TechnicalStops, int? AircraftTypeId, int SimRate, int? Price);
+
+/// <summary>
+/// Adding a route to the schedule: the crew centre's Insert Route form (status=route_insert), an airline admin page,
+/// so a pilot without the right sees no form there and <see cref="GetRouteFormAsync"/> answers null. Measured live
+/// 2026-11-28 (BVI3479 KBOS-CYHZ): step 1 posts the route; step 2 asks for a ticket price ("price", with the standard
+/// price filled in and every step-1 value carried in hidden fields, submit "valider=Insert"); the answer is
+/// "Flight added". The route then appears in the API's getRouteList.
+/// </summary>
+public sealed partial class FsaWebsite
+{
+    public async Task<(FsaRouteForm? form, string? error)> GetRouteFormAsync(int vaId, int pilotId, Func<Task<bool>> signIn)
+    {
+        var (html, error) = await GetPageAsync(vaId, pilotId, "status=route_insert", signIn).ConfigureAwait(false);
+        return html == null ? (null, error) : (FsaRouteInsertParser.ParseForm(html), null);
+    }
+
+    public async Task<(bool added, string message)> InsertRouteAsync(int vaId, int pilotId, FsaNewRoute r, Func<Task<bool>> signIn)
+    {
+        var (html, error) = await GetPageAsync(vaId, pilotId, "status=route_insert", signIn).ConfigureAwait(false);
+        if (html == null) return (false, error ?? "The FS Airlines website could not be reached");
+        if (FsaRouteInsertParser.ParseForm(html) == null) return (false, FsaRouteInsertParser.NoPermission);
+        string url = CrewUrl(vaId, pilotId, "status=route_insert");
+        try
+        {
+            string step1 = await PostPairsAsync(url, FsaRouteInsertParser.Step1Fields(r)).ConfigureAwait(false);
+            if (FsaRouteInsertParser.Added(step1)) return (true, "Flight added");
+            var price = FsaRouteInsertParser.PriceStep(step1);
+            if (price == null)
+            {
+                string why = FsaCharterParser.MainText(step1);
+                Log.Info("fsairlines", $"route insert refused at step 1: {why}");
+                return (false, why.Length > 0 ? why : "FS Airlines did not add the route");
+            }
+            var fields = price.Value.fields;
+            fields["price"] = (r.Price ?? price.Value.standardPrice).ToString(CultureInfo.InvariantCulture);
+            fields["valider"] = "Insert";
+            string step2 = await PostPairsAsync(url, fields.ToList()).ConfigureAwait(false);
+            if (FsaRouteInsertParser.Added(step2)) return (true, "Flight added");
+            string text = FsaCharterParser.MainText(step2);
+            Log.Info("fsairlines", $"route insert refused at step 2: {text}");
+            return (false, text.Length > 0 ? text : "FS Airlines did not say whether the route was added");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Warn("fsairlines", $"route insert: {ex.Message}");
+            return (false, "The FS Airlines website could not be reached");
+        }
+    }
+
+    /// <summary>A form post that may repeat a name ("aircraft[]"), which a dictionary cannot hold.</summary>
+    private async Task<string> PostPairsAsync(string url, IEnumerable<KeyValuePair<string, string>> fields)
+    {
+        using var resp = await _http.PostAsync(url, new FormUrlEncodedContent(fields)).ConfigureAwait(false);
+        return await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+    }
+}
+
+/// <summary>Pure: the Insert Route pages.</summary>
+public static class FsaRouteInsertParser
+{
+    public const string NoPermission = "Your FS Airlines account cannot add routes to this airline's schedule. Only the airline's managers can";
+
+    /// <summary>The form, or null when the page has none (the pilot may not add routes).</summary>
+    public static FsaRouteForm? ParseForm(string html)
+    {
+        var form = Regex.Match(html, @"<form[^>]*action=""[^""]*status=route_insert[^""]*""[^>]*>(.*?)</form>", RegexOptions.Singleline);
+        if (!form.Success) return null;
+        string body = form.Groups[1].Value;
+        var number = Regex.Match(body, @"<input[^>]*name=""number""[^>]*>", RegexOptions.Singleline);
+        if (!number.Success || !body.Contains("name=\"dep\"", StringComparison.Ordinal)) return null;
+        string suggested = Regex.Match(number.Value, @"value=""([^""]*)""").Groups[1].Value;
+        var types = new List<(int, string)>();
+        // <input type='checkbox' name='aircraft[]' value='851'  > Airbus   A220-100<br>
+        foreach (Match m in Regex.Matches(body, @"name='aircraft\[\]'\s+value='(\d+)'[^>]*>\s*([^<]+)"))
+        {
+            string label = Regex.Replace(WebUtility.HtmlDecode(m.Groups[2].Value), @"\s+", " ").Trim();
+            if (label.Length > 0) types.Add((int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), label));
+        }
+        return new FsaRouteForm(WebUtility.HtmlDecode(suggested).Trim(), types);
+    }
+
+    /// <summary>Step 1, as the website's own form sends it (all fleets, no passenger, cargo or flight-count limits).</summary>
+    public static List<KeyValuePair<string, string>> Step1Fields(FsaNewRoute r)
+    {
+        string Hhmm(int t) => t.ToString("0000", CultureInfo.InvariantCulture);
+        var f = new List<KeyValuePair<string, string>>
+        {
+            new("number", r.Number.Trim().ToUpperInvariant()),
+            new("dep", r.Dep.Trim().ToUpperInvariant()),
+            new("arr", r.Arr.Trim().ToUpperInvariant()),
+            new("deptime", Hhmm(r.DepTime)),
+            new("arrtime", Hhmm(r.ArrTime)),
+        };
+        string[] dayNames = { "days_mo", "days_tu", "days_we", "days_th", "days_fr", "days_sa", "days_su" };
+        for (int d = 0; d < 7; d++)
+            if (r.Days.Contains((char)('1' + d))) f.Add(new(dayNames[d], (d + 1).ToString(CultureInfo.InvariantCulture)));
+        f.Add(new("route", r.Route.Trim()));
+        f.Add(new("remarks", r.Remarks.Trim()));
+        f.Add(new("technical_stop", r.TechnicalStops.Trim().ToUpperInvariant()));
+        f.Add(new("aircraft[]", r.AircraftTypeId is int t ? t.ToString(CultureInfo.InvariantCulture) : "-1"));
+        f.Add(new("ac_id", "0"));
+        f.Add(new("fleets[]", "-1"));
+        f.Add(new("simrate", r.SimRate.ToString(CultureInfo.InvariantCulture)));
+        f.Add(new("flighttype", "0"));
+        f.Add(new("limit_flights", "0"));
+        f.Add(new("limit_pax_ch", "on"));
+        f.Add(new("limit_cargo_ch", "on"));
+        f.Add(new("valider", "Insert Route"));
+        return f;
+    }
+
+    /// <summary>Step 2 (the ticket price): every field the page carries, and the standard price it fills in.</summary>
+    public static (Dictionary<string, string> fields, int standardPrice)? PriceStep(string html)
+    {
+        var price = Regex.Match(html, @"<input[^>]*name=""price""[^>]*>");
+        if (!price.Success) return null;
+        int.TryParse(Regex.Match(price.Value, @"value=""(\d+)""").Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int standard);
+        var fields = new Dictionary<string, string>();
+        foreach (Match m in Regex.Matches(html, @"<input[^>]*type=""hidden""[^>]*>"))
+        {
+            string name = Regex.Match(m.Value, @"name=""([^""]*)""").Groups[1].Value;
+            if (name.Length > 0) fields[name] = WebUtility.HtmlDecode(Regex.Match(m.Value, @"value=""([^""]*)""").Groups[1].Value);
+        }
+        return fields.ContainsKey("dep") ? (fields, standard) : null;
+    }
+
+    public static bool Added(string html) =>
+        Regex.IsMatch(FsaCharterParser.MainText(html), @"\bFlight added\b", RegexOptions.IgnoreCase);
+}

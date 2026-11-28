@@ -1,0 +1,218 @@
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Tests;
+
+public class SimBriefPlanTests
+{
+    // the shape of a real json=v2 answer (2026-11-28), trimmed: times are ISO strings, numbers are strings,
+    // an empty field is {} and the weights are in the plan's units
+    private const string Ofp = """
+    {
+      "fetch": { "userid": "1", "static_id": {}, "status": "Success" },
+      "params": { "time_generated": "2026-11-23T19:52:40Z", "units": "lbs" },
+      "general": { "icao_airline": "BVI", "flight_number": "2DW", "route": "NELA6A AOSTA DCT ORSUD", "route_distance": "862", "initial_altitude": "34000" },
+      "origin": { "icao_code": "LIMC" },
+      "destination": { "icao_code": "EIDW" },
+      "aircraft": { "icaocode": "A20N", "name": "A320-251N", "reg": "G-INEO" },
+      "times": { "sched_out": "2026-11-23T20:25:00Z", "sched_in": "2026-11-23T23:05:00Z", "sched_block": "02:40:00" },
+      "weights": { "pax_count": "180", "cargo": "5159" }
+    }
+    """;
+
+    [Fact]
+    public void A_plan_is_read_with_utc_times_and_cargo_in_kilograms()
+    {
+        var (plan, error) = SimBriefPlans.Parse(Ofp);
+        Assert.Null(error);
+        Assert.NotNull(plan);
+        Assert.Equal("BVI2DW", plan!.Callsign);
+        Assert.Equal(("LIMC", "EIDW"), (plan.Origin, plan.Destination));
+        Assert.Equal("A20N", plan.AircraftIcao);
+        Assert.Equal(2025, plan.DepTimeUtc);
+        Assert.Equal(2305, plan.ArrTimeUtc);
+        Assert.Equal(160, plan.BlockMinutes);
+        Assert.Equal(180, plan.Passengers);
+        Assert.Equal(2340, plan.CargoKg);   // 5,159 lb
+        Assert.Equal(862, plan.DistanceNm);
+        Assert.Equal(new DateTime(2026, 11, 23, 19, 52, 40, DateTimeKind.Utc), plan.GeneratedUtc);
+    }
+
+    [Fact]
+    public void Unix_times_from_the_older_format_are_read_too()
+    {
+        string json = Ofp.Replace("\"2026-11-23T20:25:00Z\"", "\"1795465500\"");   // 2026-11-23 20:25 UTC
+        Assert.Equal(2025, SimBriefPlans.Parse(json).plan!.DepTimeUtc);
+    }
+
+    [Fact]
+    public void An_unknown_username_says_so()
+    {
+        var (plan, error) = SimBriefPlans.Parse("""{ "fetch": { "status": "Error: Unknown UserID" } }""");
+        Assert.Null(plan);
+        Assert.Contains("does not know that username", error);
+    }
+
+    [Fact]
+    public void Something_that_is_not_json_is_refused_politely() =>
+        Assert.NotNull(SimBriefPlans.Parse("<html>down for maintenance</html>").error);
+}
+
+public class FsaPlanMatchTests
+{
+    private static FsaRoute R(int id, string number, string dep, string arr, int depTime) =>
+        new(id, number, dep, "", arr, "", depTime, depTime + 100, 16, "1234567", 97, 0, 0, "-1");
+
+    private static SimBriefPlan Plan(string o = "LIMC", string d = "EIDW", int dep = 2025, int pax = 180, double cargo = 2340, string icao = "A20N") =>
+        new("BVI", "2DW", o, d, "", icao, "", "", dep, dep + 240, 160, pax, cargo, 862, 34000, null);
+
+    [Fact]
+    public void A_plan_matches_by_airports_never_by_its_callsign()
+    {
+        var routes = new[] { R(1, "BVI2DW", "LIMC", "LFPG", 900), R(2, "BVI1803", "LIMC", "EIDW", 1100), R(3, "BVI0001", "EIDW", "LIMC", 900) };
+        var m = FsaPlanMatch.ScheduledFlights(Plan(), routes);
+        Assert.Equal(new[] { "BVI1803" }, m.Select(r => r.Number));
+    }
+
+    [Fact]
+    public void Several_flights_on_the_route_start_with_the_one_nearest_the_plans_time()
+    {
+        var routes = new[] { R(1, "BVI0100", "LIMC", "EIDW", 700), R(2, "BVI0200", "LIMC", "EIDW", 2100), R(3, "BVI0300", "LIMC", "EIDW", 130) };
+        // 20:25: 21:00 is 35 minutes away, 01:30 is 5 h 05 across midnight, 07:00 is 10 h 35
+        Assert.Equal(new[] { "BVI0200", "BVI0300", "BVI0100" }, FsaPlanMatch.ScheduledFlights(Plan(), routes).Select(r => r.Number));
+    }
+
+    [Fact]
+    public void A_matching_plan_and_booking_have_no_differences()
+    {
+        var b = new FsaBookedFlight("BVI1803", "LIMC", "EIDW", 177, 177, 0, 0, 2100, 1, null, null);
+        Assert.Empty(FsaPlanMatch.Differences(Plan(), b, "A20N"));
+    }
+
+    [Fact]
+    public void Loads_and_type_that_change_the_fuel_are_differences()
+    {
+        var b = new FsaBookedFlight("BVI1803", "LIMC", "EIDW", 148, 148, 0, 0, 5845, 1, null, null);
+        var d = FsaPlanMatch.Differences(Plan(), b, "A320");
+        Assert.Equal(3, d.Count);
+        Assert.Contains(d, x => x.Contains("A320"));
+        Assert.Contains(d, x => x.Contains("the booking has 148."));
+        Assert.Contains(d, x => x.Contains("5,845 kg"));
+    }
+
+    [Fact]
+    public void A_plan_for_another_flight_says_only_that()
+    {
+        var b = new FsaBookedFlight("BVI3479", "KBOS", "CYHZ", 148, 148, 0, 0, 5845, 1, null, null);
+        Assert.Equal(new[] { "Your latest SimBrief plan is LIMC to EIDW, not KBOS to CYHZ." }, FsaPlanMatch.Differences(Plan(), b, "A320"));
+    }
+
+    [Fact]
+    public void A_new_route_takes_the_websites_next_number_and_the_schedules_defaults()
+    {
+        var r = FsaPlanMatch.NewRoute(Plan(), new FsaRouteForm("BVI3480", []));
+        Assert.Equal("BVI3480", r.Number);
+        Assert.Equal(("LIMC", "EIDW", 2025, 2265), (r.Dep, r.Arr, r.DepTime, r.ArrTime));
+        Assert.Equal("1234567", r.Days);
+        Assert.Null(r.AircraftTypeId);
+        Assert.Equal(16, r.SimRate);
+        Assert.Null(r.Price);
+    }
+
+    [Theory]
+    [InlineData("0930", 930)]
+    [InlineData("930", 930)]
+    [InlineData("09:30", 930)]
+    [InlineData("2359", 2359)]
+    [InlineData("2400", -1)]
+    [InlineData("1260", -1)]
+    [InlineData("", -1)]
+    [InlineData("9", -1)]
+    public void Times_are_read_as_the_website_wants_them(string text, int expected) =>
+        Assert.Equal(expected, FsaPlanMatch.ParseTime(text));
+
+    [Fact]
+    public void A_good_route_passes_and_each_website_limit_is_checked()
+    {
+        var ok = new FsaNewRoute("BVI3480", "KBOS", "CYHZ", 1500, 1610, "1234567", "", "", "", null, 16, null);
+        Assert.Null(FsaPlanMatch.Validate(ok));
+        Assert.NotNull(FsaPlanMatch.Validate(ok with { Number = "BVI34800" }));
+        Assert.NotNull(FsaPlanMatch.Validate(ok with { Arr = "KBOS" }));
+        Assert.NotNull(FsaPlanMatch.Validate(ok with { DepTime = -1 }));
+        Assert.NotNull(FsaPlanMatch.Validate(ok with { Days = "" }));
+        Assert.NotNull(FsaPlanMatch.Validate(ok with { Remarks = new string('x', 51) }));
+        Assert.NotNull(FsaPlanMatch.Validate(ok with { Price = 0 }));
+    }
+}
+
+public class FsaRouteInsertParserTests
+{
+    // trimmed from the live Insert Route page (2026-11-28)
+    private const string Form = """
+    <div id="MainText"><h2>Insert Route</h2>
+    <form method="post" action="index.php?status=route_insert&status2=logged&va=47011&p=107385">
+    <input type="text" name="number" size="7" maxlength="7" value="BVI3479">
+    <input id="dep" type="text" name="dep" size="7" maxlength="7" value="EDDM">
+    <input type='checkbox' name='aircraft[]' value='-1' id='allaircraft'
+             onclick="allAircraft(this.value)"  > All Aircraft<br>
+        <div id=acdb_selector  ><input type='checkbox' name='aircraft[]' value='851'  > Airbus   A220-100<br><input type='checkbox' name='aircraft[]' value='1'  > Airbus A320-200<br>
+    <input type="submit" name="valider" value="Insert Route">
+    </form></div>
+    """;
+
+    private const string PriceStep = """
+    <div id="MainText"> <h2>Insert Route</h2> <form method="post" action="index.php?status=route_insert&status2=logged&va=47011&p=107385">
+    <p class="c">Please choose a ticket price<br> <input type="text" name="price" size="3" maxlength="4" value="97">v$
+    <input type="hidden" name="airline" value="BVI virtual"> <input type="hidden" name="va_id" value="47011">
+    <input type="hidden" name="dep" value="KBOS"> <input type="hidden" name="arr" value="CYHZ">
+    <input type="hidden" name="days" value="1234567"> <input type="hidden" name="number" value="BVI3479">
+    <input type="submit" name="valider" value="Insert"> </form>
+    """;
+
+    [Fact]
+    public void The_form_gives_the_next_number_and_the_aircraft_types()
+    {
+        var f = FsaRouteInsertParser.ParseForm(Form);
+        Assert.NotNull(f);
+        Assert.Equal("BVI3479", f!.SuggestedNumber);
+        Assert.Equal(new[] { (851, "Airbus A220-100"), (1, "Airbus A320-200") }, f.AircraftTypes);
+    }
+
+    [Fact]
+    public void A_page_without_the_form_means_the_pilot_may_not_add_routes() =>
+        Assert.Null(FsaRouteInsertParser.ParseForm("<div id=\"MainText\"><h2>Access denied</h2></div>"));
+
+    [Fact]
+    public void Step_one_sends_what_the_websites_own_form_sends()
+    {
+        var f = FsaRouteInsertParser.Step1Fields(new FsaNewRoute("bvi3479", "kbos", "cyhz", 900, 1010, "135", "", "", "", null, 16, null));
+        string Get(string k) => f.Single(x => x.Key == k).Value;
+        Assert.Equal("BVI3479", Get("number"));
+        Assert.Equal("KBOS", Get("dep"));
+        Assert.Equal("0900", Get("deptime"));
+        Assert.Equal("1010", Get("arrtime"));
+        Assert.Equal(new[] { "days_mo", "days_we", "days_fr" }, f.Where(x => x.Key.StartsWith("days_")).Select(x => x.Key));
+        Assert.Equal("-1", Get("aircraft[]"));
+        Assert.Equal("-1", Get("fleets[]"));
+        Assert.Equal("Insert Route", Get("valider"));
+    }
+
+    [Fact]
+    public void One_aircraft_type_is_sent_instead_of_all() =>
+        Assert.Equal("1", FsaRouteInsertParser.Step1Fields(new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", 1, 16, null))
+            .Single(x => x.Key == "aircraft[]").Value);
+
+    [Fact]
+    public void The_price_step_carries_every_value_and_the_standard_price()
+    {
+        var step = FsaRouteInsertParser.PriceStep(PriceStep);
+        Assert.NotNull(step);
+        Assert.Equal(97, step!.Value.standardPrice);
+        Assert.Equal("KBOS", step.Value.fields["dep"]);
+        Assert.Equal("BVI3479", step.Value.fields["number"]);
+        Assert.False(step.Value.fields.ContainsKey("price"));
+    }
+
+    [Fact]
+    public void Flight_added_is_success() =>
+        Assert.True(FsaRouteInsertParser.Added("<div id=\"MainText\"><h2>Insert Route</h2> Flight added <a>continue</a></div>"));
+}

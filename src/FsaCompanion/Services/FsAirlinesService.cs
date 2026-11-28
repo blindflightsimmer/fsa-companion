@@ -56,6 +56,9 @@ public sealed class FsAirlinesService : IDisposable
 
     public event EventHandler? StateChanged;
 
+    /// <summary>Raised (UI thread) when the client has uploaded a flight's report: the flight is over.</summary>
+    public event Action? FlightReportUploaded;
+
     /// <summary>Raised (UI thread) once a started FS Airlines flight's destination is known — MainForm sets BA's
     /// destination runway from it automatically.</summary>
     public event Action<string>? FlightDestinationKnown;
@@ -263,6 +266,7 @@ public sealed class FsAirlinesService : IDisposable
                 Guard.EndFlight();
                 if (speak) Say("FS Airlines report uploaded.");
                 if (S.FsAirlinesSpeakReport) _ = SpeakLatestReportAsync();
+                FlightReportUploaded?.Invoke();
                 break;
             case FsaLogEventKind.ReportUploadFailed:
                 Say("FS Airlines could not upload the report. Use Upload Report in the FS Airlines window.");
@@ -645,6 +649,61 @@ public sealed class FsAirlinesService : IDisposable
         return r;
     }
 
+    // ---------------- the airline's bank (Finances, Transactions; probably managers only) ----------------
+
+    private List<FsaTransaction>? _bank;
+    private DateTime _bankSince = DateTime.MaxValue, _bankAt = DateTime.MinValue;
+
+    /// <summary>The airline's transactions back to <paramref name="sinceUtc"/>, kept five minutes; null (with why)
+    /// when the finances cannot be read or are not open to this pilot.</summary>
+    public async Task<(List<FsaTransaction>? transactions, string? error)> BankAsync(DateTime sinceUtc, bool refresh = false)
+    {
+        if (!refresh && _bank != null && _bankSince <= sinceUtc && (DateTime.UtcNow - _bankAt).TotalMinutes < 5) return (_bank, null);
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        var (tx, error) = await Web.GetTransactionsAsync(Credentials().vaId, Pilot!.PilotId, sinceUtc, WebSignIn);
+        if (tx == null) return (null, error);
+        _bank = tx;
+        _bankSince = sinceUtc;
+        _bankAt = DateTime.UtcNow;
+        return (tx, null);
+    }
+
+    // ---------------- adding a route to the schedule (an airline admin page) ----------------
+
+    private FsaRouteForm? _routeForm;
+    private bool _routeFormChecked;
+
+    /// <summary>
+    /// The Insert Route form, or null when this pilot may not add routes. Known answers are kept for the session
+    /// (<paramref name="refresh"/> reads the page again, for its next suggested flight number);
+    /// <paramref name="error"/> is set when the page could not be read at all, so permission is still unknown.
+    /// </summary>
+    public async Task<(FsaRouteForm? form, string? error)> RouteFormAsync(bool refresh = false)
+    {
+        if (_routeFormChecked && !refresh) return (_routeForm, null);
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        var (form, error) = await Web.GetRouteFormAsync(Credentials().vaId, Pilot!.PilotId, WebSignIn);
+        if (error != null) return (null, error);
+        _routeForm = form;
+        _routeFormChecked = true;
+        return (form, null);
+    }
+
+    /// <summary>Whether this pilot may add routes: true, false, or null while unknown (not checked, or the check failed).</summary>
+    public bool? CanAddRoutes => _routeFormChecked ? _routeForm != null : null;
+
+    public async Task<(bool added, string message)> InsertRouteAsync(FsaNewRoute route)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (false, login.Explain());
+        var r = await Web.InsertRouteAsync(Credentials().vaId, Pilot!.PilotId, route, WebSignIn);
+        if (r.added) { _routesAt = DateTime.MinValue; _routeFormChecked = false; }   // the schedule and the next suggested number changed
+        Log.Info("fsairlines", $"route insert {route.Number} {route.Dep}-{route.Arr}: {(r.added ? "added" : r.message)}");
+        return r;
+    }
+
     // ---------------- packages ----------------
 
     public async Task<FsaResult<List<FsaPackageDestination>>> PackageDestinationsAsync(string icao) => await Api.GetAirportPackageSummaryAsync(icao);
@@ -727,12 +786,20 @@ public sealed class FsAirlinesService : IDisposable
     /// <summary>The simulator aircraft's ICAO type ("A359"), or empty before one is detected.</summary>
     public string SimAircraftIcao => _sim.CurrentAircraftIcaoType ?? "";
 
-    public async Task<List<string>?> ReadyCheckAsync()
+    /// <param name="flight">The booked flight when the caller has just read it (the Flight tab's ready list), so
+    /// it is not read again; null reads it.</param>
+    /// <param name="briefing">Its briefing when already read.</param>
+    public async Task<List<string>?> ReadyCheckAsync(FsaBookedFlight? flight = null, FsaBriefing? briefing = null)
     {
         if (!HasLogin || LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10) return null;
-        var booked = await LoadBookedFlightAsync();
-        if (!booked.Ok || booked.Data is not { } b) return null;
-        var (briefing, _) = await GetBriefingAsync();
+        var b = flight;
+        if (b == null)
+        {
+            var booked = await LoadBookedFlightAsync();
+            if (!booked.Ok || booked.Data == null) return null;
+            b = booked.Data;
+        }
+        if (briefing == null) (briefing, _) = await GetBriefingAsync();
         await TypesAsync();
         var dep = _airports()?.GetAirport(b.Dep);
         double fuelKg = f.FuelLbs * 0.45359237, totalKg = f.TotalWeightLbs * 0.45359237;

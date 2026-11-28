@@ -81,10 +81,49 @@ public sealed partial class FsAirlinesForm
             MessageBox.Show(this, $"You have the latest version, {AppPaths.Version}.", "Check for updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nOpen the download page? " +
-                "Download the zip and extract it over your current folder; your settings are kept.",
-                "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-            Open(UpdateChecker.ReleasesPage);
+        await OfferUpdateAsync(r);
+    }
+
+    private bool _offeringUpdate;
+
+    /// <summary>
+    /// A newer release: asks, and on Yes installs it — download, check, close, copy, start again (AutoUpdater).
+    /// Where it cannot install (no zip in the release, or a folder it may not write to) it offers the download page,
+    /// as before; a failed install says why and offers the page too.
+    /// </summary>
+    public async Task OfferUpdateAsync(UpdateChecker.Result r)
+    {
+        if (_offeringUpdate || IsDisposed) return;
+        _offeringUpdate = true;
+        try
+        {
+            bool canInstall = r.ZipUrl.Length > 0 && AutoUpdater.CanWriteInstallFolder();
+            if (!canInstall)
+            {
+                if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nOpen the download page? " +
+                        "Download the zip and extract it over your current folder; your settings are kept.",
+                        "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    Open(UpdateChecker.ReleasesPage);
+                return;
+            }
+            if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nUpdate now? " +
+                    "FSA Companion downloads it, closes, and starts again by itself. Your settings are kept.",
+                    "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
+                return;
+            var progress = new Progress<string>(t => _announcer.AnnounceImmediate(t));
+            string? error = await AutoUpdater.PrepareAsync(r, progress);
+            if (error == null)
+            {
+                _announcer.AnnounceImmediate("Installing the update. FSA Companion will start again in a moment.");
+                await Task.Delay(2500);   // let the sentence be heard before the app closes
+                Close();
+                return;
+            }
+            if (MessageBox.Show(this, $"{error}, so the update was not installed.\n\nOpen the download page to update by hand?",
+                    "Update not installed", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                Open(UpdateChecker.ReleasesPage);
+        }
+        finally { _offeringUpdate = false; }
     }
 
     private static void Open(string target)

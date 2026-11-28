@@ -1,6 +1,6 @@
 # FSA Companion
 
-FSA Companion makes FS Airlines usable with a screen reader. It runs beside the FSAirlines client and Microsoft Flight Simulator, reads the client to you, speaks what happens during your flight, warns you before FS Airlines penalizes you, and brings the airline's website into one accessible window: your booked flight, booking flights and charters, cargo packages, the fleet, your reports and your career.
+FSA Companion makes FS Airlines usable with a screen reader. It runs beside the FSAirlines client and Microsoft Flight Simulator, reads the client to you, speaks what happens during your flight, warns you before FS Airlines penalizes you, and brings the airline's website into one accessible window: booking from your SimBrief plan, the schedule or a charter, your booked flight, the airline's big hitters, cargo packages, the fleet, your reports and your career.
 
 It works with NVDA, JAWS and other screen readers, or with Windows speech. It supports Microsoft Flight Simulator 2020 and 2024.
 
@@ -27,7 +27,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 
 Nothing else needs installing: everything it needs is in the folder. Windows SmartScreen may warn about an unrecognised app the first time. Choose **More info**, then **Run anyway**.
 
-To update, download the new zip and extract it over the old folder. Your settings are kept separately, so nothing is lost. FSA Companion tells you when a new version is out.
+FSA Companion updates itself. When a new version is out, it asks when it starts: say Yes and it downloads the update, closes, and starts again by itself, then says *"FSA Companion updated to version …"*. Your settings are kept separately, so nothing is lost. To update by hand instead, download the new zip and extract it over the old folder.
 
 ## First start
 
@@ -35,7 +35,8 @@ The first time it runs, FSA Companion opens Settings so you can sign in:
 
 1. On the **FS Airlines** tab, type your FS Airlines username and password. They are only needed for the website parts: your booked flight, booking, packages, fleet, reports and career. The password is stored encrypted, so only your Windows account can read it.
 2. Press **Test connection and sign-in**. The status box below it says which airline it reached and whether your sign-in worked.
-3. Press OK.
+3. To book from your SimBrief plans, type your **SimBrief username** too.
+4. Press OK.
 
 FSA Companion comes set up for the BVI virtual airline. To use it with another airline, see [Settings](#settings).
 
@@ -72,7 +73,7 @@ While the FSAirlines client runs, FSA Companion says *"FS Airlines client connec
 - any penalty the client shows, for example *"FS Airlines penalty: Hard landing."*;
 - *"End flight is available in the FS Airlines client."* once you can end the flight;
 - *"FS Airlines report uploaded."*, then the report itself: the rating and every penalty or event;
-- a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer from the Client tab.
+- a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer from the client's page on the Flight tab.
 
 Before the client penalizes you, FSA Companion warns you about:
 
@@ -87,11 +88,65 @@ The warnings need the simulator. FSA Companion connects to it by itself whenever
 
 ## The window
 
-The window has seven tabs. Move between them with Ctrl+Tab.
+The window has five tabs: **Flight**, **Airline**, **Packages**, **Fleet** and **Logbook**. Move between them with Ctrl+Tab. The window opens on Flight.
 
-### Client
+### Flight
 
-The Client tab shows the FSAirlines client's current page: its title, every line it shows, and your pilot details. Below them are the client's own buttons, boxes and dropdowns with proper names, each named after the line it sits on. Pressing one presses the client's. When the client moves to a new page, the cursor moves to the new page's lines.
+The Flight tab follows your flight, so it always shows what to do next. It starts with a **Status** box that says where you are: no flight booked, booked, or flying. What is below it changes with that.
+
+#### No flight booked: booking
+
+The first thing below the status is **How do you want to book**. It has three choices: My SimBrief plan, Airline schedule and Charter.
+
+**My SimBrief plan** reads your latest SimBrief plan, if your SimBrief username is set in Settings, and shows it: the airports, aircraft, times, distance, loads and route, and how long ago you planned it. Below the plan are only the buttons that fit it:
+
+- **Book scheduled flight** (with its number) appears when the airline already flies between those two airports, whatever flight number you planned with. Booking moves you to the departure airport first if you are not there, after telling you the cost. The aircraft list starts on your plan's type.
+- **Book as a charter** fills in the Charter choice from your plan (the destination, your plan's passengers and cargo as the limits, and your plan's aircraft type) for you to check and book.
+- **Add to schedule** appears only for airline managers who may add routes on the FS Airlines website, and only when the airline does not already fly that route. It opens a window with everything filled in from your plan: the airline's next flight number, the airports, the departure and arrival times in UTC, every day of the week, the route, all aircraft, sim rate 16 and the standard ticket price. Change what you like and press **Add to schedule**. **Book it now** is ticked, so the new flight is booked straight away; untick it to only add the route.
+- **Read plan again** reads your plan from SimBrief again.
+
+Every button that uses your plan reads it again from SimBrief first, so a plan you have just made is always the one used. If your new plan is for different airports, the buttons change to match it and you are told; press again.
+
+**Airline schedule** lists the airline's flights you can book from where you are. Filter them by departure, destination, country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost.
+
+**Charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes.
+
+It starts on My SimBrief plan when your SimBrief username is set, otherwise on Airline schedule. F5 refreshes it.
+
+You can have one flight booked at a time, so while you have one, the booking choices are not shown. Booking buttons on the other tabs tell you to cancel it first.
+
+#### Booked: getting ready
+
+Once a flight is booked, the Flight tab shows:
+
+- **Booked flight**: the route, times, aircraft and registration, passengers, cargo and any packages on board.
+- **Ready list**: what still needs doing before Fly!, one line each. It says whether you are at the departure airport, whether the simulator's aircraft, fuel and weights match the booking, whether your SimBrief plan matches the booking (airports, aircraft type, passengers and cargo), and whether the FSAirlines client is open. Its name tells you how many things there are to check.
+- **Briefing**, from the FS Airlines website: estimated fuel, passengers by class, weights, and the destination's frequencies and runways.
+
+The buttons are:
+
+- **Brief me**: the flight in one sentence;
+- **Weather at both airports**;
+- **Plan in SimBrief**: opens SimBrief with the booked flight filled in;
+- **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
+- **Load packages for this flight**;
+- **Unload my packages**;
+- **Refresh**;
+- **Cancel booking**: FS Airlines charges a fine. If you loaded packages onto the aircraft, you are offered the chance to unload them first.
+
+When the FSAirlines client is open, its page appears below these: see [The client's page](#the-clients-page).
+
+#### Flying
+
+Once you press Fly!, the client's page moves to the top, because its buttons are what you need during the flight. Your flight and briefing are below it.
+
+#### After the flight
+
+When the client has uploaded the report, the Flight tab shows **Last flight**: the report, with its rating, penalties, touchdown, fuel and pay, and where the flight puts you in the airline this week. Below it, **The trip back** offers the same choices as a SimBrief plan, for flying back where you came from: the scheduled flight back if the airline has one, a charter back, or adding the return to the schedule if you may. The booking choices are below that, as usual.
+
+#### The client's page
+
+This is the FSAirlines client's current page: its title, every line it shows, and your pilot details. Below them are the client's own buttons, boxes and dropdowns with proper names, each named after the line it sits on. Pressing one presses the client's. When the client moves to a new page while you are on its page, the cursor moves to the new page's lines.
 
 - On **Confirm Flight**, the client's two Change buttons become *Offload passengers to fit maximum take-off weight* and *Offload cargo to fit maximum take-off weight*. They remove passengers or cargo at once. Only going Back and pressing Fly! again undoes that, so you are asked first.
 - **Fly!** first checks your aircraft against the booking: the aircraft type, being at the departure airport, the fuel, the zero fuel weight and the maximum take-off weight. If something does not match, one box lists it. OK presses Fly! anyway, Cancel does not. When everything matches you hear nothing.
@@ -101,28 +156,16 @@ The Client tab shows the FSAirlines client's current page: its title, every line
 
 FSA Companion also gives the client's own window proper labels, so its buttons and check boxes make sense if you use it directly.
 
-### My flight
+### Airline
 
-The My flight tab shows your booked flight, or the one in progress: the route, times, aircraft and registration, passengers, cargo and any packages on board. Below it is the briefing from the FS Airlines website: estimated fuel, passengers by class, weights, and the destination's frequencies and runways.
+The Airline tab shows the airline's big hitters, from every pilot's flights. Choose the **Period**: this week (from Monday, UTC), last week, or this month.
 
-The buttons are:
-
-- **Brief me**: the flight in one sentence;
-- **Weather at both airports**;
-- **Plan in SimBrief**: opens SimBrief with the flight filled in;
-- **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
-- **Load packages for this flight**;
-- **Unload my packages**;
-- **Refresh**;
-- **Cancel booking**: FS Airlines charges a fine. If you loaded packages onto the aircraft, you are offered the chance to unload them first.
-
-### Book
-
-The Book tab books either a flight from the airline's schedule or a charter. The first thing on the tab is **Flight type**: choose **Scheduled flight** or **Charter**, and the rest of the tab shows only that kind of booking, with its own status box. It starts on Scheduled flight. F5 refreshes whichever one is showing.
-
-**Scheduled flight** lists the airline's flights you can book from where you are. Filter them by departure, destination, country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost.
-
-**Charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes.
+- **Big hitters**: an award for each, naming the pilot: longest in the cockpit, biggest earner (the most earned for the airline), most flights, furthest flown, most passengers, top hauler, explorer (most airports), longest single flight, smoothest landing, and everyone with a perfect record.
+- **Your place**: where you stand, and how much more time in the air passes the next pilot and catches the leader.
+- **The airline**: the period's totals: flights, pilots, time in the air, distance, passengers, cargo, earned for the airline, paid to pilots, average rating and airports visited. "Earned for the airline" is the same flight revenue the airline's Finances page shows for each flight.
+- **The bank**: for airline managers, what the airline's bank did over the period, from its Finances page: how much it gained or lost, money in and out, then each kind (flight revenue, aircraft sold, A-checks, seat changes and so on). Pilots who cannot open the airline's finances do not see this part.
+- **Standings**: every pilot, by time in the air.
+- **Latest flights**: the airline's most recent flights, with the pilot, route, time, rating and landing rate.
 
 ### Packages
 
@@ -130,19 +173,19 @@ FS Airlines has paid cargo packages waiting at airports. The Packages tab lists 
 
 - **Show packages** (or Enter) lists each package's size, whether it is priority, and its pay.
 - **Load packages onto an aircraft** fills an aircraft with the best paying packages that fit it, priority ones first, after you confirm.
-- **Charter there** opens the Book tab on Charter with that destination filled in.
+- **Charter there** opens the Charter choice on the Flight tab with that destination filled in.
 
 ### Fleet
 
-The Fleet tab lists the airline's aircraft by exact type, for example Airbus A350-900ULR, with where each is parked and its condition. Filter by fleet, type, location and condition, or search. **Aircraft details** (or Enter) gives the type's weights, range and speeds, and that aircraft's cabin layout and condition. You can also show flights from an aircraft's airport (the Book tab on Scheduled flight), charter with it (the Book tab on Charter, with that aircraft selected), or move to it.
+The Fleet tab lists the airline's aircraft by exact type, for example Airbus A350-900ULR, with where each is parked and its condition. Filter by fleet, type, location and condition, or search. **Aircraft details** (or Enter) gives the type's weights, range and speeds, and that aircraft's cabin layout and condition.
 
-### Reports
+- **Book a flight with this aircraft** opens Airline schedule on the Flight tab with flights from that aircraft's airport, and when you book one, the aircraft list starts on that aircraft.
+- **Charter with this aircraft** opens the Charter choice on the Flight tab with that aircraft selected.
+- **Move me to this aircraft** moves you to where it is parked, after telling you the cost.
 
-The Reports tab lists your recent flights. Press Enter on one to open it with its rating, penalties, touchdown, fuel and pay.
+### Logbook
 
-### Career
-
-The Career tab shows your rank, rating, flights, hours, average rating, and the distance, passengers, cargo and packages you have carried.
+The Logbook tab shows your career (rank, rating, flights, hours, average rating, and the distance, passengers, cargo and packages you have carried), then your recent flights. Press Enter on a flight to open its report, with its rating, penalties, touchdown, fuel and pay.
 
 ## Settings
 
@@ -156,12 +199,13 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Fix the FS Airlines client's screen reader labels**.
 - **Airline ID** and **Airline API key**. Leave both blank for BVI virtual. To use another airline, type its ID and an API key from that airline. An airline's administrator creates keys in the airline's settings on the FS Airlines website, under Api Key Management. Ask for a developer key. A key only works for the airline that created it.
 - Your FS Airlines **username** and **password**, and the **Test connection and sign-in** button.
+- Your **SimBrief username**: the Flight tab books from your latest SimBrief plan with it. Leave it blank if you do not use SimBrief.
 
 ### General tab
 
 - **Speech output**: your screen reader, or Windows speech.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
-- **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, you hear *"FSA Companion 1.0.4 is available. Help, Check for updates opens the download page."* Nothing is sent about you; it only asks GitHub for the latest version number. **Help, Check for updates** checks at any time and offers to open the download page.
+- **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
 ## The navigation database
@@ -171,7 +215,7 @@ A navigation database is optional. FSA Companion uses the one [MSFS Blind Assist
 With it, you get:
 
 - airport names instead of bare codes, in every list;
-- the landing-runway suggestion on the My flight tab;
+- the landing-runway suggestion on the Flight tab;
 - the list of nearby airports on the client's divert page;
 - the warning for flying low away from both airports.
 
@@ -179,12 +223,14 @@ Without it, everything else works normally. If your database is somewhere unusua
 
 ## If something goes wrong
 
-- **The Client tab says the client is not running.** Start the FSAirlines client. FSA Companion finds it within a few seconds.
+- **The client's page does not appear on the Flight tab.** It appears once you have a flight and the FSAirlines client is running. Start the client; FSA Companion finds it within a few seconds.
 - **"Windows English text recognition is not installed."** FSA Companion reads the client with Windows' own text recognition, which needs English. Open Windows Settings, Time and language, Language and region, and add English (United States). Or, in PowerShell opened as administrator, run `Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0`. Then restart FSA Companion.
 - **"Could not read the FS Airlines client's window."** Make sure the client's window is not minimized.
 - **The website tabs say to sign in.** Enter your username and password on the FS Airlines tab of Settings and press Test connection and sign-in.
 - **"FS Airlines refused the airline's key."** The key has been replaced or is for another airline. Ask the airline for a new developer key and enter it in Settings.
 - **No penalty warnings.** They need the simulator. Ctrl+Alt+Shift+S says whether it is connected.
+- **"SimBrief does not know that username."** Check your SimBrief username in Settings: it is the name you sign in to SimBrief with, not your email address.
+- **An update did not install.** The file update.log in the log folder says what happened. You can always download the new zip and extract it over the old folder.
 - **Something else seems wrong.** Choose **File, Open the log folder** and send the file companion.log to whoever helps you. Your key and password are never written to it. All of FSA Companion's files live in %APPDATA%\FSACompanion.
 
 ## For developers

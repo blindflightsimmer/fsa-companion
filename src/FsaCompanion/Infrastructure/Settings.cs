@@ -19,6 +19,9 @@ public class UserSettings
     public string FsAirlinesUsername { get; set; } = "";
     public string FsAirlinesPasswordProtected { get; set; } = "";
 
+    /// <summary>The pilot's SimBrief username: the Flight tab books from (and adds routes from) their latest plan.</summary>
+    public string SimBriefUsername { get; set; } = "";
+
     /// <summary>"ScreenReader" or "SAPI" (Windows speech).</summary>
     public string AnnouncementMode { get; set; } = "ScreenReader";
 
@@ -30,6 +33,9 @@ public class UserSettings
 
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
+
+    /// <summary>The version that last ran: a newer one starting says it was updated.</summary>
+    public string LastRunVersion { get; set; } = "";
 
     /// <summary>Set once the first run (opening Settings for the sign-in) has happened.</summary>
     public bool FirstRunDone { get; set; } = false;

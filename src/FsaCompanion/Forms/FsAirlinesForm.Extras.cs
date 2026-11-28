@@ -3,7 +3,7 @@ using FsaCompanion.Services;
 
 namespace FsaCompanion.Forms;
 
-/// <summary>The FS Airlines window's Packages and Career tabs, the ready-to-fly check and the divert helper.</summary>
+/// <summary>The FS Airlines window's Packages tab, the career list (on Logbook), the ready-to-fly check and the divert helper.</summary>
 public sealed partial class FsAirlinesForm
 {
     // =====================================================================
@@ -129,8 +129,8 @@ public sealed partial class FsAirlinesForm
         if (MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
         _pkgStatus.Text = message;
+        if (ok && _hasFlight) await RefreshFlightAsync();   // the booked flight lists what is on board
         SayResult(message);
-        if (ok) _flightList.SetLines(Array.Empty<string>());
     }
 
     /// <summary>
@@ -160,42 +160,23 @@ public sealed partial class FsAirlinesForm
     private async Task CharterToAsync(string? icao)
     {
         if (string.IsNullOrEmpty(icao)) { SayResult("Choose a destination first."); return; }
-        ShowBook(CharterKind);
+        if (!ShowBook(CharterKind)) return;
         _charterDest.Text = icao;
         if (_charterList.Count == 0) await LoadCharterAircraftAsync();
         if (!IsDisposed) _charterAircraft.Focus();
     }
 
     // =====================================================================
-    // Career tab
+    // career (the top of the Logbook tab)
     // =====================================================================
 
-    private readonly TextBox _careerStatus = StatusBox("Career status");
-    private readonly DisplayListBox _careerList = List("Career", 360);
-
-    private TabPage BuildCareerTab()
-    {
-        var page = new TabPage("Career");
-        var col = Column();
-        col.Controls.Add(Heading("Status"));
-        col.Controls.Add(_careerStatus);
-        col.Controls.Add(Heading("My career"));
-        col.Controls.Add(_careerList);
-        var refresh = new Button { Text = "&Refresh", AutoSize = true };
-        refresh.Click += async (_, _) => await LoadCareerAsync();
-        col.Controls.Add(refresh);
-        page.Controls.Add(col);
-        return page;
-    }
+    private readonly DisplayListBox _careerList = List("My career", 200);
 
     private async Task LoadCareerAsync()
     {
-        _careerStatus.Text = "Loading...";
         var (lines, error) = await _svc.CareerAsync();
         if (IsDisposed) return;
-        if (lines == null) { _careerStatus.Text = (error ?? "Your career could not be read") + "."; return; }
-        _careerList.SetLines(lines);
-        _careerStatus.Text = "Loaded.";
+        _careerList.SetLines(lines ?? new List<string> { (error ?? "Your career could not be read") + "." });
     }
 
     // =====================================================================

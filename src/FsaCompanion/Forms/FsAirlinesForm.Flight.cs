@@ -1,0 +1,503 @@
+using System.Globalization;
+using FsaCompanion.Infrastructure;
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Forms;
+
+/// <summary>
+/// The Flight tab: one page that follows the flight, so the pilot never has to work out which tab to use.
+/// <list type="number">
+/// <item><b>Book</b> (no flight booked): "How do you want to book" — from the SimBrief plan, the airline schedule, or
+/// a charter. After a flight, the last flight's report sits above it with the same choices for the trip back.</item>
+/// <item><b>Get ready</b> (booked): the flight, a ready list, the briefing and the flight's buttons; the FSAirlines
+/// client's page appears below once the client is open.</item>
+/// <item><b>Fly</b> (under way): the client's page first, the flight below it.</item>
+/// </list>
+/// The stage only changes after something the pilot did (book, cancel, Fly!) or when the flight really ends, and each
+/// of those already says so (the booking's result, "FS Airlines flight started", "report uploaded"), so moving the
+/// page says nothing more. Focus left on a section that disappears goes to the status box, which names the stage.
+/// </summary>
+public sealed partial class FsAirlinesForm
+{
+    private readonly FlowLayoutPanel _flightCol = Column();
+    private readonly FlowLayoutPanel _debriefPanel = Section();
+    private readonly FlowLayoutPanel _bookPanel = Section();
+    private readonly FlowLayoutPanel _bookedPanel = Section();
+    private readonly FlowLayoutPanel _clientPanel = Section();
+    private readonly FlowLayoutPanel _simbriefPanel = Section();
+    private readonly System.Windows.Forms.Timer _flightRefreshTimer = new() { Interval = 2000 };
+
+    private bool _hasFlight;
+    private bool _flightKnown;
+    private bool _refreshingFlight;
+    private DateTime _lastFlightRefresh = DateTime.MinValue;
+    private bool _debriefShown;
+    private int? _preferAircraftId;
+    private string? _charterPreferIcao;
+    private int? _lastBookedAircraftId;
+
+    private static UserSettings Settings => SettingsManager.Current;
+
+    private bool FlightIsStale => (DateTime.UtcNow - _lastFlightRefresh).TotalSeconds > 30;
+
+    private TabPage BuildFlightPage()
+    {
+        var page = new TabPage("Flight");
+        var col = _flightCol;
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_flightStatus);
+        BuildDebriefPanel(_debriefPanel);
+        col.Controls.Add(_debriefPanel);
+        BuildBookPanel(_bookPanel);
+        col.Controls.Add(_bookPanel);
+        BuildBookedPanel(_bookedPanel);
+        col.Controls.Add(_bookedPanel);
+        BuildClientPanel(_clientPanel);
+        col.Controls.Add(_clientPanel);
+        page.Controls.Add(col);
+        ApplyStage();
+        return page;
+    }
+
+    private void WireFlightStage()
+    {
+        // The service says something changed (a client event, a booking read): read the flight again shortly,
+        // coalesced, and never in answer to the read this window has just made itself.
+        _svc.StateChanged += (_, _) => OnUi(() =>
+        {
+            if (_refreshingFlight || (DateTime.UtcNow - _lastFlightRefresh).TotalSeconds < 3) return;
+            _flightRefreshTimer.Stop();
+            _flightRefreshTimer.Start();
+        });
+        _flightRefreshTimer.Tick += async (_, _) =>
+        {
+            _flightRefreshTimer.Stop();
+            if (Visible && WindowState != FormWindowState.Minimized) await RefreshFlightAsync();
+        };
+        _svc.FlightReportUploaded += () => OnUi(async () =>
+        {
+            _debriefShown = true;
+            await RefreshFlightAsync();
+            await Task.Delay(3000);   // the report reaches the airline's list a moment after the client's upload
+            await LoadDebriefAsync();
+        });
+    }
+
+    private void OnUi(Action a)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) { try { BeginInvoke(a); } catch (InvalidOperationException) { } }
+        else a();
+    }
+
+    /// <summary>Whether the client's page belongs on the Flight tab: the client is open and there is a flight (or
+    /// FS Airlines could not say, as without a sign-in — the client's page is still worth having then).</summary>
+    private bool ClientPanelWanted() => _svc.ClientRunning && (_hasFlight || !_flightKnown);
+
+    /// <summary>Shows the sections of the flight's stage.</summary>
+    private void ApplyStage()
+    {
+        Control? focused = DeepFocused();
+        bool flying = _hasFlight && _svc.Booked?.InProgressState != null;
+        _flightCol.SuspendLayout();
+        _bookPanel.Visible = !_hasFlight;
+        _debriefPanel.Visible = !_hasFlight && _debriefShown;
+        _bookedPanel.Visible = _hasFlight;
+        _clientPanel.Visible = ClientPanelWanted();
+        // flying: the client's page first (its controls are what the pilot needs then); otherwise the flight first
+        int booked = _flightCol.Controls.GetChildIndex(_bookedPanel), client = _flightCol.Controls.GetChildIndex(_clientPanel);
+        if (flying && client > booked) _flightCol.Controls.SetChildIndex(_clientPanel, booked);
+        else if (!flying && client < booked) _flightCol.Controls.SetChildIndex(_bookedPanel, client);
+        _flightCol.ResumeLayout();
+        if (_hasFlight && _svc.Booked is { } b) _flightStatus.Text = BookedStatus(b);   // it names the client's state too
+        if (focused != null && !focused.Visible && _tabs.SelectedIndex == FlightTab) _flightStatus.Focus();
+    }
+
+    private Control? DeepFocused()
+    {
+        Control? c = ActiveControl;
+        while (c is ContainerControl cc && cc.ActiveControl != null) c = cc.ActiveControl;
+        return c;
+    }
+
+    private string NoFlightStatus() => "No flight booked. Choose how to book below.";
+
+    private string BookedStatus(FsaBookedFlight b)
+    {
+        string what = $"{(b.IsCharter ? "charter" : b.Number)}, {b.Dep} to {b.Arr}";
+        if (b.InProgressState != null) return $"Flying {what}: {b.InProgressState}.";
+        return $"Booked: {what}. " + (_svc.ClientRunning
+            ? "When the ready list is clear, press Fly! in the client below."
+            : "Start the FS Airlines client when you are ready to fly.");
+    }
+
+    /// <summary>One booking at a time: false (and says so) while a flight is booked or under way.</summary>
+    private bool BookingOpen()
+    {
+        if (!_hasFlight || _svc.Booked is not { } b) return true;
+        SayResult($"You already have {(b.IsCharter ? "a charter" : b.Number)}, {b.Dep} to {b.Arr}, booked. Cancel it on the Flight tab to book another.");
+        return false;
+    }
+
+    // =====================================================================
+    // the ready list (booked, before Fly!)
+    // =====================================================================
+
+    private SimBriefPlan? _readyPlan;
+    private DateTime _readyPlanAt = DateTime.MinValue;
+
+    /// <summary>
+    /// What still needs doing before Fly!, one line each: where the pilot is, the simulator against the booking
+    /// (the ready check's own rules), the SimBrief plan against the booking, and the client. Unlike the check at
+    /// Fly!, this list is always there to read, so it also says what is fine.
+    /// </summary>
+    private async Task LoadReadyListAsync()
+    {
+        if (_svc.Booked is not { } b) return;
+        _lastBookedAircraftId = b.AircraftId > 0 ? b.AircraftId : _lastBookedAircraftId;
+        if (b.InProgressState != null)
+        {
+            _readyList.SetLines(new[] { "The flight is under way." });
+            _readyList.AccessibleName = "Ready list";
+            return;
+        }
+        var lines = new List<string>();
+        int toCheck = 0;
+        if (_svc.Pilot is { Location.Length: > 0 } p && !Same(p.Location, b.Dep))
+        {
+            lines.Add($"FS Airlines has you at {p.Location}; the flight departs {b.Dep}.");
+            toCheck++;
+        }
+        List<string>? sim;
+        try { sim = await _svc.ReadyCheckAsync(b, _briefing); }
+        catch (Exception ex) { Log.Warn("fsairlines", $"ready list: {ex.Message}"); sim = null; }
+        if (IsDisposed) return;
+        if (sim == null) lines.Add("The simulator is not connected, so the aircraft, fuel and weights are not checked yet.");
+        else if (sim.Count == 0) lines.Add("The simulator's aircraft, position, fuel and weights match the booking.");
+        else { lines.AddRange(sim); toCheck += sim.Count; }
+        if (Settings.SimBriefUsername.Trim().Length > 0)
+        {
+            if (_readyPlan == null || (DateTime.UtcNow - _readyPlanAt).TotalSeconds > 60)
+            {
+                var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+                _readyPlan = plan;
+                _readyPlanAt = DateTime.UtcNow;
+            }
+            if (_readyPlan == null) lines.Add("Your SimBrief plan could not be read.");
+            else
+            {
+                var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "");
+                if (diffs.Count == 0) lines.Add("Your SimBrief plan matches the booking.");
+                else
+                {
+                    lines.AddRange(diffs);
+                    lines.Add("Plan in SimBrief makes a new plan with the booked flight filled in.");
+                    toCheck += diffs.Count;
+                }
+            }
+        }
+        lines.Add(_svc.ClientRunning ? "The FS Airlines client is open." : "The FS Airlines client is not open yet.");
+        if (IsDisposed || _svc.Booked != b) return;
+        _readyList.SetLines(lines);
+        _readyList.AccessibleName = toCheck == 0 ? "Ready list, nothing to fix" : $"Ready list, {toCheck} to check";
+    }
+
+    // =====================================================================
+    // a trip to book: from the SimBrief plan, or the way back after a flight
+    // =====================================================================
+
+    /// <summary>The three ways to book one trip, shared by the SimBrief plan and the trip back.</summary>
+    private sealed class TripActions
+    {
+        public readonly Button Book = new() { AutoSize = true };
+        public readonly Button Charter = new() { AutoSize = true };
+        public readonly Button Add = new() { AutoSize = true };
+        public List<FsaRoute> Matches = new();
+        public bool IsReturn;
+        public int? AircraftId;
+        /// <summary>The trip, fresh: the SimBrief plan is fetched again (null stops the action, already explained).</summary>
+        public Func<Task<SimBriefPlan?>> Fresh = () => Task.FromResult<SimBriefPlan?>(null);
+    }
+
+    private TripActions NewTripActions(bool isReturn)
+    {
+        var t = new TripActions { IsReturn = isReturn };
+        t.Book.Click += async (_, _) => await BookTripScheduledAsync(t);
+        t.Charter.Click += async (_, _) => await CharterTripAsync(t);
+        t.Add.Click += async (_, _) => await AddTripToScheduleAsync(t);
+        return t;
+    }
+
+    /// <summary>
+    /// Sets the trip's buttons and returns the sentence that explains them. Book appears only when the airline
+    /// already flies those two airports (whatever the flight number); Add to schedule only when it does not AND this
+    /// pilot may add routes — shown also while that is unknown (the check failed), when pressing it explains.
+    /// </summary>
+    private async Task<string> UpdateTripActionsAsync(TripActions t, SimBriefPlan trip)
+    {
+        var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
+        t.Matches = FsaPlanMatch.ScheduledFlights(trip, routes);
+        bool scheduled = t.Matches.Count > 0;
+        var (form, formError) = _svc.HasLogin ? await _svc.RouteFormAsync() : (null, "no sign-in");
+        bool mayAdd = form != null || formError != null && _svc.HasLogin;
+        string o = trip.Origin, d = trip.Destination;
+        t.Book.Visible = scheduled;
+        t.Book.Text = t.IsReturn
+            ? (t.Matches.Count == 1 ? $"Book the &return flight, {t.Matches[0].Number}" : "Book a &return flight")
+            : (t.Matches.Count == 1 ? $"&Book scheduled flight {t.Matches[0].Number}" : $"&Book a scheduled flight ({t.Matches.Count} on this route)");
+        t.Charter.Visible = true;
+        t.Charter.Text = t.IsReturn ? $"Charter bac&k to {d}" : "Book as a &charter";
+        t.Add.Visible = !scheduled && mayAdd;
+        t.Add.Text = t.IsReturn ? "Add the return to the sc&hedule..." : "&Add to schedule...";
+
+        string s = scheduled
+            ? $"The airline flies {o} to {d}: " + string.Join(", ", t.Matches.Take(3).Select(r => $"{r.Number} at {Hhmm(r.DepTime)} UTC")) +
+              (t.Matches.Count > 3 ? $", and {t.Matches.Count - 3} more" : "") + ". Book it, or book a charter instead."
+            : $"The airline has no scheduled flight from {o} to {d}. Book a charter" + (t.Add.Visible ? ", or add it to the schedule." : ".");
+        if (_svc.Pilot is { Location.Length: > 0 } p && !Same(p.Location, o))
+            s += $" You are at {p.Location}; booking offers to move you to {o} first.";
+        return s;
+    }
+
+    private async Task BookTripScheduledAsync(TripActions t)
+    {
+        if (!BookingOpen()) return;
+        var trip = await t.Fresh();
+        if (trip == null || t.Matches.Count == 0) return;
+        var route = t.Matches[0];
+        if (t.Matches.Count > 1)
+        {
+            using var pick = new FsaPickDialog($"Flights from {trip.Origin} to {trip.Destination}", "Scheduled flights",
+                t.Matches.Select(r => $"{r.Number}, {Hhmm(r.DepTime)} to {Hhmm(r.ArrTime)} UTC, {Duration(r.DurationMinutes)}, {DaysText(r.Days)}").ToList(), "&Choose");
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            route = t.Matches[pick.ChosenIndex];
+        }
+        if (await MoveToAsync(route.Dep, $"{route.Number} departs {route.Dep}.") != true) return;
+        await BookRouteAsync(route, trip.AircraftIcao, t.AircraftId);
+    }
+
+    /// <summary>Fills in the charter form from the trip (destination, the plan's loads as limits, its aircraft type),
+    /// for the pilot to check and book — the charter's own confirmation stays the one place a charter is booked.</summary>
+    private async Task CharterTripAsync(TripActions t)
+    {
+        if (!BookingOpen()) return;
+        var trip = await t.Fresh();
+        if (trip == null) return;
+        string from = t.IsReturn ? "The trip back" : "Your plan";
+        if (await MoveToAsync(trip.Origin, $"A charter leaves from where you are, and {from.ToLowerInvariant()} departs {trip.Origin}.") != true) return;
+        if (!ShowBook(CharterKind)) return;
+        _charterDest.Text = trip.Destination;
+        _limitPax.Checked = trip.Passengers > 0;
+        if (trip.Passengers > 0) _limitPaxValue.Value = Math.Clamp(trip.Passengers, (int)_limitPaxValue.Minimum, (int)_limitPaxValue.Maximum);
+        _limitCargo.Checked = trip.CargoKg > 0;
+        if (trip.CargoKg > 0) _limitCargoValue.Value = Math.Clamp((decimal)trip.CargoKg, _limitCargoValue.Minimum, _limitCargoValue.Maximum);
+        _charterPreferIcao = trip.AircraftIcao.Length > 0 ? trip.AircraftIcao : null;
+        _charterPreselect = t.AircraftId;
+        await LoadCharterAircraftAsync();
+        if (IsDisposed) return;
+        _charterStatus.Text = $"{from} is filled in: to {trip.Destination}" +
+                              (trip.Passengers > 0 ? FormattableString.Invariant($", up to {trip.Passengers} passengers and {trip.CargoKg:N0} kg of cargo") : "") +
+                              ". Check the aircraft and press Book charter. " + _charterStatus.Text;
+        _charterStatus.Focus();
+    }
+
+    private async Task AddTripToScheduleAsync(TripActions t)
+    {
+        if (!BookingOpen()) return;
+        var trip = await t.Fresh();
+        if (trip == null) return;
+        var (form, error) = await _svc.RouteFormAsync(refresh: true);   // fresh: its next flight number
+        if (error != null) { SayResult(error + ". Whether you may add routes could not be checked."); return; }
+        if (form == null) { t.Add.Visible = false; SayResult(FsaRouteInsertParser.NoPermission + "."); return; }
+        var routes = await _svc.RoutesAsync(refresh: true);
+        if (routes != null && FsaPlanMatch.ScheduledFlights(trip, routes) is { Count: > 0 } already)
+        {
+            // someone added it since the page was read: the page now offers to book it instead
+            string text = await UpdateTripActionsAsync(t, trip);
+            if (t.IsReturn) _returnStatus.Text = text; else _sbStatus.Text = text;
+            if (!t.Add.Visible) t.Book.Focus();
+            SayResult($"The airline already flies {trip.Origin} to {trip.Destination} as {already[0].Number}. Book that instead.");
+            return;
+        }
+        using var dlg = new FsaAddRouteDialog(form, FsaPlanMatch.NewRoute(trip, form), trip.AircraftIcao, await _svc.AircraftAsync() ?? new List<FsaAircraft>());
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result is not { } nr) return;
+        var (added, message) = await _svc.InsertRouteAsync(nr);
+        if (!added) { SayResult(message + "."); return; }
+        string lead = $"Added {nr.Number}, {nr.Dep} to {nr.Arr}, to the schedule. ";
+        var fresh = await _svc.RoutesAsync(refresh: true);
+        var route = fresh?.FirstOrDefault(r => r.Number == nr.Number.ToUpperInvariant() && Same(r.Dep, nr.Dep) && Same(r.Arr, nr.Arr));
+        if (!dlg.BookNow || route == null)
+        {
+            SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Airline schedule in a moment." : "").Trim());
+            if (t.IsReturn) _returnStatus.Text = await UpdateTripActionsAsync(t, trip);
+            else _sbStatus.Text = await UpdateTripActionsAsync(t, trip);
+            return;
+        }
+        var moved = await MoveToAsync(route.Dep, lead + $"{route.Number} departs {route.Dep}.");
+        if (moved != true) { if (moved == false) SayResult(lead + "Not booked."); return; }
+        await BookRouteAsync(route, trip.AircraftIcao, t.AircraftId, lead);
+    }
+
+    // =====================================================================
+    // My SimBrief plan
+    // =====================================================================
+
+    private readonly TextBox _sbStatus = StatusBox("SimBrief plan status");
+    private readonly DisplayListBox _sbList = List("SimBrief plan", 170);
+    private SimBriefPlan? _plan;
+    private TripActions _planActions = null!;
+
+    private void BuildSimBriefPanel(FlowLayoutPanel col)
+    {
+        _planActions = NewTripActions(isReturn: false);
+        _planActions.Fresh = FreshPlanAsync;
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_sbStatus);
+        col.Controls.Add(Heading("Your latest SimBrief plan"));
+        col.Controls.Add(_sbList);
+        var row = Row();
+        row.Controls.Add(_planActions.Book);
+        row.Controls.Add(_planActions.Charter);
+        row.Controls.Add(_planActions.Add);
+        var reload = new Button { Text = "Read plan a&gain", AutoSize = true };
+        reload.Click += async (_, _) => await LoadSimBriefAsync(speak: true);
+        row.Controls.Add(reload);
+        col.Controls.Add(row);
+        HideTripButtons(_planActions);
+    }
+
+    private static void HideTripButtons(TripActions t) { t.Book.Visible = t.Charter.Visible = t.Add.Visible = false; }
+
+    /// <param name="speak">True when the pilot asked (Read plan again, F5): the result is spoken.</param>
+    private async Task LoadSimBriefAsync(bool speak = false)
+    {
+        _sbStatus.Text = "Reading your latest SimBrief plan...";
+        var (plan, error) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+        if (IsDisposed) return;
+        if (plan == null)
+        {
+            _plan = null;
+            _sbStatus.Text = (error ?? "No SimBrief plan") + ".";
+            _sbList.SetLines(Array.Empty<string>());
+            HideTripButtons(_planActions);
+            if (speak) SayResult(_sbStatus.Text);
+            return;
+        }
+        await ShowPlanAsync(plan);
+        if (speak) SayResult(_sbStatus.Text);
+    }
+
+    private async Task ShowPlanAsync(SimBriefPlan plan)
+    {
+        Control? focused = DeepFocused();
+        _plan = plan;
+        var db = _svc.Airports;
+        var lines = new List<string>
+        {
+            $"{(plan.Callsign.Length > 0 ? plan.Callsign + ", " : "")}{FsAirlinesService.AirportName(db, plan.Origin)} to {FsAirlinesService.AirportName(db, plan.Destination)}",
+            $"Aircraft {AircraftTypes.Name(plan.AircraftIcao)}" + (plan.Registration.Length > 0 ? $", {plan.Registration}" : ""),
+        };
+        if (plan.DepTimeUtc >= 0)
+            lines.Add($"Departs {Hhmm(plan.DepTimeUtc)} UTC, arrives {Hhmm(plan.ArrTimeUtc)} UTC, block time {Duration(plan.BlockMinutes)}");
+        if (plan.DistanceNm > 0)
+            lines.Add(FormattableString.Invariant($"Distance {plan.DistanceNm:N0} nautical miles") +
+                      (plan.CruiseAltitudeFt > 0 ? FormattableString.Invariant($", cruise at flight level {plan.CruiseAltitudeFt / 100:000}") : ""));
+        lines.Add(FormattableString.Invariant($"Passengers {plan.Passengers}, cargo {plan.CargoKg:N0} kg"));
+        if (plan.Route.Length > 0) lines.Add("Route: " + plan.Route);
+        if (plan.GeneratedUtc is { } g) lines.Add("Planned " + Ago(DateTime.UtcNow - g));
+        _sbList.SetLines(lines);
+        _sbList.AccessibleName = $"SimBrief plan, {plan.Origin} to {plan.Destination}";
+        if (_svc.HasLogin && _svc.Pilot == null) await _svc.EnsureLoginAsync();
+        _sbStatus.Text = await UpdateTripActionsAsync(_planActions, plan);
+        if (focused is { Visible: false } && _tabs.SelectedIndex == FlightTab) _sbStatus.Focus();
+    }
+
+    /// <summary>
+    /// The plan, fetched again for an action: the pilot may have made a new one since the page was read. A plan for
+    /// another route updates the page and stops (the buttons were about the old one); otherwise the action goes on
+    /// with the fresh times and loads.
+    /// </summary>
+    private async Task<SimBriefPlan?> FreshPlanAsync()
+    {
+        var old = _plan;
+        var (plan, error) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+        if (IsDisposed) return null;
+        if (plan == null) { SayResult((error ?? "Your SimBrief plan could not be read") + "."); return null; }
+        bool sameRoute = old != null && Same(old.Origin, plan.Origin) && Same(old.Destination, plan.Destination);
+        await ShowPlanAsync(plan);
+        if (!sameRoute)
+        {
+            SayResult($"Your SimBrief plan has changed: it is now {plan.Origin} to {plan.Destination}. Check the choices and press again.");
+            return null;
+        }
+        return plan;
+    }
+
+    private static string Ago(TimeSpan t) => t.TotalMinutes < 2 ? "just now"
+        : t.TotalHours < 1 ? $"{(int)t.TotalMinutes} minutes ago"
+        : t.TotalDays < 1 ? $"{(int)t.TotalHours} hour{((int)t.TotalHours == 1 ? "" : "s")} ago"
+        : $"{(int)t.TotalDays} day{((int)t.TotalDays == 1 ? "" : "s")} ago";
+
+    // =====================================================================
+    // after a flight: its report, and the trip back
+    // =====================================================================
+
+    private readonly DisplayListBox _debriefList = List("Last flight", 170);
+    private readonly TextBox _returnStatus = StatusBox("The trip back");
+    private TripActions _returnActions = null!;
+    private SimBriefPlan? _returnTrip;
+
+    private void BuildDebriefPanel(FlowLayoutPanel col)
+    {
+        _returnActions = NewTripActions(isReturn: true);
+        _returnActions.Fresh = () => Task.FromResult(_returnTrip);
+        col.Controls.Add(Heading("Last flight"));
+        col.Controls.Add(_debriefList);
+        col.Controls.Add(Heading("The trip back"));
+        col.Controls.Add(_returnStatus);
+        var row = Row();
+        row.Controls.Add(_returnActions.Book);
+        row.Controls.Add(_returnActions.Charter);
+        row.Controls.Add(_returnActions.Add);
+        col.Controls.Add(row);
+        HideTripButtons(_returnActions);
+    }
+
+    /// <summary>The report of the flight just flown, and the choices for flying back where it came from (from where
+    /// it really landed, so a diversion's trip back starts at the diversion airport).</summary>
+    private async Task LoadDebriefAsync()
+    {
+        _debriefList.SetLines(new[] { "Loading the report..." });
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { _debriefList.SetLines(new[] { login.Explain() + "." }); return; }
+        var recent = await _svc.Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
+        if (IsDisposed) return;
+        if (!recent.Ok || recent.Data is not { Count: > 0 } list) { _debriefList.SetLines(new[] { "The report is not available yet. Open the Logbook tab later." }); return; }
+        var last = list[0];
+        var detail = await _svc.Api.GetReportDetailAsync(last.Id);
+        if (IsDisposed) return;
+        var report = detail.Ok && detail.Data is { } d ? ReportLines(d)
+            : new List<string> { FormattableString.Invariant($"{last.Number}, {last.Dep} to {last.Arr}, rating {last.Rating:0.#} percent") };
+        report.AddRange(await YourWeekAsync());
+        _debriefList.SetLines(report);
+        _debriefList.AccessibleName = $"Last flight, {last.Dep} to {last.Arr}";
+        _returnTrip = new SimBriefPlan("", "", last.Arr, last.Dep, "", last.AircraftType, "", "", -1, -1, 0, 0, 0, 0, 0, null);
+        _returnActions.AircraftId = _lastBookedAircraftId;
+        _returnStatus.Text = await UpdateTripActionsAsync(_returnActions, _returnTrip);
+        ApplyStage();
+    }
+
+    /// <summary>After a flight: where it puts the pilot this week, and the next step up (the Airline tab's rule).</summary>
+    private async Task<List<string>> YourWeekAsync()
+    {
+        var r = await _svc.Api.GetAirlineFlightsAsync(500);
+        if (!r.Ok || r.Data == null || _svc.Pilot == null) return new List<string>();
+        _airlineFlights = r.Data;
+        _airlineFlightsAt = DateTime.UtcNow;
+        var (from, to) = FsaLeaderboard.Period(0, DateTime.UtcNow);
+        var you = FsaLeaderboard.Build(r.Data, from, to, _svc.Pilot.PilotId, "this week").You;
+        return you.Select(l => l.StartsWith("You are number", StringComparison.Ordinal) ? "This week: " + l : l).ToList();
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+}

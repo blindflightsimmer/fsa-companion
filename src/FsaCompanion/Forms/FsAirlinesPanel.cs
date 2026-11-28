@@ -19,6 +19,7 @@ public class FsAirlinesPanel : UserControl
     private readonly TextBox _key = new() { Width = 260, AccessibleName = "Airline API key (blank for the built-in BVI key)" };
     private readonly TextBox _user = new() { Width = 260, AccessibleName = "FS Airlines username" };
     private readonly TextBox _password = new() { Width = 260, UseSystemPasswordChar = true, AccessibleName = "FS Airlines password" };
+    private readonly TextBox _simbrief = new() { Width = 260, AccessibleName = "SimBrief username" };
     private readonly Button _test = new() { Text = "&Test connection and sign-in", AutoSize = true };
     private readonly TextBox _status = new() { Width = 520, ReadOnly = true, AccessibleName = "Connection status", Text = "Not tested." };
     private string _storedPassword = "";
@@ -47,6 +48,8 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(_user);
         flow.Controls.Add(L("FS Airlines password:"));
         flow.Controls.Add(_password);
+        flow.Controls.Add(L("SimBrief username (to book from your latest SimBrief plan):"));
+        flow.Controls.Add(_simbrief);
         flow.Controls.Add(_test);
         flow.Controls.Add(_status);
         Controls.Add(flow);
@@ -64,6 +67,7 @@ public class FsAirlinesPanel : UserControl
         _vaId.Text = s.FsAirlinesVaId > 0 ? s.FsAirlinesVaId.ToString() : "";
         _key.Text = s.FsAirlinesApiKey;
         _user.Text = s.FsAirlinesUsername;
+        _simbrief.Text = s.SimBriefUsername;
         _storedPassword = s.FsAirlinesPasswordProtected;
         _password.Text = string.IsNullOrEmpty(_storedPassword) ? "" : "        ";
         _passwordEdited = false;
@@ -91,6 +95,7 @@ public class FsAirlinesPanel : UserControl
         s.FsAirlinesApiKey = _key.Text.Trim();
         s.FsAirlinesUsername = _user.Text.Trim();
         s.FsAirlinesPasswordProtected = PasswordToStore();
+        s.SimBriefUsername = _simbrief.Text.Trim();
     }
 
     private string PasswordToStore() =>

@@ -334,6 +334,17 @@ public sealed class FsaApiClient
             : null, err);
     }
 
+    /// <summary>The whole airline's latest flights, every pilot's (getFlightReports without a pilot id).</summary>
+    public async Task<FsaResult<List<FsaAirlineFlight>>> GetAirlineFlightsAsync(int count, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["count"] = Num(count) }, ct: ct);
+        return new(st, err == null && st == "SUCCESS"
+            ? Rows(data).Select(r => new FsaAirlineFlight(I(r, "id"), I(r, "pilot_id"), S(r, "pic"), S(r, "number"), S(r, "dep"), S(r, "arr"),
+                Unix(r, "ts"), S(r, "ac_type"), D(r, "hours"), D(r, "distance"), I(r, "pax"), D(r, "cargo_kg"), D(r, "packages_kg"),
+                D(r, "salary"), D(r, "income"), D(r, "rating"), I(r, "vs"))).ToList()
+            : null, err);
+    }
+
     public async Task<FsaResult<FsaReportDetail>> GetReportDetailAsync(int reportId, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("getReportDetail", new Dictionary<string, string> { ["report_id"] = Num(reportId) }, ct: ct);
