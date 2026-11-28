@@ -19,6 +19,7 @@ internal sealed class CompanionApp
     private FsAirlinesForm _form = null!;
     private GlobalHotkeys? _hotkeys;
     private NavDatabase? _nav;
+    private NotifyIcon? _clientTray;
 
     public Form CreateMainWindow()
     {
@@ -31,6 +32,7 @@ internal sealed class CompanionApp
         _form.SettingsRequested += OpenSettings;
         _form.Shown += (_, _) => OnStarted();
         _form.FormClosed += (_, _) => Shutdown();
+        _service.ClientVisibilityChanged += UpdateClientTray;
         _sim.ConnectionChanged += connected =>
         {
             if (!connected) return;
@@ -42,6 +44,13 @@ internal sealed class CompanionApp
 
     private void OnStarted()
     {
+        // the client first, so it is up (and logged in) by the time the service looks for it
+        if (SettingsManager.Current.FsAirlinesStartClient)
+        {
+            var (started, note) = FsaClientLauncher.Start(SettingsManager.Current.FsAirlinesClientAutoLogin);
+            if (started) _announcer.AnnounceWithQueue("Starting the FS Airlines client.");
+            if (note != null) _announcer.AnnounceWithQueue(note);
+        }
         _service.Start();
         _sim.Start();
         ApplyHotkeys(announceProblems: true);
@@ -212,8 +221,44 @@ internal sealed class CompanionApp
         _announcer.AnnounceImmediate(string.Join(". ", parts) + ".");
     }
 
+    /// <summary>
+    /// The tray icon that stands for the hidden client: there while FSA Companion keeps the client hidden, with
+    /// Show (also its click and double-click) and Open FSA Companion. Win+B reaches the tray from the keyboard; the
+    /// Applications key (or Shift+F10) on the icon opens its menu.
+    /// </summary>
+    private void UpdateClientTray()
+    {
+        if (_service.ClientHidden)
+        {
+            if (_clientTray == null)
+            {
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("&Show the FS Airlines client", null, (_, _) => _service.ShowClient(activate: true));
+                menu.Items.Add("&Open FSA Companion", null, (_, _) => ShowMainWindow());
+                _clientTray = new NotifyIcon
+                {
+                    Text = "FS Airlines client, hidden by FSA Companion",
+                    Icon = _form.Icon ?? SystemIcons.Application,
+                    ContextMenuStrip = menu,
+                };
+                _clientTray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _service.ShowClient(activate: true); };
+            }
+            _clientTray.Visible = true;
+        }
+        else if (_clientTray != null) _clientTray.Visible = false;
+    }
+
+    private void ShowMainWindow()
+    {
+        if (_form.IsDisposed) return;
+        if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
+        _form.Show();
+        _form.Activate();
+    }
+
     private void Shutdown()
     {
+        if (_clientTray != null) { _clientTray.Visible = false; _clientTray.Dispose(); _clientTray = null; }
         _hotkeys?.Dispose();
         _service.Dispose();
         _sim.Dispose();

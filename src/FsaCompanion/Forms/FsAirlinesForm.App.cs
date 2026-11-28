@@ -20,11 +20,20 @@ public sealed partial class FsAirlinesForm
         var file = new ToolStripMenuItem("&File");
         var settings = new ToolStripMenuItem("&Settings...") { ShortcutKeys = Keys.Control | Keys.Oemcomma, ShortcutKeyDisplayString = "Ctrl+Comma" };
         settings.Click += (_, _) => SettingsRequested?.Invoke();
+        // the FS Airlines client: show it when FSA Companion has hidden it in the tray, hide it again
+        var client = new ToolStripMenuItem("Show the FS Airlines &client");
+        client.Click += (_, _) =>
+        {
+            if (!_svc.ClientRunning) { SayResult("The FS Airlines client is not running."); return; }
+            if (_svc.ClientHidden) _svc.ShowClient(activate: true);
+            else if (!_svc.HideClient()) SayResult("The FS Airlines client could not be hidden.");
+        };
+        file.DropDownOpening += (_, _) => client.Text = _svc.ClientRunning && !_svc.ClientHidden ? "Hide the FS Airlines &client" : "Show the FS Airlines &client";
         var logs = new ToolStripMenuItem("Open the &log folder");
         logs.Click += (_, _) => Open(AppPaths.LogsFolder);
         var exit = new ToolStripMenuItem("E&xit");
         exit.Click += (_, _) => Close();
-        file.DropDownItems.AddRange(new ToolStripItem[] { settings, logs, new ToolStripSeparator(), exit });
+        file.DropDownItems.AddRange(new ToolStripItem[] { settings, client, logs, new ToolStripSeparator(), exit });
 
         var help = new ToolStripMenuItem("&Help");
         var guide = new ToolStripMenuItem("&User guide") { ShortcutKeys = Keys.F1 };

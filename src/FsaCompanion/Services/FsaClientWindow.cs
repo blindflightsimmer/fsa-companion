@@ -140,6 +140,27 @@ public static class FsaClientWindow
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Presses the visible button with this caption (posted, as a mouse click would be), found by its caption
+    /// rather than its control id: the client's Exit has id 0, which other controls can share, and GetDlgItem then
+    /// hands back whichever comes first. False when no such button is showing.
+    /// </summary>
+    public static bool ClickButtonByText(IntPtr main, string caption)
+    {
+        if (!IsAlive(main)) return false;
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(main, (h, _) =>
+        {
+            if (GetParent(h) != main || !IsWindowVisible(h)) return true;
+            var cls = new StringBuilder(64);
+            GetClassName(h, cls, 64);
+            if (cls.ToString() != "Button" || !Text(h).Replace("&", "").Trim().Equals(caption, StringComparison.OrdinalIgnoreCase)) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found != IntPtr.Zero && PostMessage(found, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+    }
+
     /// <summary>A press, exactly as a mouse click on the button would make it (and a toggle on a check box).</summary>
     public static bool Click(IntPtr main, int id)
     {
@@ -181,17 +202,102 @@ public static class FsaClientWindow
         if (!IsAlive(main) || !GetWindowRect(main, out var r)) return null;
         int w = r.R - r.L, h = r.B - r.T;
         if (w < 50 || h < 50) return null;
-        var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            IntPtr dc = g.GetHdc();
-            try { PrintWindow(main, dc, 2); }
-            finally { g.ReleaseHdc(dc); }
-        }
+        var bmp = Render(main, w, h, 2);
+        // A window hidden off the desktop can hand back one all-black frame right after it is moved (seen live,
+        // 2026-11-28; every capture after it was whole). The classic PrintWindow draws it too: use it then.
+        if (MostlyBlack(bmp)) { bmp.Dispose(); bmp = Render(main, w, h, 0); }
         return bmp;
     }
 
+    private static Bitmap Render(IntPtr main, int w, int h, uint flags)
+    {
+        var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        using var g = Graphics.FromImage(bmp);
+        IntPtr dc = g.GetHdc();
+        try { PrintWindow(main, dc, flags); }
+        finally { g.ReleaseHdc(dc); }
+        return bmp;
+    }
+
+    /// <summary>At least 95 percent of a coarse sample is near-black (the client's own pages are mostly light).</summary>
+    internal static bool MostlyBlack(Bitmap bmp)
+    {
+        int dark = 0, n = 0;
+        for (int y = 0; y < bmp.Height; y += 9)
+            for (int x = 0; x < bmp.Width; x += 9)
+            {
+                var c = bmp.GetPixel(x, y);
+                n++;
+                if (c.R + c.G + c.B < 60) dark++;
+            }
+        return n > 0 && dark * 100 >= n * 95;
+    }
+
     // ---------------- the client's own message boxes ----------------
+
+    // ---------------- hiding the client (off the screen, off the taskbar) ----------------
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(IntPtr h, int i, int v);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int i);
+    private const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
+    private const int SW_HIDE = 0, SW_SHOWNORMAL = 1, SW_SHOWNOACTIVATE = 4, SW_RESTORE = 9;
+    private const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+    private const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+
+    /// <summary>Where a window was before it was hidden: position and extended style, to put back exactly.</summary>
+    public readonly record struct Placement(int Left, int Top, int ExStyle);
+
+    /// <summary>
+    /// Hides the client without minimising it: moved off the left of the desktop and made a tool window, so it has
+    /// no taskbar button and is not in Alt+Tab. It stays SHOWN and drawn, which is what everything here needs —
+    /// a minimised window cannot be captured (PrintWindow draws nothing), and a hidden one has no visible controls
+    /// and is no longer the process's main window. Returns where it was, or null when it could not be hidden.
+    /// </summary>
+    public static Placement? HideFromDesktop(IntPtr main)
+    {
+        if (!IsAlive(main) || !GetWindowRect(main, out var r)) return null;
+        if (IsIconic(main)) { ShowWindow(main, SW_RESTORE); GetWindowRect(main, out r); }
+        int ex = GetWindowLong(main, GWL_EXSTYLE);
+        var was = new Placement(r.L, r.T, ex);
+        int x = GetSystemMetrics(SM_XVIRTUALSCREEN) - (r.R - r.L) - 400;
+        // the taskbar reads the style when a window is shown, so hide, restyle, move, show again (without activating)
+        ShowWindow(main, SW_HIDE);
+        SetWindowLong(main, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
+        SetWindowPos(main, IntPtr.Zero, x, r.T, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(main, SW_SHOWNOACTIVATE);
+        return was;
+    }
+
+    /// <summary>Puts the client back on the desktop and taskbar: where it was when known and still on a screen,
+    /// else at the top left of the desktop. <paramref name="activate"/> brings it to the front.</summary>
+    public static void ShowOnDesktop(IntPtr main, Placement? was, bool activate)
+    {
+        if (!IsAlive(main) || !GetWindowRect(main, out var r)) return;
+        int ex = was?.ExStyle ?? (GetWindowLong(main, GWL_EXSTYLE) & ~WS_EX_TOOLWINDOW);
+        int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        bool onScreen = was is { } p && p.Left >= vx && p.Left < vx + vw - 50 && p.Top >= vy && p.Top < vy + vh - 50;
+        int x = onScreen ? was!.Value.Left : vx + 100, y = onScreen ? was!.Value.Top : vy + 100;
+        ShowWindow(main, SW_HIDE);
+        SetWindowLong(main, GWL_EXSTYLE, ex);
+        SetWindowPos(main, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(main, activate ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
+        if (activate) SetForegroundWindow(main);
+    }
+
+    /// <summary>The window sits wholly off the desktop (hidden by FSA Companion, perhaps by a run that did not
+    /// close cleanly).</summary>
+    public static bool IsOffDesktop(IntPtr main)
+    {
+        if (!IsAlive(main) || !GetWindowRect(main, out var r) || IsIconic(main)) return false;
+        int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        return r.R <= vx || r.L >= vx + vw || r.B <= vy || r.T >= vy + vh;
+    }
 
     /// <summary>A message box the client has open ("Abort flight?"): its text and its buttons.</summary>
     public sealed record FsaDialog(IntPtr Handle, string Title, string Text, IReadOnlyList<(IntPtr handle, string label)> Buttons);

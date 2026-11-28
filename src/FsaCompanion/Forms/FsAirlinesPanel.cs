@@ -15,6 +15,9 @@ public class FsAirlinesPanel : UserControl
     private readonly CheckBox _guard = new() { Text = "Warn before FS Airlines penalties (taxi speed, 250 knots below 10,000 feet, low altitude, sim rate, parking brake)", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _report = new() { Text = "Speak the flight report after it is uploaded", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _labels = new() { Text = "Fix the FS Airlines client's screen reader labels", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _startClient = new() { Text = "Start the FS Airlines client when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _clientAutoLogin = new() { Text = "Log the FS Airlines client in automatically (turns on its own Automatic login at startup)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
+    private readonly CheckBox _hideClient = new() { Text = "Hide the FS Airlines client in the system tray (FSA Companion still reads and works it)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _hardLanding = new() { Text = "Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _policyPenalty = new() { Text = "Exit the FS Airlines client after a penalty the airline's policy says must not be submitted (wrong airport, crash, very hard landing, gear up or water landing, serious ground accident, out of fuel)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly NumericUpDown _hardLandingLimit = new() { Minimum = 100, Maximum = 3000, Increment = 50, Value = 800, Width = 90, AccessibleName = "Hard landing limit, feet per minute" };
@@ -43,6 +46,10 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(_guard);
         flow.Controls.Add(_report);
         flow.Controls.Add(_labels);
+        flow.Controls.Add(_startClient);
+        flow.Controls.Add(_clientAutoLogin);
+        flow.Controls.Add(_hideClient);
+        _startClient.CheckedChanged += (_, _) => _clientAutoLogin.Enabled = _startClient.Checked;
         flow.Controls.Add(_hardLanding);
         flow.Controls.Add(L("Hard landing limit, feet per minute:"));
         flow.Controls.Add(_hardLandingLimit);
@@ -77,6 +84,10 @@ public class FsAirlinesPanel : UserControl
             (int)_hardLandingLimit.Minimum, (int)_hardLandingLimit.Maximum);
         _hardLandingLimit.Enabled = _hardLanding.Checked;
         _policyPenalty.Checked = s.FsAirlinesExitOnPolicyPenalty;
+        _startClient.Checked = s.FsAirlinesStartClient;
+        _clientAutoLogin.Checked = s.FsAirlinesClientAutoLogin;
+        _clientAutoLogin.Enabled = s.FsAirlinesStartClient;
+        _hideClient.Checked = s.FsAirlinesHideClient;
         _vaId.Text = s.FsAirlinesVaId > 0 ? s.FsAirlinesVaId.ToString() : "";
         _key.Text = s.FsAirlinesApiKey;
         _user.Text = s.FsAirlinesUsername;
@@ -106,6 +117,9 @@ public class FsAirlinesPanel : UserControl
         s.FsAirlinesFixClientLabels = _labels.Checked;
         s.FsAirlinesHardLandingLimitFpm = _hardLanding.Checked ? (int)_hardLandingLimit.Value : 0;
         s.FsAirlinesExitOnPolicyPenalty = _policyPenalty.Checked;
+        s.FsAirlinesStartClient = _startClient.Checked;
+        s.FsAirlinesClientAutoLogin = _clientAutoLogin.Checked;
+        s.FsAirlinesHideClient = _hideClient.Checked;
         s.FsAirlinesVaId = int.TryParse(_vaId.Text.Trim(), out int id) && id > 0 ? id : 0;
         s.FsAirlinesApiKey = _key.Text.Trim();
         s.FsAirlinesUsername = _user.Text.Trim();

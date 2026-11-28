@@ -1,0 +1,100 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// Starts the FSAirlines client with FSA Companion, and switches on the client's own "Automatic login at startup"
+/// (<c>AutoLogin</c> in its <c>%APPDATA%\FSAirlines\fsairlines.ini</c>) first, when the client has a saved password.
+/// That is the client's own setting, the same as ticking its Options box: the program itself is never touched
+/// (design rule 1). The ini is written only while the client is closed, because the client rewrites it on exit.
+/// </summary>
+public static class FsaClientLauncher
+{
+    public static string IniPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FSAirlines", "fsairlines.ini");
+
+    /// <summary>FSAirlines.exe: beside the uninstaller the installer registered, else the usual Program Files folders.</summary>
+    public static string? FindExe()
+    {
+        foreach (var root in new[] { Registry.LocalMachine, Registry.CurrentUser })
+            foreach (var path in new[] { @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\FSAirlines Client", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FSAirlines Client" })
+            {
+                try
+                {
+                    using var key = root.OpenSubKey(path);
+                    if (key?.GetValue("UninstallString") is string u && Path.GetDirectoryName(u.Trim('"')) is { } dir)
+                    {
+                        string exe = Path.Combine(dir, "FSAirlines.exe");
+                        if (File.Exists(exe)) return exe;
+                    }
+                }
+                catch (Exception ex) { Log.Debug("fsairlines", $"client path from registry: {ex.Message}"); }
+            }
+        foreach (var pf in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })
+        {
+            string exe = Path.Combine(Environment.GetFolderPath(pf), "FSAirlines", "FSAirlines.exe");
+            if (File.Exists(exe)) return exe;
+        }
+        return null;
+    }
+
+    /// <summary>The ini with <c>AutoLogin = 1</c>, or null when nothing should change: already on, no such line, or
+    /// no saved password (auto-login would only fail). Every other byte is kept, line endings included.</summary>
+    public static string? WithAutoLogin(string ini)
+    {
+        var line = new Regex(@"^([ \t]*AutoLogin[ \t]*=[ \t]*)0([ \t]*\r?)$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!line.IsMatch(ini) || !HasSavedPassword(ini)) return null;
+        return line.Replace(ini, "${1}1${2}", 1);
+    }
+
+    /// <summary>The [login] section carries a password (plain or encrypted).</summary>
+    public static bool HasSavedPassword(string ini) =>
+        Regex.IsMatch(ini, @"^[ \t]*Password(Crypt)?[ \t]*=[ \t]*[^\s]", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Starts the client when it is not running. With <paramref name="autoLogin"/>, first switches on the client's
+    /// own automatic login (see <see cref="WithAutoLogin"/>). Returns what to tell the pilot, or null on success
+    /// with nothing to add.
+    /// </summary>
+    public static (bool started, string? note) Start(bool autoLogin)
+    {
+        var running = Process.GetProcessesByName(FsaClientWindow.ProcessName);
+        bool any = running.Length > 0;
+        foreach (var p in running) p.Dispose();
+        if (any) return (false, null);
+        string? exe = FindExe();
+        if (exe == null) return (false, "The FS Airlines client was not found, so it was not started. Install it from the FS Airlines website.");
+        string? note = null;
+        if (autoLogin)
+        {
+            try
+            {
+                if (File.Exists(IniPath))
+                {
+                    string ini = File.ReadAllText(IniPath, System.Text.Encoding.Latin1);
+                    if (WithAutoLogin(ini) is { } changed)
+                    {
+                        File.WriteAllText(IniPath, changed, System.Text.Encoding.Latin1);
+                        Log.Info("fsairlines", "client automatic login switched on");
+                    }
+                    else if (!HasSavedPassword(ini))
+                        note = "The FS Airlines client has no saved login, so log in once in the client with Automatic login at startup ticked.";
+                }
+            }
+            catch (Exception ex) { Log.Warn("fsairlines", $"client automatic login: {ex.Message}"); }
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = true })?.Dispose();
+            Log.Info("fsairlines", "client started");
+            return (true, note);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("fsairlines", $"client start: {ex.Message}");
+            return (false, "The FS Airlines client could not be started.");
+        }
+    }
+}

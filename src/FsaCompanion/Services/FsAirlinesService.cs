@@ -144,6 +144,7 @@ public sealed class FsAirlinesService : IDisposable
             if (snap.w != _client) Attach(snap.w, snap.Item2!);
             if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
             WatchControls(snap.Item2!);
+            WatchLoginWhileHidden(snap.Item2!);
             WatchDialog(snap.Item3);
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
@@ -162,6 +163,11 @@ public sealed class FsAirlinesService : IDisposable
         _sim.StartFsaGuardMonitoring();
         if (S.FsAirlinesFixClientLabels) _ = Task.Run(RelabelStatic);
         _ = Ocr.WarmAsync();
+        _loginShownSince = null;
+        // hidden in the tray when the setting says so (on by default, so it is not announced); left off the desktop
+        // by a run that did not close cleanly while hiding is now off, it is put back
+        if (!(S.FsAirlinesHideClient && HideClient()) && FsaClientWindow.IsOffDesktop(window))
+            FsaClientWindow.ShowOnDesktop(window, null, activate: false);
         Say("FS Airlines client connected.");
         Log.Info("fsairlines", "client attached");
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -212,6 +218,7 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (_client == IntPtr.Zero && !_guardRunning) return;
         _client = IntPtr.Zero;
+        if (ClientHidden) { ClientHidden = false; _hiddenFrom = null; ClientVisibilityChanged?.Invoke(); }
         _dialog = null;
         _lastOcrPage = _lastPage = null;
         _flyingPage = null;
@@ -530,6 +537,58 @@ public sealed class FsAirlinesService : IDisposable
         if (_lastOcrPage?.Title == "Flying") _lastOcrPage = _lastPage = null;
     }
 
+    // ---------------- the client's window: hidden in the tray, or shown ----------------
+
+    /// <summary>FSA Companion has hidden the client (off the desktop, off the taskbar); the tray icon shows it again.</summary>
+    public bool ClientHidden { get; private set; }
+
+    /// <summary>Raised (UI thread) when the client is hidden or shown.</summary>
+    public event Action? ClientVisibilityChanged;
+
+    private FsaClientWindow.Placement? _hiddenFrom;
+    private DateTime? _loginShownSince;
+
+    /// <summary>Hides the client (see <see cref="FsaClientWindow.HideFromDesktop"/>). True when it is hidden.</summary>
+    public bool HideClient()
+    {
+        if (_client == IntPtr.Zero) return false;
+        if (ClientHidden) return true;
+        var was = FsaClientWindow.HideFromDesktop(_client);
+        if (was == null) return false;
+        _hiddenFrom = was;   // ShowOnDesktop ignores a remembered place that is itself off the desktop
+        ClientHidden = true;
+        Log.Info("fsairlines", "client hidden");
+        ClientVisibilityChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Puts the client back on the desktop and taskbar; <paramref name="activate"/> brings it to the front.</summary>
+    public void ShowClient(bool activate)
+    {
+        if (_client == IntPtr.Zero) return;
+        FsaClientWindow.ShowOnDesktop(_client, _hiddenFrom, activate);
+        if (!ClientHidden && !activate) return;
+        ClientHidden = false;
+        _hiddenFrom = null;
+        Log.Info("fsairlines", "client shown");
+        ClientVisibilityChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// While hidden, the client must not sit at its login page unseen (no saved login, or a wrong password): after
+    /// 20 seconds there it is shown, and the pilot is told why. Its username and password boxes (101, 102) show
+    /// only on that page.
+    /// </summary>
+    private void WatchLoginWhileHidden(HashSet<int> ids)
+    {
+        if (!ClientHidden || !(ids.Contains(101) && ids.Contains(102))) { _loginShownSince = null; return; }
+        _loginShownSince ??= DateTime.UtcNow;
+        if ((DateTime.UtcNow - _loginShownSince.Value).TotalSeconds < 20) return;
+        _loginShownSince = null;
+        ShowClient(activate: false);
+        Say("The FS Airlines client is waiting for you to log in, so it is shown. Log in there with Automatic login at startup ticked, and FSA Companion will hide it next time.");
+    }
+
     /// <summary>The airline's never-submit rule for this flight (see <see cref="FsaPolicyExit"/>).</summary>
     public FsaPolicyExit PolicyExit { get; } = new();
 
@@ -596,7 +655,8 @@ public sealed class FsAirlinesService : IDisposable
         {
             case FsaPolicyExit.Act.PressExit:
                 Log.Info("fsairlines", "policy exit: pressing the client's Exit");
-                if (!FsaClientWindow.Click(_client, exitId!.Value)) Log.Warn("fsairlines", "policy exit: Exit press was not delivered");
+                // by its caption, not its id: Exit is control 0, an id other controls can share
+                if (!FsaClientWindow.ClickButtonByText(_client, "Exit")) Log.Warn("fsairlines", "policy exit: Exit press was not delivered");
                 break;
             case FsaPolicyExit.Act.AnswerQuestion:
                 Log.Info("fsairlines", $"policy exit: answering the client's question '{_dialog?.Title} {_dialog?.Text}' with {buttons![button]}");
@@ -1205,6 +1265,8 @@ public sealed class FsAirlinesService : IDisposable
 
     public void Dispose()
     {
+        // never leave the client stranded off the desktop with no taskbar button
+        if (ClientHidden) ShowClient(activate: false);
         _timer.Stop();
         _timer.Dispose();
         _sim.FsaGuardDataReceived -= OnGuardFrame;

@@ -22,6 +22,15 @@ public class UserSettings
     /// <summary>The airline's rule for penalties that must never be submitted (wrong airport, crash, ...; FsaPolicy.NeverSubmit):
     /// FSA Companion exits the client the same way as after a hard landing.</summary>
     public bool FsAirlinesExitOnPolicyPenalty { get; set; } = true;
+
+    /// <summary>Start the FSAirlines client when FSA Companion starts (FsaClientLauncher).</summary>
+    public bool FsAirlinesStartClient { get; set; } = true;
+
+    /// <summary>When FSA Companion starts the client, switch on the client's own automatic login first (it needs a saved login).</summary>
+    public bool FsAirlinesClientAutoLogin { get; set; } = true;
+
+    /// <summary>Hide the client's window in the system tray (off the desktop and taskbar, still read and worked as normal).</summary>
+    public bool FsAirlinesHideClient { get; set; } = true;
     public int FsAirlinesVaId { get; set; } = 0;
     public string FsAirlinesApiKey { get; set; } = "";
     public string FsAirlinesUsername { get; set; } = "";

@@ -40,6 +40,17 @@ The first time it runs, FSA Companion opens Settings so you can sign in:
 
 FSA Companion comes set up for the BVI virtual airline. To use it with another airline, see [Settings](#settings).
 
+### The FS Airlines client starts and hides by itself
+
+When FSA Companion starts, it also starts the FSAirlines client, logs it in, and hides it in the system tray, so you never have to deal with its window:
+
+- **Logging in**: FSA Companion turns on the client's own *Automatic login at startup*. That needs the client to have saved your login, which it does after you have logged in to it once. If the client is still waiting at its login page 20 seconds after starting, FSA Companion shows it and tells you, so you can log in there.
+- **Hidden, not closed**: the client keeps running, off the screen and off the taskbar, and FSA Companion reads it and presses its buttons exactly as before: its pages, its penalties, Fly!, End flight, and the automatic exit after a hard landing.
+- **Getting it back**: **File, Show the FS Airlines client** in FSA Companion, or the client's icon in the system tray: press Windows+B, arrow to *FS Airlines client, hidden by FSA Companion*, press Enter or the Applications key to open its menu, and choose **Show the FS Airlines client**. **File, Hide the FS Airlines client** hides it again.
+- When FSA Companion closes, the client is put back on the screen and the taskbar.
+
+Each of these can be turned off in [Settings](#fs-airlines-tab).
+
 ## The keys
 
 These work from any program, including the simulator:
@@ -250,6 +261,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Warn before FS Airlines penalties**.
 - **Speak the flight report after it is uploaded**.
 - **Fix the FS Airlines client's screen reader labels**.
+- **Start the FS Airlines client when FSA Companion starts**, **Log the FS Airlines client in automatically**, and **Hide the FS Airlines client in the system tray**. All on by default: see [The FS Airlines client starts and hides by itself](#the-fs-airlines-client-starts-and-hides-by-itself).
 - **Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted**, and the **Hard landing limit, feet per minute** (800). On by default: see [The airline's policy](#the-airlines-policy).
 - **Exit the FS Airlines client after a penalty the airline's policy says must not be submitted**: wrong airport, crash and the others listed there. On by default.
 - **Airline ID** and **Airline API key**. Leave both blank for BVI virtual. To use another airline, type its ID and an API key from that airline. An airline's administrator creates keys in the airline's settings on the FS Airlines website, under Api Key Management. Ask for a developer key. A key only works for the airline that created it.
@@ -282,7 +294,8 @@ Without it, everything else works normally. If your database is somewhere unusua
 
 - **The client's page does not appear on the Flight tab.** It appears once you have a flight and the FSAirlines client is running. Start the client; FSA Companion finds it within a few seconds.
 - **"Windows English text recognition is not installed."** FSA Companion reads the client with Windows' own text recognition, which needs English. Open Windows Settings, Time and language, Language and region, and add English (United States). Or, in PowerShell opened as administrator, run `Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0`. Then restart FSA Companion.
-- **"Could not read the FS Airlines client's window."** Make sure the client's window is not minimized.
+- **"Could not read the FS Airlines client's window."** Make sure the client's window is not minimized. Hidden in the tray by FSA Companion is fine: it is not minimized, only moved off the screen.
+- **The client keeps asking you to log in.** Log in once in the client itself, then FSA Companion's automatic login takes over from the next start.
 - **The website tabs say to sign in.** Enter your username and password on the FS Airlines tab of Settings and press Test connection and sign-in.
 - **"FS Airlines refused the airline's key."** The key has been replaced or is for another airline. Ask the airline for a new developer key and enter it in Settings.
 - **No penalty warnings.** They need the simulator. Ctrl+Alt+Shift+S says whether it is connected.
