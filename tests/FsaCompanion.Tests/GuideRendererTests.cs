@@ -56,6 +56,9 @@ public class GuideRendererTests
         Assert.Contains("<h2 id=\"flights-that-must-not-be-submitted\">Flights that must not be submitted</h2>", html);
         Assert.Contains("href=\"https://www.fsairlines.net/\"", html);
         Assert.Contains("<ol>", html);   // the after-landing check is a numbered list
+        Assert.Contains("<th scope=\"col\">Rule</th><th scope=\"col\">In short</th>", html);   // the at-a-glance table has real header cells
+        Assert.Contains("<strong>800 feet per minute</strong>", html);
+        Assert.DoesNotContain("reposition", md, StringComparison.OrdinalIgnoreCase);   // the airline no longer repositions
     }
 }
 
