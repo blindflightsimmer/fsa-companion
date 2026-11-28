@@ -1213,8 +1213,17 @@ public sealed partial class FsAirlinesForm : Form
         {
             if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
             if (!BookingOpen()) return;
+            // FS Airlines books only from where the pilot is: offer the move first (cost, then Yes or No)
+            bool moved = false;
+            string? here = _svc.Pilot?.Location;
+            if (!string.IsNullOrEmpty(here) && !string.Equals(here, a.Location, StringComparison.OrdinalIgnoreCase))
+            {
+                var answer = await MoveToAsync(a.Location, $"{a.Registration} is at {a.Location}.");
+                if (answer == null) return;   // the move failed, and said why
+                moved = answer == true;
+            }
             _preferAircraftId = a.Id;
-            await ShowFlightsFromAsync(a.Location);
+            await ShowFlightsFromAsync(a.Location, moved);
         };
         var move = _moveToAircraft;
         move.Click += async (_, _) => { await TransferAsync(SelectedAircraft()?.Location); UpdateMoveButtons(); if (!_moveToAircraft.Visible) _fleetList.Focus(); };
@@ -1318,11 +1327,13 @@ public sealed partial class FsAirlinesForm : Form
     }
 
     /// <summary>
-    /// The schedule from one airport (Fleet's "Book a flight with this aircraft"). FS Airlines lets a pilot book only
-    /// from where they are, so for an airport elsewhere "Only flights I can book now" is switched off (its list holds
-    /// only the pilot's own airport) and the pilot is told to move there first. Never silently shows another airport.
+    /// The schedule from one airport (Fleet's "Book a flight with this aircraft", after it offered the move). FS
+    /// Airlines lets a pilot book only from where they are, so for an airport elsewhere (the pilot said No to the
+    /// move) "Only flights I can book now" is switched off (its list holds only the pilot's own airport) and the
+    /// pilot is told to move there first. <paramref name="justMoved"/> reloads the bookable list for the new airport.
+    /// Never silently shows another airport.
     /// </summary>
-    private async Task ShowFlightsFromAsync(string? icao)
+    private async Task ShowFlightsFromAsync(string? icao, bool justMoved = false)
     {
         if (string.IsNullOrEmpty(icao)) { SayResult("Choose an aircraft first."); return; }
         if (!ShowBook(ScheduledKind)) return;
@@ -1335,7 +1346,7 @@ public sealed partial class FsAirlinesForm : Form
             finally { _quietBookableToggle = false; }
             await LoadRoutesAsync();
         }
-        else if (_routes == null) await LoadRoutesAsync();
+        else if (_routes == null || justMoved) await LoadRoutesAsync();
         if (IsDisposed) return;
         int i = _from.Items.IndexOf(icao);
         if (i < 0 && string.Equals(here, icao, StringComparison.OrdinalIgnoreCase)) i = 1;
@@ -1347,7 +1358,8 @@ public sealed partial class FsAirlinesForm : Form
         }
         _from.SelectedIndex = i;
         _routeList.Focus();
-        if (away)
+        if (justMoved) _announcer.AnnounceWithQueue($"Moved to {icao}.");
+        else if (away)
         {
             // queued, so it follows the screen reader's read-out of the list it has just moved to
             _bookStatus.Text = $"Flights from {icao}. You are at {here}: move to {icao} before you book one.";
