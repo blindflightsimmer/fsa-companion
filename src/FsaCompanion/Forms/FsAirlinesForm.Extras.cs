@@ -82,8 +82,8 @@ public sealed partial class FsAirlinesForm
         };
         _shownDestinations = q.ToList();
         _pkgDestList.SetLines(_shownDestinations.Select(d =>
-            FormattableString.Invariant($"{d.Icao} {d.City}, {d.DistanceNm:N0} nautical miles, bearing {d.Bearing:000}: {d.Count} packages, {d.TotalKg:N0} kg") +
-            (d.BySize.Count > 1 ? " (" + string.Join(", ", d.BySize.OrderBy(s => s.Key).Select(s => FormattableString.Invariant($"{s.Value} of {s.Key:N0} kg"))) + ")" : "")).ToList());
+            FormattableString.Invariant($"{d.Icao} {d.City}, {d.DistanceNm:N0} nautical miles, bearing {d.Bearing:000}: {d.Count} packages, {FsaWeight.Text(d.TotalKg)}") +
+            (d.BySize.Count > 1 ? " (" + string.Join(", ", d.BySize.OrderBy(s => s.Key).Select(s => FormattableString.Invariant($"{s.Value} of {FsaWeight.Text(s.Key)}"))) + ")" : "")).ToList());
         _pkgDestList.AccessibleName = $"Destinations, {_shownDestinations.Count} found";
     }
 
@@ -94,9 +94,9 @@ public sealed partial class FsAirlinesForm
         var (page, error) = await _svc.PackagesAsync(d.Icao, 100000);
         if (page == null) { _pkgStatus.Text = (error ?? "The packages could not be read") + "."; return; }
         var list = page.Packages.Where(p => p.Destination.EndsWith(d.Icao, StringComparison.OrdinalIgnoreCase)).ToList();
-        _pkgList.SetLines(list.Select(p => FormattableString.Invariant($"{p.SizeKg:N0} kg, {(p.Priority ? "priority, " : "")}pays {p.Payment:N0} v$, since {p.Date}")).ToList());
+        _pkgList.SetLines(list.Select(p => FormattableString.Invariant($"{FsaWeight.Text(p.SizeKg)}, {(p.Priority ? "priority, " : "")}pays {p.Payment:N0} v$, since {p.Date}")).ToList());
         _pkgList.AccessibleName = $"Packages to {d.Icao}, {list.Count}";
-        _pkgStatus.Text = FormattableString.Invariant($"{list.Count} packages to {d.Icao}: {list.Sum(p => p.SizeKg):N0} kg, paying {list.Sum(p => p.Payment):N0} v$, {list.Count(p => p.Priority)} priority.");
+        _pkgStatus.Text = FormattableString.Invariant($"{list.Count} packages to {d.Icao}: {FsaWeight.Text(list.Sum(p => p.SizeKg))}, paying {list.Sum(p => p.Payment):N0} v$, {list.Count(p => p.Priority)} priority.");
         _pkgList.Focus();
         if (_pkgList.Items.Count > 0) _pkgList.SelectedIndex = 0;
     }
@@ -117,14 +117,14 @@ public sealed partial class FsAirlinesForm
         {
             if (aircraftId != null) { SayResult("The booked aircraft is not at your airport, so it cannot take packages here."); return; }
             using var pick = new FsaPickDialog($"Load packages to {destIcao}", "Aircraft",
-                page.Aircraft.Select(a => FormattableString.Invariant($"{a.Label}, free payload {a.AvailableKg:N0} kg, packages up to {a.MaxPackageKg:N0} kg")).ToList(), "&Choose");
+                page.Aircraft.Select(a => FormattableString.Invariant($"{a.Label}, free payload {FsaWeight.Text(a.AvailableKg)}, packages up to {FsaWeight.Text(a.MaxPackageKg)}")).ToList(), "&Choose");
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             ac = page.Aircraft[pick.ChosenIndex];
         }
         var candidates = page.Packages.Where(p => p.Destination.EndsWith(destIcao, StringComparison.OrdinalIgnoreCase));
         var chosen = FsaPackagePicker.Pick(candidates, ac.AvailableKg, ac.MaxPackageKg);
-        if (chosen.Count == 0) { SayResult(FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {ac.AvailableKg:N0} kg, packages up to {ac.MaxPackageKg:N0} kg.")); return; }
-        string summary = FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {chosen.Sum(p => p.SizeKg):N0} kg of its {ac.AvailableKg:N0} kg free, ") +
+        if (chosen.Count == 0) { SayResult(FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {FsaWeight.Text(ac.AvailableKg)}, packages up to {FsaWeight.Text(ac.MaxPackageKg)}.")); return; }
+        string summary = FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {FsaWeight.Text(chosen.Sum(p => p.SizeKg))} of its {FsaWeight.Text(ac.AvailableKg)} free, ") +
                          FormattableString.Invariant($"paying {chosen.Sum(p => p.Payment):N0} v$, {chosen.Count(p => p.Priority)} of them priority?");
         if (MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
@@ -146,7 +146,7 @@ public sealed partial class FsAirlinesForm
             return true;
         }
         double release = mine.Sum(m => m.ReleaseValue);
-        string text = FormattableString.Invariant($"You loaded {mine.Count} packages onto {b.Aircraft?.Registration} ({mine.Sum(m => m.Package.SizeKg):N0} kg). ") +
+        string text = FormattableString.Invariant($"You loaded {mine.Count} packages onto {b.Aircraft?.Registration} ({FsaWeight.Text(mine.Sum(m => m.Package.SizeKg))}). ") +
                       FormattableString.Invariant($"Unload them{(beforeCancel ? " before cancelling" : "")}? Releasing them costs {release:N0} v$.");
         var answer = MessageBox.Show(this, text, "FS Airlines packages",
             beforeCancel ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);

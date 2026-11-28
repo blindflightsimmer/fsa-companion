@@ -29,16 +29,16 @@ public static class FsaReadyCheck
         if (i.DistanceFromDepartureNm is double d && d > AwayFromDepartureNm)
             w.Add(FormattableString.Invariant($"You are {d:N0} nautical miles from the departure airport, {i.DepartureIcao}."));
         if (i.EstimatedFuelKg is double est && est > 0 && i.SimFuelKg < est)
-            w.Add(FormattableString.Invariant($"Fuel on board is {i.SimFuelKg:N0} kg, less than the briefing's estimate of {est:N0} kg."));
+            w.Add(FormattableString.Invariant($"Fuel on board is {FsaWeight.Text(i.SimFuelKg)}, less than the briefing's estimate of {FsaWeight.Text(est)}."));
         if (i.ExpectedZfwKg is double zfw && zfw > 0)
         {
             double diff = i.SimZfwKg - zfw;
             if (Math.Abs(diff) > Math.Max(ZfwToleranceKg, zfw * ZfwToleranceFraction))
-                w.Add(FormattableString.Invariant($"The simulator's zero fuel weight is {i.SimZfwKg:N0} kg; FS Airlines expects {zfw:N0} kg, ") +
-                      FormattableString.Invariant($"{Math.Abs(diff):N0} kg {(diff > 0 ? "heavier" : "lighter")}. Adjust the payload."));
+                w.Add(FormattableString.Invariant($"The simulator's zero fuel weight is {FsaWeight.Text(i.SimZfwKg)}; FS Airlines expects {FsaWeight.Text(zfw)}, ") +
+                      FormattableString.Invariant($"{FsaWeight.Text(Math.Abs(diff))} {(diff > 0 ? "heavier" : "lighter")}. Adjust the payload."));
         }
         if (i.MaxTakeOffKg is double mtow && mtow > 0 && i.SimTotalKg > mtow)
-            w.Add(FormattableString.Invariant($"The take-off weight is {i.SimTotalKg:N0} kg, over the maximum of {mtow:N0} kg. FS Airlines aborts an overweight flight."));
+            w.Add(FormattableString.Invariant($"The take-off weight is {FsaWeight.Text(i.SimTotalKg)}, over the maximum of {FsaWeight.Text(mtow)}. FS Airlines aborts an overweight flight."));
         return w;
     }
 

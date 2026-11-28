@@ -483,8 +483,8 @@ public sealed class FsAirlinesService : IDisposable
         string? Value(string label) => label switch
         {
             "Parking Brakes" => f.ParkingBrake > 0.5 ? "set" : "released",
-            "Fuel" => FormattableString.Invariant($"{f.FuelLbs * 0.45359237:0} kg"),
-            "Current weight" => FormattableString.Invariant($"{f.TotalWeightLbs * 0.45359237:0} kg"),
+            "Fuel" => FormattableString.Invariant($"{FsaWeight.Text(f.FuelLbs * 0.45359237)}"),
+            "Current weight" => FormattableString.Invariant($"{FsaWeight.Text(f.TotalWeightLbs * 0.45359237)}"),
             "Speed (IAS)" => FormattableString.Invariant($"{f.IasKts:0} knots"),
             "Speed (GS)" => FormattableString.Invariant($"{f.GroundSpeedKts:0} knots"),
             "Altitude (above ground)" => FormattableString.Invariant($"{f.AglFt:0} ft"),
@@ -756,7 +756,7 @@ public sealed class FsAirlinesService : IDisposable
         if (Pilot != null && !force) return new("SUCCESS", Pilot);
         if (!HasLogin) return new("LOGIN", null, "Sign in to FS Airlines in Settings, FS Airlines tab, first");
         var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
-        if (r.Ok) Pilot = r.Data;
+        if (r.Ok) { Pilot = r.Data; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); }
         else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = "FS Airlines did not accept the username or password" };
         StateChanged?.Invoke(this, EventArgs.Empty);
         return r;
@@ -1029,7 +1029,7 @@ public sealed class FsAirlinesService : IDisposable
         {
             int loaded = onBoard.Data.Count(p => packages.Any(x => x.Id == p.Id));
             return (loaded > 0, loaded == packages.Count
-                ? FormattableString.Invariant($"Loaded {loaded} packages, {packages.Sum(p => p.SizeKg):N0} kg.")
+                ? FormattableString.Invariant($"Loaded {loaded} packages, {FsaWeight.Text(packages.Sum(p => p.SizeKg))}.")
                 : $"Loaded {loaded} of {packages.Count} packages. FS Airlines said: {r.message}");
         }
         return r;

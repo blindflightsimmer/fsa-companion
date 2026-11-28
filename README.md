@@ -187,7 +187,7 @@ Below it:
   - the sim rate, only when it is above 1, with the route's limit;
   - a reminder once End flight is available.
 
-  Distance, fuel and sim rate come from the simulator, the rest from the client. The touchdown rate is read from the client's own log, the same figure the report uses. The line you are on is not rewritten while you read it; it updates when you move off it.
+  Distance, fuel and sim rate come from the simulator, the rest from the client. Fuel and weights, here and everywhere else in FSA Companion, are in the unit your FS Airlines account uses, kilograms or pounds, the same as the client's own pages. The touchdown rate is read from the client's own log, the same figure the report uses. The line you are on is not rewritten while you read it; it updates when you move off it.
 
   If you restart FSA Companion during a flight, it reads the flight so far back from the client's log, so your touchdown rate, phase and penalties are still there. It does this only when the FS Airlines website shows your flight in progress.
 - **Flight actions**: the client's buttons, with End flight, Divert! and High Speed Approved first and Exit last. A question the client asks appears first, with its buttons.

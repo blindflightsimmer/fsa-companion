@@ -184,7 +184,7 @@ public sealed class FsaApiClient
         int eco = I(a, "pax_economy"), bus = I(a, "pax_business"), first = I(a, "pax_first");
         if (eco + bus + first > 0) lines.Add($"Seats: economy {eco}, business {bus}, first {first}");
         lines.Add(FormattableString.Invariant($"Condition: overall {D(a, "state"):0} percent, engines {D(a, "stateeng1"):0}, gear {D(a, "stategear"):0}, hull {D(a, "statehull"):0}"));
-        lines.Add(FormattableString.Invariant($"Fuel on board: {D(a, "fuel"):0} kg"));
+        lines.Add(FormattableString.Invariant($"Fuel on board: {FsaWeight.Text(D(a, "fuel"))}"));
         if (D(a, "value") > 0) lines.Add(FormattableString.Invariant($"Value: {D(a, "value"):N0} v$"));
         return new(st, lines);
     }

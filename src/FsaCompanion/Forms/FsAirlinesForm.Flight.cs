@@ -320,7 +320,7 @@ public sealed partial class FsAirlinesForm
         await LoadCharterAircraftAsync();
         if (IsDisposed) return;
         _charterStatus.Text = $"{from} is filled in: to {trip.Destination}" +
-                              (trip.Passengers > 0 ? FormattableString.Invariant($", up to {trip.Passengers} passengers and {trip.CargoKg:N0} kg of cargo") : "") +
+                              (trip.Passengers > 0 ? FormattableString.Invariant($", up to {trip.Passengers} passengers and {FsaWeight.Text(trip.CargoKg)} of cargo") : "") +
                               ". Check the aircraft and press Book charter. " + _charterStatus.Text;
         _charterStatus.Focus();
     }
@@ -426,7 +426,7 @@ public sealed partial class FsAirlinesForm
         if (plan.DistanceNm > 0)
             lines.Add(FormattableString.Invariant($"Distance {plan.DistanceNm:N0} nautical miles") +
                       (plan.CruiseAltitudeFt > 0 ? FormattableString.Invariant($", cruise at flight level {plan.CruiseAltitudeFt / 100:000}") : ""));
-        lines.Add(FormattableString.Invariant($"Passengers {plan.Passengers}, cargo {plan.CargoKg:N0} kg"));
+        lines.Add(FormattableString.Invariant($"Passengers {plan.Passengers}, cargo {FsaWeight.Text(plan.CargoKg)}"));
         if (plan.Route.Length > 0) lines.Add("Route: " + plan.Route);
         if (plan.GeneratedUtc is { } g) lines.Add("Planned " + Ago(DateTime.UtcNow - g));
         _sbList.SetLines(lines);

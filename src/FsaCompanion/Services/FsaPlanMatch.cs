@@ -42,7 +42,7 @@ public static class FsaPlanMatch
         if (Math.Abs(plan.Passengers - b.Passengers) > 5)
             d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}.");
         if (Math.Abs(plan.CargoKg - b.CargoKg) > 500)
-            d.Add(FormattableString.Invariant($"The SimBrief plan has {plan.CargoKg:N0} kg of cargo; the booking has {b.CargoKg:N0} kg."));
+            d.Add(FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of cargo; the booking has {FsaWeight.Text(b.CargoKg)}."));
         return d;
     }
 

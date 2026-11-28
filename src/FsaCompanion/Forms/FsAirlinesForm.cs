@@ -642,7 +642,7 @@ public sealed partial class FsAirlinesForm : Form
         else lines.Add($"Aircraft number {b.AircraftId}");
         lines.Add($"Passengers {b.Passengers}" + (b.PaxBusiness + b.PaxFirst > 0
             ? $" (economy {b.PaxEconomy}, business {b.PaxBusiness}, first {b.PaxFirst})" : ""));
-        lines.Add(FormattableString.Invariant($"Cargo {b.CargoKg:0} kg"));
+        lines.Add(FormattableString.Invariant($"Cargo {FsaWeight.Text(b.CargoKg)}"));
         if (b.AircraftId > 0)
         {
             var onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
@@ -650,7 +650,7 @@ public sealed partial class FsAirlinesForm : Form
             {
                 var forHere = onBoard.Data.Where(p => p.Arrival == b.Arr).ToList();
                 lines.Add(onBoard.Data.Count == 0 ? "Packages on board: none"
-                    : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({onBoard.Data.Sum(p => p.SizeKg):N0} kg), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$"));
+                    : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({FsaWeight.Text(onBoard.Data.Sum(p => p.SizeKg))}), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$"));
             }
         }
         if (_svc.Pilot is { } p) lines.Add($"You are at {p.Location}" + (p.Location != b.Dep ? $"; the flight departs {b.Dep}" : ""));
@@ -1045,7 +1045,7 @@ public sealed partial class FsAirlinesForm : Form
         if (_svc.HasLogin) await _svc.TypesAsync();
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
         using var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft",
-            aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent, fuel {a.FuelKg:0} kg")).ToList(),
+            aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent, fuel {FsaWeight.Text(a.FuelKg)}")).ToList(),
             "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao));
         if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) { if (lead.Length > 0) SayResult(lead + "Not booked."); return false; }
         var ac = aircraft[pick.ChosenIndex];
@@ -1406,8 +1406,8 @@ public sealed partial class FsAirlinesForm : Form
         lines.AddRange(d.RatingReasons.Count == 0 ? new[] { "No penalties" } : d.RatingReasons.Select(x => "Penalty or event: " + x));
         if (d.LandingVs is int vs) lines.Add($"Touchdown {Math.Abs(vs)} feet per minute");
         lines.Add(FormattableString.Invariant($"Flight time {d.Hours:0.0} hours, distance {d.Distance:0} nautical miles"));
-        lines.Add(FormattableString.Invariant($"Passengers {d.Passengers}, cargo {d.CargoKg:0} kg"));
-        lines.Add(FormattableString.Invariant($"Fuel used {d.FuelUsed:0} kg"));
+        lines.Add(FormattableString.Invariant($"Passengers {d.Passengers}, cargo {FsaWeight.Text(d.CargoKg)}"));
+        lines.Add(FormattableString.Invariant($"Fuel used {FsaWeight.Text(d.FuelUsed)}"));
         lines.Add(FormattableString.Invariant($"Salary {d.Salary:N0} v$, profit {d.Profit:N0} v$"));
         if (d.SimRate > 0) lines.Add(FormattableString.Invariant($"Sim rate {d.SimRate:0.##}"));
         if (d.Cheat) lines.Add("Flagged for review by FS Airlines");

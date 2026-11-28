@@ -100,7 +100,7 @@ public static class FsaInFlight
         }
         lines.Add(where);
 
-        if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {f:N0} kg"));
+        if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {FsaWeight.Text(f)}"));
 
         if (i.SimRate is double r && r > 1.01)
         {
