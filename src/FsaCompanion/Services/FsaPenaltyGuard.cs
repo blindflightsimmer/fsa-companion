@@ -12,8 +12,7 @@ public readonly record struct FsaSample(
     double SimRate,
     double Lat,
     double Lon,
-    double FuelKg,
-    bool Heavy);
+    double FuelKg);
 
 /// <summary>
 /// Warns BEFORE the FSAirlines client penalises. Pure: feed it samples, it returns what to say.
@@ -22,8 +21,12 @@ public readonly record struct FsaSample(
 /// <list type="bullet">
 /// <item>"overspeed taxi": above 25 kt on the ground for more than a minute. Warned after 15 s and again
 /// after 45 s. A take-off or landing roll (45 kt or more) is not taxiing and resets it.</item>
-/// <item>"overspeed under FL100": above 250 kt indicated below 10,000 ft; a heavy jet (maximum weight
-/// 136 t or more, the ICAO line) may fly 300 kt for its first 30 minutes after take-off.</item>
+/// <item>"overspeed under FL100": the client times every second above 260 kt below 10,000 ft (250 plus its own
+/// 10 kt tolerance) and penalises at 60 s; its timer starts again from zero once the speed is back at 260.
+/// Measured from its own "[FlightState] airspeed N timer T" lines over five flights: every run's last sample was
+/// 261-263 kt, and the one penalty fired at timer 60,054. There is no heavy-jet allowance (an earlier version
+/// invented one and stayed silent for heavies up to 300 kt). Warned like the taxi speed, at 15 s and 45 s, and not
+/// at all once the pilot has pressed the client's High Speed Approved.</item>
 /// <item>"low altitude": below 500 ft above ground more than 5 nm from both airports. Needs the airports.</item>
 /// <item>"parking brakes not enabled" / "still rolling when ending flight": a reminder once stopped after landing.</item>
 /// <item>simulation rate above the route's limit ("exceeded too many times" aborts the flight).</item>
@@ -33,9 +36,10 @@ public readonly record struct FsaSample(
 /// </summary>
 public sealed class FsaPenaltyGuard
 {
-    public const double TaxiLimitKts = 25, RollKts = 45, SpeedLimitKts = 250, HeavySpeedLimitKts = 300;
+    public const double TaxiLimitKts = 25, RollKts = 45;
+    /// <summary>The client's overspeed threshold below 10,000 ft: 250 kt plus its 10 kt tolerance.</summary>
+    public const double SpeedLimitKts = 260;
     public const double LowAltitudeAglFt = 500, LowAltitudeRadiusNm = 5;
-    public static readonly TimeSpan HeavyAllowance = TimeSpan.FromMinutes(30);
 
     public bool FlightActive { get; private set; }
     public (double lat, double lon)? Departure { get; set; }
@@ -46,7 +50,8 @@ public sealed class FsaPenaltyGuard
     private DateTime? _taxiFastSince;
     private int _taxiStage;
     private DateTime? _overspeedSince;
-    private DateTime _overspeedLastWarned = DateTime.MinValue;
+    private int _overspeedStage;
+    private bool _highSpeedApproved;
     private bool _lowWarned;
     private DateTime? _takeoffUtc;
     private bool _landed;
@@ -60,12 +65,16 @@ public sealed class FsaPenaltyGuard
     public void StartFlight()
     {
         FlightActive = true;
-        _taxiFastSince = null; _taxiStage = 0; _overspeedSince = null; _overspeedLastWarned = DateTime.MinValue;
+        _taxiFastSince = null; _taxiStage = 0; _overspeedSince = null; _overspeedStage = 0; _highSpeedApproved = false;
         _lowWarned = false; _takeoffUtc = null; _landed = false; _stoppedSince = null; _brakeWarned = false;
         _simRateWarned = false; _minFuelKg = null; _fuelWarned = false; _lastOnGround = null;
     }
 
     public void EndFlight() => FlightActive = false;
+
+    /// <summary>The pilot pressed the client's High Speed Approved (ATC cleared them above 250 kt below 10,000 ft):
+    /// no more speed warnings this flight.</summary>
+    public void ApproveHighSpeed() { _highSpeedApproved = true; _overspeedSince = null; _overspeedStage = 0; }
 
     public IReadOnlyList<string> Process(FsaSample s)
     {
@@ -108,18 +117,23 @@ public sealed class FsaPenaltyGuard
 
     private void Overspeed(FsaSample s, List<string> said)
     {
-        double limit = s.Heavy && _takeoffUtc != null && s.Utc - _takeoffUtc.Value < HeavyAllowance ? HeavySpeedLimitKts : SpeedLimitKts;
-        bool over = !s.OnGround && s.AltitudeFt < 10000 && s.IasKts > limit;
-        if (!over)
+        if (_highSpeedApproved || s.OnGround || s.AltitudeFt >= 10000 || s.IasKts <= SpeedLimitKts)
         {
-            if (s.IasKts < limit - 5 || s.AltitudeFt >= 10000 || s.OnGround) _overspeedSince = null;
+            _overspeedSince = null; _overspeedStage = 0;   // the client's timer starts again from zero too
             return;
         }
         _overspeedSince ??= s.Utc;
-        if ((s.Utc - _overspeedSince.Value).TotalSeconds < 3) return;
-        if ((s.Utc - _overspeedLastWarned).TotalSeconds < 30) return;
-        _overspeedLastWarned = s.Utc;
-        said.Add(FormattableString.Invariant($"Speed {s.IasKts:0}. FS Airlines limit is {limit:0} knots below 10,000 feet."));
+        double secs = (s.Utc - _overspeedSince.Value).TotalSeconds;
+        if (_overspeedStage == 0 && secs >= 15)
+        {
+            _overspeedStage = 1;
+            said.Add(FormattableString.Invariant($"Speed {s.IasKts:0} knots. FS Airlines penalises a minute above 260 below 10,000 feet."));
+        }
+        else if (_overspeedStage == 1 && secs >= 45)
+        {
+            _overspeedStage = 2;
+            said.Add("Slow below 260 knots now, or FS Airlines will penalise the speed.");
+        }
     }
 
     private void LowAltitude(FsaSample s, List<string> said)

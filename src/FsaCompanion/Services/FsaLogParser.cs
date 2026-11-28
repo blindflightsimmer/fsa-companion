@@ -19,6 +19,8 @@ public enum FsaLogEventKind
     ServerProblem,
     FuelSet,
     OverweightLanding,
+    /// <summary>The pilot pressed High Speed Approved (the client logs every press: "Button clicked: High Speed Approved (ID=28)").</summary>
+    HighSpeedApproved,
 }
 
 public sealed record FsaLogEvent(FsaLogEventKind Kind, string Text = "", int? Value = null);
@@ -86,6 +88,8 @@ public static class FsaLogParser
             return new(FsaLogEventKind.InflightRefuel);
         if (body.Contains("Position uploads deactivated", StringComparison.Ordinal) || body.Contains("Failed to upload tracker data", StringComparison.Ordinal))
             return new(FsaLogEventKind.ServerProblem);
+
+        if (body.Contains("Button clicked: High Speed Approved", StringComparison.Ordinal)) return new(FsaLogEventKind.HighSpeedApproved);
 
         m = FuelSet.Match(body);
         if (m.Success) return new(FsaLogEventKind.FuelSet, "", int.Parse(m.Groups["kg"].Value, CultureInfo.InvariantCulture));

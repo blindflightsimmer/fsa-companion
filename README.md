@@ -92,7 +92,7 @@ While the FSAirlines client runs, FSA Companion says *"FS Airlines client connec
 Before the client penalizes you, FSA Companion warns you about:
 
 - taxiing above 25 knots. FS Airlines penalizes more than a minute of it, so you are warned after 15 seconds and again after 45;
-- more than 250 knots below 10,000 feet (300 knots for a heavy jet in its first 30 minutes);
+- flying faster than 260 knots below 10,000 feet. FS Airlines allows 10 knots over the 250 limit and penalizes a full minute above 260, so you are warned after 15 seconds and again after 45. Once you press the client's **High Speed Approved** (only when ATC clears you), the speed warnings stop for the flight;
 - flying below 500 feet above the ground more than 5 miles from both airports. This one needs a navigation database (see [Settings](#settings));
 - a sim rate above the route's limit. Going over too often aborts the flight;
 - fuel going up during the flight, which the client treats as refueling in flight;

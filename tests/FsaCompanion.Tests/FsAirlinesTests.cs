@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Text.Json;
 using FsaCompanion.Services;
 using Xunit.Abstractions;
@@ -62,10 +62,10 @@ public class FsAirlinesPenaltyGuardTests
     private static readonly DateTime T0 = new(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc);
 
     private static FsaSample Ground(int s, double gs, bool brake = false, double fuel = 5000) =>
-        new(T0.AddSeconds(s), true, gs, gs, 100, 0, brake, 1, 53.4, -6.2, fuel, false);
+        new(T0.AddSeconds(s), true, gs, gs, 100, 0, brake, 1, 53.4, -6.2, fuel);
 
-    private static FsaSample Air(int s, double ias, double alt, double agl = 3000, bool heavy = false, double lat = 53.4, double lon = -6.2, double rate = 1, double fuel = 5000) =>
-        new(T0.AddSeconds(s), false, ias, ias, alt, agl, false, rate, lat, lon, fuel, heavy);
+    private static FsaSample Air(int s, double ias, double alt, double agl = 3000, double lat = 53.4, double lon = -6.2, double rate = 1, double fuel = 5000) =>
+        new(T0.AddSeconds(s), false, ias, ias, alt, agl, false, rate, lat, lon, fuel);
 
     [Fact]
     public void Silent_outside_an_FS_Airlines_flight()
@@ -97,20 +97,36 @@ public class FsAirlinesPenaltyGuardTests
     }
 
     [Fact]
-    public void Overspeed_below_10000_feet_and_the_heavy_allowance()
+    public void Overspeed_is_the_clients_rule_a_minute_above_260_warned_at_15_and_45_seconds()
     {
-        var g = new FsaPenaltyGuard();
-        g.StartFlight();
-        g.Process(Ground(0, 10));
-        Assert.Empty(Enumerable.Range(1, 10).SelectMany(i => g.Process(Air(i, 280, 8000, heavy: true))));   // heavy, first 30 min: 300 kt
-        var light = new FsaPenaltyGuard();
-        light.StartFlight();
-        light.Process(Ground(0, 10));
-        var said = Enumerable.Range(1, 10).SelectMany(i => light.Process(Air(i, 280, 8000))).ToList();
-        Assert.Single(said);
-        Assert.Contains("250 knots", said[0]);
-        Assert.Empty(Enumerable.Range(20, 10).SelectMany(i => new FsaPenaltyGuard().Process(Air(i, 280, 12000))));
+        static FsaPenaltyGuard Flying() { var g = new FsaPenaltyGuard(); g.StartFlight(); g.Process(Ground(0, 10)); return g; }
+
+        // 255-260 kt is inside the client's tolerance: never a word, however long
+        var g = Flying();
+        Assert.Empty(Enumerable.Range(1, 120).SelectMany(i => g.Process(Air(i, i % 2 == 0 ? 255 : 260, 8000))));
+
+        // a minute at 280: one warning at 15 s, one at 45 s, nothing else
+        g = Flying();
+        var said = Enumerable.Range(1, 90).Select(i => (i, lines: g.Process(Air(i, 280, 8000)))).Where(x => x.lines.Count > 0).ToList();
+        Assert.Equal(new[] { 16, 46 }, said.Select(x => x.i));
+        Assert.Contains("260", said[0].lines[0]);
+
+        // the client's timer restarts below 261, so does ours: 10 s over, a dip, 10 s over -> silent
+        g = Flying();
+        var dip = Enumerable.Range(1, 10).Select(i => Air(i, 280, 8000)).Append(Air(11, 258, 8000)).Concat(Enumerable.Range(12, 10).Select(i => Air(i, 280, 8000)));
+        Assert.Empty(dip.SelectMany(g.Process));
+
+        // above 10,000 feet and after High Speed Approved: silent
+        Assert.Empty(Enumerable.Range(1, 90).SelectMany(i => Flying().Process(Air(i, 300, 12000))));
+        g = Flying();
+        g.ApproveHighSpeed();
+        Assert.Empty(Enumerable.Range(1, 90).SelectMany(i => g.Process(Air(i, 300, 8000))));
     }
+
+    [Fact]
+    public void A_high_speed_approval_press_is_read_from_the_client_log() =>
+        Assert.Equal(FsaLogEventKind.HighSpeedApproved,
+            FsaLogParser.Parse("2026-11-28 - 22:44:12 Debug: [CUserInterface] Button clicked: High Speed Approved (ID=28)").Kind);
 
     [Fact]
     public void Low_altitude_only_away_from_both_airports()

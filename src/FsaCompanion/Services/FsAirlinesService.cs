@@ -363,6 +363,9 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.SimConnectionLost:
                 if (Guard.FlightActive) Say("The FS Airlines client lost the simulator.");
                 break;
+            case FsaLogEventKind.HighSpeedApproved:
+                Guard.ApproveHighSpeed();   // pressed by the pilot (here or in the client): nothing to announce
+                break;
             case FsaLogEventKind.InflightRefuel:
                 Say("FS Airlines noticed fuel being added during the flight.");
                 break;
@@ -388,7 +391,7 @@ public sealed class FsAirlinesService : IDisposable
         _lastFrameUtc = DateTime.UtcNow;
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
         var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,
-            d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237, d.MaxGrossWeightLbs >= 300000);
+            d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237);
         foreach (var said in Guard.Process(sample))
         {
             _warnings.Add((DateTime.UtcNow, said));
