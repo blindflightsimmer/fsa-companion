@@ -575,7 +575,7 @@ public sealed partial class FsAirlinesForm : Form
         Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
         buttons.Controls.Add(B("&Brief me", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
-        buttons.Controls.Add(B("Plan in &SimBrief", () => { PlanInSimBrief(); return Task.CompletedTask; }));
+        buttons.Controls.Add(B("Plan in &SimBrief", PlanInSimBriefAsync));
         buttons.Controls.Add(B("Suggest landing &runway", SuggestRunwayAsync));
         buttons.Controls.Add(B("Load &packages for this flight", async () =>
         {
@@ -711,23 +711,33 @@ public sealed partial class FsAirlinesForm : Form
         _flightList.SelectedIndex = lines.Count - 2;
     }
 
-    private void PlanInSimBrief()
+    private async Task PlanInSimBriefAsync()
     {
-        // FS Airlines' own SimBrief link (in the briefing) already carries passengers, cargo and times
-        if (_briefing?.SimBriefUrl is { } link)
-        {
-            Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
-            return;
-        }
+        if (_svc.Booked == null) await RefreshFlightAsync();
         if (_svc.Booked is not { } b) { SayResult("Load your booked flight first."); return; }
-        string airline = b.IsCharter ? "BVI" : new string(b.Number.TakeWhile(char.IsLetter).ToArray());
-        string num = b.IsCharter ? "" : b.Number[airline.Length..];
-        var q = new List<string> { "orig=" + b.Dep, "dest=" + b.Arr };
-        if (b.Aircraft is { } ac && ac.Icao.Length > 0) q.Add("type=" + Uri.EscapeDataString(ac.Icao));
-        if (airline.Length > 0) q.Add("airline=" + Uri.EscapeDataString(airline));
-        if (num.Length > 0) q.Add("fltnum=" + Uri.EscapeDataString(num));
-        if (b.Aircraft is { } a2 && a2.Registration.Length > 0) q.Add("reg=" + Uri.EscapeDataString(a2.Registration));
-        Process.Start(new ProcessStartInfo("https://www.simbrief.com/system/dispatch.php?" + string.Join("&", q)) { UseShellExecute = true });
+        string url;
+        // FS Airlines' own SimBrief link (in the briefing) already carries passengers, cargo and times
+        if (_briefing?.SimBriefUrl is { } link) url = link;
+        else
+        {
+            string airline = b.IsCharter ? "BVI" : new string(b.Number.TakeWhile(char.IsLetter).ToArray());
+            string num = b.IsCharter ? "" : b.Number[airline.Length..];
+            var q = new List<string> { "orig=" + b.Dep, "dest=" + b.Arr };
+            if (b.Aircraft is { } ac && ac.Icao.Length > 0) q.Add("type=" + Uri.EscapeDataString(ac.Icao));
+            if (airline.Length > 0) q.Add("airline=" + Uri.EscapeDataString(airline));
+            if (num.Length > 0) q.Add("fltnum=" + Uri.EscapeDataString(num));
+            if (b.Aircraft is { } a2 && a2.Registration.Length > 0) q.Add("reg=" + Uri.EscapeDataString(a2.Registration));
+            url = "https://www.simbrief.com/system/dispatch.php?" + string.Join("&", q);
+        }
+        // the pilot's own plan for these airports gives the route and time FS Airlines' link lacks (fetched fresh:
+        // a plan made since the page was read counts); no username or no plan just opens the link as it is
+        if (!string.IsNullOrWhiteSpace(Settings.SimBriefUsername))
+        {
+            var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+            url = FsaPlanMatch.WithPlanRouteAndTime(url, plan, b.Dep, b.Arr, out bool used);
+            if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan");
+        }
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 
     private async Task CancelAsync()

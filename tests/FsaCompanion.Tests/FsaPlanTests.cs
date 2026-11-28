@@ -216,3 +216,49 @@ public class FsaRouteInsertParserTests
     public void Flight_added_is_success() =>
         Assert.True(FsaRouteInsertParser.Added("<div id=\"MainText\"><h2>Insert Route</h2> Flight added <a>continue</a></div>"));
 }
+
+public class PlanInSimBriefLinkTests
+{
+    private static SimBriefPlan Plan(string o, string d, string route, int dep) =>
+        new("BVI", "2DW", o, d, route, "A20N", "A320neo", "G-INEO", dep, -1, 0, 180, 0, 0, 0, null);
+
+    private const string FsaLink = "http://www.simbrief.com/system/dispatch.php?airline=BVI&fltnum=1234&orig=EIDW&dest=EGKK&deph=9&depm=0&pax=150";
+
+    [Fact]
+    public void A_matching_plan_fills_in_its_route_and_departure_time()
+    {
+        string url = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, Plan("EIDW", "EGKK", "LIFFY UL975 WAL", 1435), "EIDW", "EGKK", out bool used);
+        Assert.True(used);
+        Assert.Contains("route=LIFFY%20UL975%20WAL", url);
+        Assert.Contains("deph=14", url);
+        Assert.Contains("depm=35", url);
+        Assert.DoesNotContain("deph=9", url);
+        Assert.Contains("pax=150", url);       // the booking's loads stay
+        Assert.Contains("fltnum=1234", url);
+    }
+
+    [Fact]
+    public void A_plan_for_other_airports_leaves_the_link_alone()
+    {
+        string url = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, Plan("LIMC", "EIDW", "NELA6A", 2025), "EIDW", "EGKK", out bool used);
+        Assert.False(used);
+        Assert.Equal(FsaLink, url);
+    }
+
+    [Fact]
+    public void No_plan_leaves_the_link_alone()
+    {
+        Assert.Equal(FsaLink, FsaPlanMatch.WithPlanRouteAndTime(FsaLink, null, "EIDW", "EGKK", out bool used));
+        Assert.False(used);
+    }
+
+    [Fact]
+    public void A_plan_without_a_route_still_gives_its_time_and_keeps_no_empty_route()
+    {
+        string url = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, Plan("eidw", "egkk", "", 805), "EIDW", "EGKK", out bool used);
+        Assert.True(used);
+        Assert.DoesNotContain("route=", url);
+        Assert.Contains("deph=8", url);
+        Assert.Contains("depm=5", url);
+    }
+}

@@ -160,7 +160,7 @@ The buttons are:
 
 - **Brief me**: the flight in one sentence;
 - **Weather at both airports**;
-- **Plan in SimBrief**: opens SimBrief with the booked flight filled in;
+- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time);
 - **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
 - **Load packages for this flight**;
 - **Unload my packages**;

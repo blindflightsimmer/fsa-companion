@@ -53,6 +53,36 @@ public static class FsaPlanMatch
         form.SuggestedNumber, plan.Origin, plan.Destination, plan.DepTimeUtc, plan.ArrTimeUtc, "1234567",
         Truncate(plan.Route, MaxRoute), "", "", null, 16, null);
 
+    /// <summary>
+    /// A SimBrief dispatch link with the pilot's own matching plan filled in: when the plan is for the same two
+    /// airports, its route and departure time replace the link's (FS Airlines' link carries the schedule's time and
+    /// never a route). Passengers, cargo, aircraft and flight number stay the link's, because those are the booking.
+    /// A plan for other airports, or one with neither a route nor a time, leaves the link unchanged.
+    /// </summary>
+    public static string WithPlanRouteAndTime(string dispatchUrl, SimBriefPlan? plan, string dep, string arr, out bool used)
+    {
+        used = false;
+        if (plan == null || !Same(plan.Origin, dep) || !Same(plan.Destination, arr)) return dispatchUrl;
+        bool hasRoute = plan.Route.Trim().Length > 0, hasTime = plan.DepTimeUtc >= 0 && ValidTime(plan.DepTimeUtc);
+        if (!hasRoute && !hasTime) return dispatchUrl;
+
+        int q = dispatchUrl.IndexOf('?');
+        string head = q < 0 ? dispatchUrl : dispatchUrl[..q];
+        var replaced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (hasRoute) replaced.Add("route");
+        if (hasTime) { replaced.Add("deph"); replaced.Add("depm"); }
+        var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => !replaced.Contains(p.Split('=')[0])).ToList();
+        if (hasRoute) pairs.Add("route=" + Uri.EscapeDataString(plan.Route.Trim()));
+        if (hasTime)
+        {
+            pairs.Add("deph=" + (plan.DepTimeUtc / 100).ToString(CultureInfo.InvariantCulture));
+            pairs.Add("depm=" + (plan.DepTimeUtc % 100).ToString(CultureInfo.InvariantCulture));
+        }
+        used = true;
+        return head + "?" + string.Join("&", pairs);
+    }
+
     public const int MaxNumber = 7, MaxIcao = 7, MaxRoute = 512, MaxRemarks = 50;
 
     /// <summary>Why the website would refuse the route (its own field limits), or null when it is fine.</summary>
