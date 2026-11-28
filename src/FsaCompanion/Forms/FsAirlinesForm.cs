@@ -904,7 +904,7 @@ public sealed partial class FsAirlinesForm : Form
         _day.SelectedIndex = 0;
         foreach (var c in new[] { _from, _to, _country, _length, _day })
             c.SelectedIndexChanged += (_, _) => { if (!_fillingBook) { if (c == _from) FillToAndCountry(); ApplyRouteFilter(); } };
-        _bookableOnly.CheckedChanged += async (_, _) => await LoadRoutesAsync();
+        _bookableOnly.CheckedChanged += async (_, _) => { if (!_quietBookableToggle) await LoadRoutesAsync(); };
         _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await BookSelectedAsync(); } };
         _routeList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
     }
@@ -1209,12 +1209,12 @@ public sealed partial class FsAirlinesForm : Form
         col.Controls.Add(_fleetList);
         var buttons = Row();
         var flights = new Button { Text = "&Book a flight with this aircraft", AutoSize = true };
-        flights.Click += (_, _) =>
+        flights.Click += async (_, _) =>
         {
             if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
             if (!BookingOpen()) return;
             _preferAircraftId = a.Id;
-            ShowFlightsFrom(a.Location);
+            await ShowFlightsFromAsync(a.Location);
         };
         var move = _moveToAircraft;
         move.Click += async (_, _) => { await TransferAsync(SelectedAircraft()?.Location); UpdateMoveButtons(); if (!_moveToAircraft.Visible) _fleetList.Focus(); };
@@ -1317,20 +1317,45 @@ public sealed partial class FsAirlinesForm : Form
         dlg.ShowDialog(this);
     }
 
-    private void ShowFlightsFrom(string? icao)
+    /// <summary>
+    /// The schedule from one airport (Fleet's "Book a flight with this aircraft"). FS Airlines lets a pilot book only
+    /// from where they are, so for an airport elsewhere "Only flights I can book now" is switched off (its list holds
+    /// only the pilot's own airport) and the pilot is told to move there first. Never silently shows another airport.
+    /// </summary>
+    private async Task ShowFlightsFromAsync(string? icao)
     {
         if (string.IsNullOrEmpty(icao)) { SayResult("Choose an aircraft first."); return; }
         if (!ShowBook(ScheduledKind)) return;
-        void Select()
+        string? here = _svc.Pilot?.Location;
+        bool away = !string.IsNullOrEmpty(here) && !string.Equals(here, icao, StringComparison.OrdinalIgnoreCase);
+        if (away && _bookableOnly.Checked)
         {
-            int i = _from.Items.IndexOf(icao);
-            if (i < 0 && _svc.Pilot?.Location == icao) i = 1;
-            if (i >= 0) _from.SelectedIndex = i;
-            _routeList.Focus();
+            _quietBookableToggle = true;
+            try { _bookableOnly.Checked = false; }
+            finally { _quietBookableToggle = false; }
+            await LoadRoutesAsync();
         }
-        if (_routes == null) _ = LoadRoutesAsync().ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(Select)); }, TaskScheduler.Default);
-        else Select();
+        else if (_routes == null) await LoadRoutesAsync();
+        if (IsDisposed) return;
+        int i = _from.Items.IndexOf(icao);
+        if (i < 0 && string.Equals(here, icao, StringComparison.OrdinalIgnoreCase)) i = 1;
+        if (i < 0)
+        {
+            _bookStatus.Text = $"The airline has no scheduled flights from {icao}.";
+            SayResult(_bookStatus.Text);
+            return;
+        }
+        _from.SelectedIndex = i;
+        _routeList.Focus();
+        if (away)
+        {
+            // queued, so it follows the screen reader's read-out of the list it has just moved to
+            _bookStatus.Text = $"Flights from {icao}. You are at {here}: move to {icao} before you book one.";
+            _announcer.AnnounceWithQueue(_bookStatus.Text);
+        }
     }
+
+    private bool _quietBookableToggle;
 
     // =====================================================================
     // Reports tab
