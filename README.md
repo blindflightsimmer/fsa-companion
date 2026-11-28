@@ -124,6 +124,8 @@ The limit and the penalty exit can be changed or switched off in [Settings](#fs-
 
 The window has five tabs: **Flight**, **Airline**, **Packages**, **Fleet** and **Logbook**. Move between them with Ctrl+Tab. The window opens on Flight.
 
+Every copy of FSA Companion shares the airline's one FS Airlines key, and FS Airlines allows that key only a few hundred requests a day between all of you. So FSA Companion keeps what it fetches for a while, even across restarts, and fetches again only when something has changed: you book, cancel, move, press Fly! or file a report. If something changed elsewhere, for example you booked on the FS Airlines website, press F5 or a tab's Refresh button to fetch it now.
+
 ### Flight
 
 The Flight tab follows your flight, so it always shows what to do next. It starts with a **Status** box that says where you are: no flight booked, booked, or flying. What is below it changes with that.
@@ -300,6 +302,7 @@ Without it, everything else works normally. If your database is somewhere unusua
 - **"Could not read the FS Airlines client's window."** Make sure the client's window is not minimized. Hidden in the tray by FSA Companion is fine: it is not minimized, only moved off the screen.
 - **The client keeps asking you to log in.** Log in once in the client itself, then FSA Companion's automatic login takes over from the next start.
 - **The website tabs say to sign in.** Enter your username and password on the FS Airlines tab of Settings and press Test connection and sign-in.
+- **"FS Airlines has used up FSA Companion's shared allowance for now."** Every copy shares the airline's key, and its daily allowance has run out. The tabs keep showing what was last fetched, booking, flight tracking and the penalty guard still work, and FSA Companion tries again by itself every half hour. Closing FSA Companion while you are not using it helps the allowance last.
 - **"FS Airlines refused the airline's key."** The key has been replaced or is for another airline. Ask the airline for a new developer key and enter it in Settings.
 - **No penalty warnings.** They need the simulator. Ctrl+Alt+Shift+S says whether it is connected.
 - **"SimBrief does not know that username."** Check your SimBrief username in Settings: it is the name you sign in to SimBrief with, not your email address.

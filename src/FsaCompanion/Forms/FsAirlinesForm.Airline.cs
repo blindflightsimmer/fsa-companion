@@ -44,7 +44,7 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(Heading("Latest flights"));
         col.Controls.Add(_airlineRecentList);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
-        refresh.Click += async (_, _) => await LoadAirlineAsync(refresh: true);
+        refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadAirlineAsync(refresh: true); };
         col.Controls.Add(refresh);
         page.Controls.Add(col);
         _airlinePeriod.Items.AddRange(new object[] { "This week", "Last week", "This month" });

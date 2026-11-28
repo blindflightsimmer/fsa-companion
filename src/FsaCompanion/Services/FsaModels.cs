@@ -90,7 +90,8 @@ public sealed record FsaResult<T>(string Status, T? Data, string? Error = null)
         "SUSPENDED" => "Your FS Airlines account is suspended",
         "VA INACTIVE" => "The airline is inactive",
         "INSUFFICIENT FUNDS" => "You do not have enough money",
-        "RATE LIMIT" or "LIMIT" => "The airline's hourly FS Airlines allowance is used up; try again later",
+        _ when Status.Contains("LIMIT", StringComparison.OrdinalIgnoreCase) =>
+            "FSA Companion's shared FS Airlines allowance is used up for now; it tries again by itself later",
         "LOGIN" or "NO TOKEN" or "INVALID TOKEN" => "Your FS Airlines sign-in has expired",
         _ => $"FS Airlines answered {Status}",
     };

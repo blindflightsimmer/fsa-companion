@@ -75,7 +75,16 @@ public sealed class FsAirlinesService : IDisposable
         _announcer = announcer;
         _sim = sim;
         _airports = airports;
-        Api = new FsaApiClient(Credentials);
+        Api = new FsaApiClient(Credentials, Path.Combine(AppPaths.DataFolder, "apicache"));
+        // the shared key's allowance ran out: say once what still works; the gate answers from what it kept meanwhile
+        Api.Gate.Blocked += until =>
+        {
+            Log.Warn("fsairlines", $"rate limit: holding back until {until:HH:mm} UTC");
+            if (_rateLimitSaid) return;
+            _rateLimitSaid = true;
+            Post(() => Say("FS Airlines has used up FSA Companion's shared allowance for now. The airline's lists show what was " +
+                           "last fetched, and FSA Companion tries again by itself. Booking, flight tracking and the penalty guard still work."));
+        };
         _timer.Tick += (_, _) => Tick();
         _sim.FsaGuardDataReceived += OnGuardFrame;
     }
@@ -102,6 +111,14 @@ public sealed class FsAirlinesService : IDisposable
     }
 
     private void Say(string text) => _announcer.AnnounceWithQueue(text);
+
+    private bool _rateLimitSaid;
+
+    private void Post(Action a)
+    {
+        if (_ui != null) _ui.Post(_ => a(), null);
+        else a();
+    }
 
     // ---------------- the 1 s loop ----------------
 
@@ -190,7 +207,9 @@ public sealed class FsAirlinesService : IDisposable
             if (path == null || offset <= 0) return;
             var soFar = FsaLogParser.FlightSoFar(await Task.Run(() => FsaLogWatcher.ReadHistory(path, offset)));
             if (soFar == null || !HasLogin) return;
-            var booked = await LoadBookedFlightAsync();
+            // read at once, never a kept answer: one kept from before Fly! would say no flight is in progress
+            FsaResult<FsaBookedFlight> booked;
+            using (FsaCallGate.Fresh()) booked = await LoadBookedFlightAsync();
             if (!booked.Ok || booked.Data?.InProgressState == null) return;
             if (Guard.FlightActive || _client == IntPtr.Zero) return;   // the live log got there first, or the client went
             Guard.StartFlight();
@@ -310,6 +329,7 @@ public sealed class FsAirlinesService : IDisposable
                 _lastPhase = null;
                 StartGuard();
                 if (speak) Say("FS Airlines flight started.");
+                Api.Gate.Forget(FsaApiClient.FlightState);   // pressing Fly! moved the booking to the active flights
                 _ = LoadBookedFlightForGuardAsync();
                 break;
             case FsaLogEventKind.Phase:
@@ -334,6 +354,9 @@ public sealed class FsAirlinesService : IDisposable
             }
             case FsaLogEventKind.ReportUploaded:
                 Guard.EndFlight();
+                // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
+                Api.Gate.Forget(FsaApiClient.FlightState);
+                Api.Gate.Forget("getFlightReports");
                 if (speak) Say("FS Airlines report uploaded.");
                 if (S.FsAirlinesSpeakReport) _ = SpeakLatestReportAsync();
                 FlightReportUploaded?.Invoke();
@@ -351,6 +374,7 @@ public sealed class FsAirlinesService : IDisposable
                 break;
             case FsaLogEventKind.FlightAborted:
                 Guard.EndFlight();
+                Api.Gate.Forget(FsaApiClient.FlightState);
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
                 {
                     // the abort our Exit asked for: done, whether or not the client also closes (it speaks for itself)
@@ -770,6 +794,7 @@ public sealed class FsAirlinesService : IDisposable
     public void SignOut()
     {
         Pilot = null; Booked = null; Web.SignOut();
+        Api.Gate.ForgetAll();
         _routes = null; _aircraft = null; _fleets = null; _mtowByType.Clear();
     }
 
@@ -806,6 +831,7 @@ public sealed class FsAirlinesService : IDisposable
     public async Task<List<FsaRoute>?> RoutesAsync(bool refresh = false)
     {
         if (_routes != null && !refresh && DateTime.UtcNow - _routesAt < TimeSpan.FromMinutes(30)) return _routes;
+        using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetRouteListAsync();
         if (r.Ok && r.Data != null) { _routes = r.Data; _routesAt = DateTime.UtcNow; }
         return _routes;
@@ -814,6 +840,7 @@ public sealed class FsAirlinesService : IDisposable
     public async Task<List<FsaAircraft>?> AircraftAsync(bool refresh = false)
     {
         if (_aircraft != null && !refresh && DateTime.UtcNow - _aircraftAt < TimeSpan.FromMinutes(10)) return _aircraft;
+        using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetAircraftListAsync();
         if (r.Ok && r.Data != null) { _aircraft = r.Data; _aircraftAt = DateTime.UtcNow; }
         return _aircraft;
@@ -941,14 +968,14 @@ public sealed class FsAirlinesService : IDisposable
         var (va, _) = Credentials();
         var r = await Web.BookCharterAsync(va, Pilot!.PilotId, aircraftId, arrival, paxLimit, cargoLimit, WebSignIn);
         Log.Info("fsairlines", $"charter {arrival}: booked={r.Booked} confirm={(r.Confirm != null)}");
-        if (r.Booked) Booked = null;
+        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.FlightState); }
         return r;
     }
 
     public async Task<FsaCharterResult> ConfirmCharterAsync(FsaPendingForm pending)
     {
         var r = await Web.ConfirmCharterAsync(pending);
-        if (r.Booked) Booked = null;
+        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.FlightState); }
         return r;
     }
 
@@ -1002,7 +1029,7 @@ public sealed class FsAirlinesService : IDisposable
         var login = await EnsureLoginAsync();
         if (!login.Ok) return (false, login.Explain());
         var r = await Web.InsertRouteAsync(Credentials().vaId, Pilot!.PilotId, route, WebSignIn);
-        if (r.added) { _routesAt = DateTime.MinValue; _routeFormChecked = false; }   // the schedule and the next suggested number changed
+        if (r.added) { _routesAt = DateTime.MinValue; _routeFormChecked = false; Api.Gate.Forget("getRouteList"); }   // the schedule and the next suggested number changed
         Log.Info("fsairlines", $"route insert {route.Number} {route.Dep}-{route.Arr}: {(r.added ? "added" : r.message)}");
         return r;
     }
@@ -1026,6 +1053,7 @@ public sealed class FsAirlinesService : IDisposable
         var (va, _) = Credentials();
         var r = await Web.LoadPackagesAsync(va, Pilot!.PilotId, aircraft.Action, packages.Select(p => p.Id), WebSignIn);
         Log.Info("fsairlines", $"load {packages.Count} packages onto {aircraft.AircraftId}: {r.ok}");
+        Api.Gate.Forget(FsaApiClient.FlightState);
         // the website's answer is a page, not a verdict: count what the aircraft really carries now
         var onBoard = await Api.GetAircraftPackagesAsync(aircraft.AircraftId);
         if (onBoard.Ok && onBoard.Data != null)
@@ -1129,6 +1157,7 @@ public sealed class FsAirlinesService : IDisposable
         if (!refresh && _myFlights != null && (DateTime.UtcNow - _myFlightsAt).TotalMinutes < 10) return _myFlights;
         var login = await EnsureLoginAsync();
         if (!login.Ok) return null;
+        using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetPilotFlightsAsync(login.Data!.PilotId, 5000);
         if (!r.Ok || r.Data == null) return _myFlights;
         _myFlights = r.Data;

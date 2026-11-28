@@ -1,0 +1,194 @@
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Tests;
+
+/// <summary>The gate every FS Airlines call goes through: the developer key's small daily allowance is shared by
+/// every copy, so what it keeps, shares and holds back decides how many calls a pilot's day costs.</summary>
+public class FsaCallGateTests
+{
+    private sealed class Fake
+    {
+        public DateTime Now = new(2026, 11, 28, 10, 0, 0, DateTimeKind.Utc);
+        public readonly List<string> Sent = new();
+        public Func<string, IDictionary<string, string>, FsaCallGate.Answer> Reply = (f, a) => new("SUCCESS", Rows(a), null);
+        public TaskCompletionSource? Hold;
+
+        public FsaCallGate Gate(string? folder = null) => new(async (f, a) =>
+        {
+            Sent.Add(f + (a.TryGetValue("count", out var c) ? ":" + c : ""));
+            if (Hold != null) await Hold.Task;
+            return Reply(f, a);
+        }, () => Now, folder);
+
+        /// <summary>A list of <c>count</c> rows numbered newest first (or one row when there is no count).</summary>
+        public static string Rows(IDictionary<string, string> a) =>
+            a.TryGetValue("count", out var c) ? "[" + string.Join(",", Enumerable.Range(1, int.Parse(c)).Select(i => $"{{\"id\":{i}}}")) + "]" : "{\"id\":1}";
+    }
+
+    private static Dictionary<string, string> Args(params (string k, string v)[] kv) => kv.ToDictionary(x => x.k, x => x.v);
+
+    [Fact]
+    public async Task A_kept_answer_is_used_until_it_is_too_old()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getBookedFlights", Args());
+        f.Now = f.Now.AddMinutes(2);
+        await g.CallAsync("getBookedFlights", Args());
+        Assert.Single(f.Sent);
+        f.Now = f.Now.AddMinutes(29);   // past thirty minutes
+        await g.CallAsync("getBookedFlights", Args());
+        Assert.Equal(2, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task A_shorter_list_is_taken_from_a_longer_one()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getFlightReports", Args(("count", "2000")));
+        var a = await g.CallAsync("getFlightReports", Args(("count", "3")));
+        Assert.Single(f.Sent);
+        Assert.Equal("[{\"id\":1},{\"id\":2},{\"id\":3}]", a.DataJson);   // the newest three
+    }
+
+    [Fact]
+    public async Task A_longer_list_than_was_kept_is_fetched()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getFlightReports", Args(("count", "10")));
+        await g.CallAsync("getFlightReports", Args(("count", "500")));
+        Assert.Equal(2, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task A_complete_short_history_answers_any_longer_request()
+    {
+        // a pilot with 3 flights asked for 5000 got all there is: asking for 10 must not fetch again
+        var f = new Fake { Reply = (fn, a) => new("SUCCESS", "[{\"id\":1},{\"id\":2},{\"id\":3}]", null) };
+        var g = f.Gate();
+        await g.CallAsync("getFlightReports", Args(("pilot_id", "7"), ("count", "10")));
+        await g.CallAsync("getFlightReports", Args(("pilot_id", "7"), ("count", "5000")));
+        Assert.Single(f.Sent);
+    }
+
+    [Fact]
+    public async Task Different_arguments_are_different_answers()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getFlightReports", Args(("count", "2000")));
+        await g.CallAsync("getFlightReports", Args(("pilot_id", "7"), ("count", "1")));
+        await g.CallAsync("getMetar", Args(("icao", "EGLL")));
+        await g.CallAsync("getMetar", Args(("icao", "KJFK")));
+        Assert.Equal(4, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task Callers_asking_at_the_same_time_share_one_request()
+    {
+        var f = new Fake { Hold = new TaskCompletionSource() };
+        var g = f.Gate();
+        var a = g.CallAsync("getFlightReports", Args(("count", "2000")));
+        var b = g.CallAsync("getFlightReports", Args(("count", "500")));
+        var c = g.CallAsync("getFlightReports", Args(("count", "2000")));
+        f.Hold.SetResult();
+        await Task.WhenAll(a, b, c);
+        Assert.Single(f.Sent);
+        Assert.Equal(500, System.Text.Json.JsonDocument.Parse((await b).DataJson!).RootElement.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Pilot_actions_are_never_kept()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        foreach (var fn in new[] { "pilotLogin", "bookFlight", "bookFlight", "cancelFlight", "transferPilot", "getBookableRoutes", "getBookableRoutes", "getTransferCost" })
+            await g.CallAsync(fn, Args(("pilot_id", "7")));
+        Assert.Equal(8, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task A_fresh_read_skips_the_kept_answer_unless_it_is_seconds_old()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getRouteList", Args());
+        f.Now = f.Now.AddSeconds(10);
+        using (FsaCallGate.Fresh()) await g.CallAsync("getRouteList", Args());
+        Assert.Single(f.Sent);   // a second F5 straight after the first
+        f.Now = f.Now.AddMinutes(1);
+        using (FsaCallGate.Fresh()) await g.CallAsync("getRouteList", Args());
+        Assert.Equal(2, f.Sent.Count);
+        await g.CallAsync("getRouteList", Args());   // outside the scope: kept again
+        Assert.Equal(2, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task Forgetting_a_function_makes_the_next_read_fetch()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getBookedFlights", Args());
+        await g.CallAsync("getRouteList", Args());
+        g.Forget(FsaApiClient.FlightState);
+        await g.CallAsync("getBookedFlights", Args());
+        await g.CallAsync("getRouteList", Args());
+        Assert.Equal(3, f.Sent.Count);   // the booking again, the schedule still kept
+    }
+
+    [Fact]
+    public async Task After_a_refusal_the_gate_holds_back_and_answers_from_what_it_kept()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        DateTime? blocked = null;
+        g.Blocked += until => blocked = until;
+        await g.CallAsync("getRouteList", Args());
+        f.Now = f.Now.AddHours(7);   // the schedule is old now
+        f.Reply = (fn, a) => new("DEVELOPER RATE LIMIT EXCEEDED", null, null);
+        var a = await g.CallAsync("getRouteList", Args());
+        Assert.Equal("SUCCESS", a.Status);              // the old schedule rather than nothing
+        Assert.Equal(f.Now + FsaCallGate.BlockFor, blocked);
+        var b = await g.CallAsync("getBookedFlights", Args());   // nothing kept: refused without asking
+        Assert.True(FsaCallGate.IsRateLimit(b.Status));
+        await g.CallAsync("getRouteList", Args());
+        Assert.Equal(2, f.Sent.Count);
+        f.Now = f.Now + FsaCallGate.BlockFor;   // asks again once the hold is over
+        f.Reply = (fn, a2) => new("SUCCESS", "[]", null);
+        await g.CallAsync("getBookedFlights", Args());
+        Assert.Equal(3, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task Pilot_actions_still_go_out_while_held_back()
+    {
+        // FS Airlines does not count booking calls: the sign-in kept working through today's refusals
+        var f = new Fake { Reply = (fn, a) => new("DEVELOPER RATE LIMIT EXCEEDED", null, null) };
+        var g = f.Gate();
+        await g.CallAsync("getRouteList", Args());
+        f.Reply = (fn, a) => new("SUCCESS", "{}", null);
+        var a = await g.CallAsync("pilotLogin", Args());
+        Assert.Equal("SUCCESS", a.Status);
+    }
+
+    [Fact]
+    public async Task Kept_answers_and_the_hold_survive_a_restart()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "fsagate-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var f = new Fake();
+            await f.Gate(dir).CallAsync("getFlightReports", Args(("count", "2000")));
+            var again = await f.Gate(dir).CallAsync("getFlightReports", Args(("count", "500")));
+            Assert.Single(f.Sent);
+            Assert.Equal(500, System.Text.Json.JsonDocument.Parse(again.DataJson!).RootElement.GetArrayLength());
+
+            f.Reply = (fn, a) => new("DEVELOPER RATE LIMIT EXCEEDED", null, null);
+            await f.Gate(dir).CallAsync("getBookedFlights", Args());
+            Assert.True(f.Gate(dir).IsBlocked);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+}

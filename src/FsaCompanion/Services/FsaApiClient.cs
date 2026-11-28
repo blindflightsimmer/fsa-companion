@@ -21,11 +21,45 @@ public sealed class FsaApiClient
 
     private readonly Func<(int vaId, string key)> _credentials;
 
-    public FsaApiClient(Func<(int vaId, string key)> credentials) => _credentials = credentials;
+    /// <summary>What the pilot's own actions change (booking, cancelling, moving, flying, loading packages): kept
+    /// answers of these are forgotten after one, so the next read is the new state.</summary>
+    public static readonly string[] FlightState =
+    {
+        "getBookedFlights", "getActiveFlights", "getPilotStatus", "getPilotData", "getAircraftList", "getAircraftPackages", "getAirportPackageSummary",
+    };
+
+    /// <summary>Keeps, shares and holds back calls: the developer key's daily allowance is shared by every copy.</summary>
+    public FsaCallGate Gate { get; }
+
+    /// <param name="cacheFolder">Where kept answers survive a restart; null keeps them in memory only.</param>
+    public FsaApiClient(Func<(int vaId, string key)> credentials, string? cacheFolder = null)
+    {
+        _credentials = credentials;
+        Gate = new FsaCallGate(async (f, a) =>
+        {
+            var (st, data, err) = await SendAsync(f, a).ConfigureAwait(false);
+            return new FsaCallGate.Answer(st, data.ValueKind == JsonValueKind.Undefined ? null : data.GetRawText(), err);
+        }, folder: cacheFolder);
+    }
 
     // ---------------- transport ----------------
 
+    /// <summary>A call through the gate (<see cref="FsaCallGate"/>); a POST (the sign-in) always goes straight out.</summary>
     private async Task<(string status, JsonElement data, string? error)> CallAsync(string function,
+        IDictionary<string, string>? args = null, IDictionary<string, string>? post = null, CancellationToken ct = default)
+    {
+        if (post != null) return await SendAsync(function, args, post, ct).ConfigureAwait(false);
+        int before = Gate.NetworkCalls;
+        var a = await Gate.CallAsync(function, args ?? new Dictionary<string, string>()).ConfigureAwait(false);
+        if (Gate.NetworkCalls == before) Log.Info("fsairlines", $"{function}: {a.Status} (kept)");
+        JsonElement data = default;
+        if (a.DataJson != null)
+            try { using var d = JsonDocument.Parse(a.DataJson); data = d.RootElement.Clone(); }
+            catch (JsonException) { }
+        return (a.Status, data, a.Error);
+    }
+
+    private async Task<(string status, JsonElement data, string? error)> SendAsync(string function,
         IDictionary<string, string>? args = null, IDictionary<string, string>? post = null, CancellationToken ct = default)
     {
         var (vaId, key) = _credentials();
@@ -52,7 +86,9 @@ public sealed class FsaApiClient
             using var doc = JsonDocument.Parse(body);
             string status = doc.RootElement.TryGetProperty("status", out var st) ? st.ToString() : "?";
             JsonElement data = doc.RootElement.TryGetProperty("data", out var d) ? d.Clone() : default;
-            Log.Info("fsairlines", $"{function}: {status}");
+            // the arguments (never the key or a pilot token) so a day's calls can be counted by what asked for them
+            string shown = args == null ? "" : string.Join(" ", args.Where(kv => kv.Key != "token").Select(kv => kv.Key + "=" + kv.Value));
+            Log.Info("fsairlines", $"{function}: {status}" + (shown.Length > 0 ? $" ({shown})" : ""));
             return (status, data, null);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
@@ -297,6 +333,7 @@ public sealed class FsaApiClient
         args["route_id"] = Num(routeId);
         args["ac_id"] = Num(aircraftId);
         var (st, data, err) = await CallAsync("bookFlight", args, ct: ct);
+        if (st == "SUCCESS") Gate.Forget(FlightState);
         var row = Rows(data).FirstOrDefault();
         string msg = row.ValueKind == JsonValueKind.Object ? S(row, "message") : "";
         return new(st, msg, err);
@@ -305,6 +342,7 @@ public sealed class FsaApiClient
     public async Task<FsaResult<double>> CancelFlightAsync(FsaPilot p, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("cancelFlight", PilotArgs(p), ct: ct);
+        if (st == "SUCCESS") Gate.Forget(FlightState);
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "loss") : 0, err);
     }
@@ -321,15 +359,21 @@ public sealed class FsaApiClient
         var args = PilotArgs(p);
         args["icao"] = icao;
         var (st, data, err) = await CallAsync("transferPilot", args, ct: ct);
+        if (st == "SUCCESS") Gate.Forget(FlightState);
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "cost") : 0, err);
     }
 
+    /// <summary>The most flights any screen asks for: one pilot's whole history, and the airline's last ~18 months.
+    /// Every list is asked for at this size, so the gate keeps ONE answer of each and serves every shorter list from
+    /// it (FsaCallGate) instead of fetching the newest 1, 10, 500 and 2,000 separately.</summary>
+    public const int PilotHistoryCount = 5000, AirlineLogCount = 2000;
+
     public async Task<FsaResult<List<FsaReportSummary>>> GetFlightReportsAsync(int pilotId, int count, CancellationToken ct = default)
     {
-        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(count) }, ct: ct);
+        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(Math.Max(count, PilotHistoryCount)) }, ct: ct);
         return new(st, err == null && st == "SUCCESS"
-            ? Rows(data).Select(r => new FsaReportSummary(I(r, "id"), S(r, "number"), S(r, "dep"), S(r, "arr"), S(r, "pln_arr"),
+            ? Rows(data).Take(count).Select(r => new FsaReportSummary(I(r, "id"), S(r, "number"), S(r, "dep"), S(r, "arr"), S(r, "pln_arr"),
                 Unix(r, "ts"), S(r, "ac_type"), D(r, "rating"), D(r, "hours"), I(r, "pax"), D(r, "distance"))).ToList()
             : null, err);
     }
@@ -337,8 +381,8 @@ public sealed class FsaApiClient
     /// <summary>The whole airline's latest flights, every pilot's (getFlightReports without a pilot id).</summary>
     public async Task<FsaResult<List<FsaAirlineFlight>>> GetAirlineFlightsAsync(int count, CancellationToken ct = default)
     {
-        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["count"] = Num(count) }, ct: ct);
-        return new(st, err == null && st == "SUCCESS" ? Rows(data).Select(AirlineFlight).ToList() : null, err);
+        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["count"] = Num(Math.Max(count, AirlineLogCount)) }, ct: ct);
+        return new(st, err == null && st == "SUCCESS" ? Rows(data).Take(count).Select(AirlineFlight).ToList() : null, err);
     }
 
     /// <summary>
@@ -348,8 +392,8 @@ public sealed class FsaApiClient
     /// </summary>
     public async Task<FsaResult<List<FsaAirlineFlight>>> GetPilotFlightsAsync(int pilotId, int count, CancellationToken ct = default)
     {
-        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(count) }, ct: ct);
-        return new(st, err == null && st == "SUCCESS" ? Rows(data).Select(AirlineFlight).ToList() : null, err);
+        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(Math.Max(count, PilotHistoryCount)) }, ct: ct);
+        return new(st, err == null && st == "SUCCESS" ? Rows(data).Take(count).Select(AirlineFlight).ToList() : null, err);
     }
 
     private static FsaAirlineFlight AirlineFlight(JsonElement r) =>

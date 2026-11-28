@@ -99,8 +99,10 @@ public sealed partial class FsAirlinesForm : Form
         }
     }
 
+    /// <summary>F5: the pilot asked for it, so nothing kept is used unless only seconds old (FsaCallGate.Fresh).</summary>
     private async Task RefreshCurrentTabAsync()
     {
+        using var fresh = FsaCallGate.Fresh();
         switch (_tabs.SelectedIndex)
         {
             case FlightTab:
@@ -863,7 +865,7 @@ public sealed partial class FsAirlinesForm : Form
         var move = _moveToDeparture;
         move.Click += async (_, _) => { await TransferAsync(SelectedRoute()?.Dep); UpdateMoveButtons(); if (!_moveToDeparture.Visible) _routeList.Focus(); };
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
-        refresh.Click += async (_, _) => await LoadRoutesAsync(refresh: true);
+        refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadRoutesAsync(refresh: true); };
         buttons.Controls.Add(book); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
         col.Controls.Add(buttons);
 
@@ -1247,7 +1249,7 @@ public sealed partial class FsAirlinesForm : Form
         details.Click += async (_, _) => await ShowAircraftDetailsAsync();
         buttons.Controls.Add(details);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
-        refresh.Click += async (_, _) => await LoadFleetAsync(refresh: true);
+        refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadFleetAsync(refresh: true); };
         buttons.Controls.Add(flights); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
         col.Controls.Add(buttons);
         page.Controls.Add(col);
@@ -1392,7 +1394,7 @@ public sealed partial class FsAirlinesForm : Form
         col.Controls.Add(Heading("Report"));
         col.Controls.Add(_reportDetail);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
-        refresh.Click += async (_, _) => { await LoadCareerAsync(); await LoadReportsAsync(); };
+        refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadCareerAsync(); await LoadReportsAsync(); };
         col.Controls.Add(refresh);
         page.Controls.Add(col);
         _reportList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await OpenReportAsync(); } };
