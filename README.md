@@ -140,21 +140,23 @@ When the FSAirlines client is open, its page appears below these: see [The clien
 
 #### Flying
 
-Once you press Fly!, the Flight tab answers one question: how is the flight going? The **Status** box says it in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available.
+Once you press Fly!, the Flight tab answers one question: how is the flight going? The **Status** box says it in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available. Once you have landed, it starts with your touchdown rate as FS Airlines recorded it, for example *"Touchdown 497 feet per minute. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far."* That stays at the top until the report is uploaded, even if the client's window stops showing it after you set the parking brake. Then **Last flight** has it.
 
 Below it:
 
 - **In flight**: a short list, one line each:
+  - once you have landed, first of all, your touchdown rate as FS Airlines recorded it, saying *"A hard landing"* above 600 feet per minute;
   - the phase the client has recorded, such as Climb or Cruise;
   - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
   - the last three warnings FSA Companion gave you, newest first, with how long ago;
   - your destination with its distance and bearing (or the airport you are diverting to);
   - the fuel on board;
   - the sim rate, only when it is above 1, with the route's limit;
-  - your touchdown rate, once you have landed;
   - a reminder once End flight is available.
 
-  Distance, fuel and sim rate come from the simulator, the rest from the client. The line you are on is not rewritten while you read it; it updates when you move off it.
+  Distance, fuel and sim rate come from the simulator, the rest from the client. The touchdown rate is read from the client's own log, the same figure the report uses. The line you are on is not rewritten while you read it; it updates when you move off it.
+
+  If you restart FSA Companion during a flight, it reads the flight so far back from the client's log, so your touchdown rate, phase and penalties are still there. It does this only when the FS Airlines website shows your flight in progress.
 - **Flight actions**: the client's buttons, with End flight, Divert! and High Speed Approved first and Exit last. A question the client asks appears first, with its buttons.
 - **Booked flight** and **Briefing**, with their buttons, so the frequencies and runways are still to hand.
 

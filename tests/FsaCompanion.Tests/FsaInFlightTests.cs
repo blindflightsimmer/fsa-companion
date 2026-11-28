@@ -85,16 +85,74 @@ public class FsaInFlightTests
     public void Touchdown_end_flight_and_an_unreadable_screen_each_get_a_line()
     {
         var lines = FsaInFlight.Lines(Input(touchdown: -650, endFlight: true, problem: "Could not read the FS Airlines client's window."));
-        Assert.Contains("Touchdown: 650 feet per minute, a hard landing", lines);
+        Assert.Equal("Touchdown 650 feet per minute, as FS Airlines recorded it. A hard landing", lines[0]);
+        Assert.Equal("Phase: Cruise", lines[1]);
         Assert.Contains(lines, l => l.StartsWith("End flight is available"));
         Assert.Equal("The client's screen could not be read (Could not read the FS Airlines client's window), so penalties come from its log only.", lines[^1]);
-        Assert.Contains("Touchdown: 230 feet per minute", FsaInFlight.Lines(Input(touchdown: -230)));
+        Assert.Equal("Touchdown 230 feet per minute, as FS Airlines recorded it", FsaInFlight.Lines(Input(touchdown: -230))[0]);
+    }
+
+    [Fact]
+    public void Once_landed_the_touchdown_leads_the_status()
+    {
+        Assert.Equal("Touchdown 497 feet per minute. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far. End flight is available.",
+            FsaInFlight.Status(Input("Landed", touchdown: -497, endFlight: true)));
+        Assert.Equal("Touchdown 820 feet per minute, a hard landing. BVI3479, KBOS to CYHZ: On blocks. 1 penalty or event so far.",
+            FsaInFlight.Status(Input("On blocks", new[] { "Hard landing" }, touchdown: -820)));
     }
 
     [Fact]
     public void A_diversion_names_the_new_airport()
     {
         Assert.StartsWith("Diverting to Elsewhere (CYQM)", FsaInFlight.Lines(Input(dest: "CYQM"))[2]);
+    }
+
+    private const string L = "2026-11-28 - 14:00:00 Debug: ";
+
+    [Fact]
+    public void The_log_gives_back_a_flight_still_under_way_with_its_touchdown()
+    {
+        var lines = new[]
+        {
+            L + "Flight started!", L + "[CReport] Upload Tracker Data! (Cruise)", L + "Touchdown VS: -400", L + "Report uploaded successfully",
+            L + "Flight started!", L + "[CReport] Upload Tracker Data! (Approach)", L + "Penalty - low altitiude",
+            L + "Touchdown VS: -549 -501 -441", L + "[CReport] Upload Tracker Data! (Landed)",
+        };
+        var soFar = FsaLogParser.FlightSoFar(lines);
+        Assert.NotNull(soFar);
+        Assert.Equal("Landed", soFar!.Phase);
+        Assert.Equal(-497, soFar.TouchdownFpm);
+        Assert.Equal(new[] { "Low altitude" }, soFar.Penalties);
+    }
+
+    [Fact]
+    public void A_finished_or_aborted_flight_is_not_under_way()
+    {
+        Assert.Null(FsaLogParser.FlightSoFar(new[] { L + "Flight started!", L + "Touchdown VS: -300", L + "Report uploaded successfully" }));
+        Assert.Null(FsaLogParser.FlightSoFar(new[] { L + "Flight started!", L + "Aborting flight in progress" }));
+        Assert.Null(FsaLogParser.FlightSoFar(new[] { L + "[CReport] Upload Tracker Data! (Cruise)" }));
+        Assert.Null(FsaLogParser.FlightSoFar(Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Log_history_is_read_up_to_where_following_started()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "fsa-history-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string older = Path.Combine(dir, "fsairlines_debug.v2.6.2.20261127.txt");
+            string today = Path.Combine(dir, "fsairlines_debug.v2.6.2.20261128.txt");
+            const string Crlf = "\r\n";
+            File.WriteAllText(older, L + "Flight started!" + Crlf);
+            File.SetLastWriteTimeUtc(older, DateTime.UtcNow.AddHours(-3));
+            File.WriteAllText(today, L + "Touchdown VS: -650" + Crlf + L + "written after attaching" + Crlf);
+            long offset = (L + "Touchdown VS: -650" + Crlf).Length;
+            var history = FsaLogWatcher.ReadHistory(today, offset);
+            Assert.Equal(-650, FsaLogParser.FlightSoFar(history)!.TouchdownFpm);   // the flight began in yesterday's file
+            Assert.DoesNotContain(history, l => l.Contains("after attaching"));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static FsaWord W(string t, int x, int y, bool red = false) => new(t, x, y, Math.Max(6, t.Length * 6), 12, red);

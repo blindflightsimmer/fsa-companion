@@ -35,7 +35,46 @@ public sealed class FsaLogWatcher
         _path = NewestLog();
         _offset = _path != null && File.Exists(_path) ? new FileInfo(_path).Length : 0;
         _partial.Clear();
+        AttachedAt = (_path, _offset);
         Log.Info("fsairlines", $"following {(_path == null ? "no log yet" : Path.GetFileName(_path))}");
+    }
+
+    /// <summary>The file being followed and where following started (what came before is history).</summary>
+    public (string? path, long offset) AttachedAt { get; private set; }
+
+    /// <summary>
+    /// The log written BEFORE following started, for working out a flight already under way: the day's file up to
+    /// <paramref name="offset"/>, after the previous day's file (a flight can cross midnight, and the client starts
+    /// a new file each day). Worker-thread safe; empty on any read failure.
+    /// </summary>
+    public static List<string> ReadHistory(string path, long offset)
+    {
+        var lines = new List<string>();
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            var previous = dir == null ? null : Directory.EnumerateFiles(dir, "fsairlines_debug*.txt")
+                .Select(f => new FileInfo(f))
+                .Where(f => !string.Equals(f.FullName, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .FirstOrDefault();
+            if (previous != null && DateTime.UtcNow - previous.LastWriteTimeUtc < TimeSpan.FromDays(2))
+                lines.AddRange(ReadRange(previous.FullName, previous.Length));
+            lines.AddRange(ReadRange(path, offset));
+        }
+        catch (IOException ex) { Log.Debug("fsairlines", $"log history: {ex.Message}"); }
+        catch (UnauthorizedAccessException ex) { Log.Debug("fsairlines", $"log history: {ex.Message}"); }
+        return lines;
+    }
+
+    private static IEnumerable<string> ReadRange(string path, long length)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        long n = Math.Min(length, fs.Length);
+        var buffer = new byte[n];
+        int read = 0;
+        while (read < n) { int r = fs.Read(buffer, read, (int)(n - read)); if (r <= 0) break; read += r; }
+        return Encoding.Latin1.GetString(buffer, 0, read).Split('\n').Select(l => l.TrimEnd('\r'));
     }
 
     /// <summary>The complete lines written since the last call.</summary>

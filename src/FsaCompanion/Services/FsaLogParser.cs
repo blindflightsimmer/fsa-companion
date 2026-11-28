@@ -22,6 +22,9 @@ public enum FsaLogEventKind
 
 public sealed record FsaLogEvent(FsaLogEventKind Kind, string Text = "", int? Value = null);
 
+/// <summary>What the log says about a flight still under way (see <see cref="FsaLogParser.FlightSoFar"/>).</summary>
+public sealed record FsaFlightSoFar(string? Phase, int? TouchdownFpm, List<string> Penalties);
+
 /// <summary>
 /// Turns one line of <c>%APPDATA%\FSAirlines\fsairlines_debug.v*.txt</c> into an event. Lines are
 /// "<c>2026-11-23 - 20:09:03 Debug: [CReport] Upload Tracker Data! (Cruise)</c>". The phrasings come from
@@ -85,6 +88,31 @@ public static class FsaLogParser
         if (m.Success) return new(FsaLogEventKind.FuelSet, "", int.Parse(m.Groups["kg"].Value, CultureInfo.InvariantCulture));
 
         return new(FsaLogEventKind.None);
+    }
+
+    /// <summary>
+    /// The flight the log was in the middle of at its end, or null: from the last "Flight started!" with no report
+    /// uploaded and no abort after it — its latest phase, its touchdown rate and its penalties. Used when FSA
+    /// Companion starts (or the client is found) mid-flight, so the touchdown FS Airlines recorded is not lost.
+    /// </summary>
+    public static FsaFlightSoFar? FlightSoFar(IEnumerable<string> lines)
+    {
+        FsaFlightSoFar? cur = null;
+        foreach (var line in lines)
+        {
+            var e = Parse(line);
+            switch (e.Kind)
+            {
+                case FsaLogEventKind.FlightStarted: cur = new FsaFlightSoFar(null, null, new List<string>()); break;
+                case FsaLogEventKind.ReportUploaded or FsaLogEventKind.FlightAborted: cur = null; break;
+                case FsaLogEventKind.Phase when cur != null: cur = cur with { Phase = e.Text }; break;
+                case FsaLogEventKind.Touchdown when cur != null && e.Value is int vs: cur = cur with { TouchdownFpm = vs }; break;
+                case FsaLogEventKind.Penalty when cur != null:
+                    if (!cur.Penalties.Contains(e.Text, StringComparer.OrdinalIgnoreCase)) cur.Penalties.Add(e.Text);
+                    break;
+            }
+        }
+        return cur;
     }
 
     /// <summary>The client's phase words, said the way a pilot says them.</summary>

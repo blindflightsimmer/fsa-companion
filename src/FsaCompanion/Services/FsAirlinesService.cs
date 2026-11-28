@@ -158,6 +158,43 @@ public sealed class FsAirlinesService : IDisposable
         Say("FS Airlines client connected.");
         Log.Info("fsairlines", "client attached");
         StateChanged?.Invoke(this, EventArgs.Empty);
+        _ = RestoreFlightFromLogAsync();
+    }
+
+    /// <summary>
+    /// FSA Companion started, or found the client, in the middle of a flight: the log already written is read back
+    /// so the touchdown rate FS Airlines recorded, the phase and the penalties are not lost (the touchdown matters
+    /// most, and the client's own window can drop it after the parking brake is set). Silent: all of it was spoken
+    /// when it happened. Trusted only when the website says this pilot has a flight in progress, so an old flight
+    /// the log never finished (a client closed mid-flight) is not mistaken for this one, and never over a flight
+    /// the live log has started since.
+    /// </summary>
+    private async Task RestoreFlightFromLogAsync()
+    {
+        try
+        {
+            var (path, offset) = _log.AttachedAt;
+            if (path == null || offset <= 0) return;
+            var soFar = FsaLogParser.FlightSoFar(await Task.Run(() => FsaLogWatcher.ReadHistory(path, offset)));
+            if (soFar == null || !HasLogin) return;
+            var booked = await LoadBookedFlightAsync();
+            if (!booked.Ok || booked.Data?.InProgressState == null) return;
+            if (Guard.FlightActive || _client == IntPtr.Zero) return;   // the live log got there first, or the client went
+            Guard.StartFlight();
+            ResetFlightRecord();
+            StartGuard();
+            _lastPhase = soFar.Phase;
+            _touchdownFpm = soFar.TouchdownFpm;
+            foreach (var p in soFar.Penalties)
+            {
+                _logPenalties.Add(p);
+                _penaltiesSpoken.Add(p);
+            }
+            Log.Info("fsairlines", $"flight under way read back from the log: phase {soFar.Phase ?? "-"}, touchdown {soFar.TouchdownFpm?.ToString() ?? "-"}, {soFar.Penalties.Count} penalties");
+            _ = LoadBookedFlightForGuardAsync();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex) { Log.Warn("fsairlines", $"log read-back: {ex.Message}"); }
     }
 
     private void Detach(bool silent)

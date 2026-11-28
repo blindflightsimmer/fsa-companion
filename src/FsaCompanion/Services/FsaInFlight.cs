@@ -44,9 +44,17 @@ public static class FsaInFlight
     /// <summary>The hard-landing line the client uses (and the touchdown call-out already says).</summary>
     public const int HardLandingFpm = 600;
 
+    /// <summary>
+    /// One line. Once FS Airlines has recorded the touchdown it leads, in FS Airlines' own figure: it is what the
+    /// report will rate, the client's window can drop it after the parking brake is set, and this line stays up
+    /// until the report is uploaded (then Last flight has it).
+    /// </summary>
     public static string Status(FsaInFlightInput i)
     {
-        string s = $"Flying {i.Flight}, {i.Dep} to {i.Arr}: {(string.IsNullOrWhiteSpace(i.Phase) ? "under way" : i.Phase)}. {PenaltyCount(i.Penalties.Count)}";
+        string phase = string.IsNullOrWhiteSpace(i.Phase) ? "under way" : i.Phase;
+        string s = i.TouchdownFpm is int
+            ? $"{Touchdown(i)}. {i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}"
+            : $"Flying {i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}";
         if (!SameIcao(i.DestIcao, i.Arr)) s += $" Diverting to {i.DestIcao}.";
         if (i.EndFlightAvailable) s += " End flight is available.";
         return s;
@@ -61,10 +69,9 @@ public static class FsaInFlight
 
     public static List<string> Lines(FsaInFlightInput i)
     {
-        var lines = new List<string>
-        {
-            "Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase),
-        };
+        var lines = new List<string>();
+        if (i.TouchdownFpm is int) lines.Add(Touchdown(i, recorded: true));   // first once landed
+        lines.Add("Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase));
 
         if (i.Penalties.Count == 0) lines.Add("Penalties and events: none so far");
         else
@@ -92,12 +99,6 @@ public static class FsaInFlight
             if (i.MaxSimRate is double max && max > 0)
                 rate += string.Create(CultureInfo.InvariantCulture, $"; this route allows {max:0.##}") + (r > max + 0.01 ? ". Slow down the sim rate." : "");
             lines.Add(rate);
-        }
-
-        if (i.TouchdownFpm is int td)
-        {
-            int rate = Math.Abs(td);
-            lines.Add($"Touchdown: {rate} feet per minute" + (rate > HardLandingFpm ? ", a hard landing" : ""));
         }
 
         if (i.EndFlightAvailable)
@@ -142,6 +143,16 @@ public static class FsaInFlight
         int colon = line.Text.IndexOf(':');
         string v = colon >= 0 ? line.Text[(colon + 1)..].Trim() : "";
         return v.Length > 0 ? v : null;
+    }
+
+    /// <summary>"Touchdown 497 feet per minute", saying a hard landing above the client's 600.</summary>
+    private static string Touchdown(FsaInFlightInput i, bool recorded = false)
+    {
+        int rate = Math.Abs(i.TouchdownFpm ?? 0);
+        bool hard = rate > HardLandingFpm;
+        return recorded
+            ? $"Touchdown {rate} feet per minute, as FS Airlines recorded it" + (hard ? ". A hard landing" : "")
+            : $"Touchdown {rate} feet per minute" + (hard ? ", a hard landing" : "");
     }
 
     private static bool SameIcao(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
