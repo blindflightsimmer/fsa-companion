@@ -49,6 +49,7 @@ internal sealed class CompanionApp
         if (SettingsManager.Current.CheckForUpdates) _ = AnnounceUpdateAsync();
         if (SettingsManager.Current.SpeakWelcome && _service.HasLogin) _ = AnnounceWelcomeAsync();
         if (_service.HasLogin) _ = AnnounceActivityReminderAsync();
+        if (_service.HasLogin) _ = AnnounceCompetitionAsync();
 
         // the first start after an update says so (the update closed the app and started the new one by itself)
         string last = SettingsManager.Current.LastRunVersion;
@@ -113,6 +114,44 @@ internal sealed class CompanionApp
             if (FsaPolicy.ActivityReminder(list[0].When, DateTime.UtcNow) is { } text) _announcer.AnnounceWithQueue(text);
         }
         catch (Exception ex) { Log.Warn("Activity", ex.Message); }
+    }
+
+    /// <summary>
+    /// At start-up, the friendly competition (FsaCompetition): the first start of a week recaps last week's winners
+    /// and sets this week's target, then who passed the pilot since they last looked, then their week streak. The
+    /// standings are remembered afterwards (CompetitionState), and the recap is marked said only when it was spoken.
+    /// </summary>
+    private async Task AnnounceCompetitionAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);   // after the welcome
+            var login = await _service.EnsureLoginAsync();
+            if (!login.Ok || _form.IsDisposed) return;
+            int me = login.Data!.PilotId;
+            var airline = await _service.Api.GetAirlineFlightsAsync(500);
+            if (!airline.Ok || airline.Data == null || _form.IsDisposed) return;
+            var mine = await _service.MyFlightsAsync();
+            var now = DateTime.UtcNow;
+            var state = CompetitionState.Load();
+            var said = new List<string>();
+            bool speak = SettingsManager.Current.SpeakCompetitionNews;
+            if (speak && state.RecapWeek != FsaCompetition.WeekKey(now))
+            {
+                if (FsaCompetition.Recap(airline.Data, now) is { } recap) said.Add(recap);
+                state.RecapWeek = FsaCompetition.WeekKey(now);
+            }
+            if (FsaCompetition.PassedYou(airline.Data, me, state.SnapshotWeek, state.BehindMe, now) is { } passed) said.Add(passed);
+            if (mine != null)
+            {
+                var (weeks, flown) = FsaCompetition.WeekStreak(mine.Where(f => f.When != null).Select(f => f.When!.Value), now);
+                if (FsaCompetition.StreakLine(weeks, flown) is { } streak) said.Add(streak);
+            }
+            (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(airline.Data, me, now);
+            state.Save();
+            if (speak && said.Count > 0 && !_form.IsDisposed) _announcer.AnnounceWithQueue(string.Join(" ", said));
+        }
+        catch (Exception ex) { Log.Warn("Competition", ex.Message); }
     }
 
     private void ApplyHotkeys(bool announceProblems)

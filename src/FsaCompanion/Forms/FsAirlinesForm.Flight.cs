@@ -502,13 +502,49 @@ public sealed partial class FsAirlinesForm
         if (IsDisposed) return;
         var report = detail.Ok && detail.Data is { } d ? ReportLines(d)
             : new List<string> { FormattableString.Invariant($"{last.Number}, {last.Dep} to {last.Arr}, rating {last.Rating:0.#} percent") };
-        report.AddRange(await YourWeekAsync());
+        // what the flight did in the friendly competition: right after the policy check, ahead of the report itself
+        var news = await CompetitionNewsAsync(last.Id);
+        if (IsDisposed) return;
+        report.InsertRange(report.Count > 0 && report[0].StartsWith("Policy check", StringComparison.Ordinal) ? 1 : 0, news);
         _debriefList.SetLines(report);
         _debriefList.AccessibleName = $"Last flight, {last.Dep} to {last.Arr}";
         _returnTrip = new SimBriefPlan("", "", last.Arr, last.Dep, "", last.AircraftType, "", "", -1, -1, 0, 0, 0, 0, 0, null);
         _returnActions.AircraftId = _lastBookedAircraftId;
         _returnStatus.Text = await UpdateTripActionsAsync(_returnActions, _returnTrip);
         ApplyStage();
+    }
+
+    /// <summary>
+    /// After a flight, the friendly competition (FsaCompetition.FlightNews): places climbed, the airline's goal, the
+    /// streak, personal bests, firsts and milestones. Spoken as one queued sentence when the setting is on, and
+    /// remembered for "who passed you" at the next start. Falls back to the plain week line when the flight is not
+    /// in the airline's log yet.
+    /// </summary>
+    private async Task<List<string>> CompetitionNewsAsync(int reportId)
+    {
+        try
+        {
+            var airline = await _svc.Api.GetAirlineFlightsAsync(2000);   // reaches back far enough for "the airline's first flight into"
+            if (!airline.Ok || airline.Data == null || _svc.Pilot == null) return await YourWeekAsync();
+            _airlineFlights = airline.Data;
+            _airlineFlightsAt = DateTime.UtcNow;
+            var history = await _svc.MyFlightsAsync(refresh: true) ?? new List<FsaAirlineFlight>();
+            var mine = airline.Data.FirstOrDefault(f => f.Id == reportId) ?? history.FirstOrDefault(f => f.Id == reportId);
+            if (mine == null) return await YourWeekAsync();
+            var all = airline.Data.Any(f => f.Id == mine.Id) ? airline.Data : airline.Data.Append(mine).ToList();
+            var now = DateTime.UtcNow;
+            var news = FsaCompetition.FlightNews(all, history, mine, now, icao => FsAirlinesService.AirportName(_svc.Airports, icao));
+            var state = CompetitionState.Load();
+            (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(all, _svc.Pilot.PilotId, now);
+            state.Save();
+            if (news.Count > 0 && Settings.SpeakCompetitionNews) _announcer.AnnounceWithQueue(string.Join(" ", news));
+            return news.Count > 0 ? news : await YourWeekAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Competition", $"flight news: {ex.Message}");
+            return new List<string>();
+        }
     }
 
     /// <summary>After a flight: where it puts the pilot this week, and the next step up (the Airline tab's rule).</summary>

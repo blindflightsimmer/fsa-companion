@@ -21,6 +21,7 @@ public sealed class SettingsForm : Form
     };
     private readonly CheckBox _updates = new() { Text = "Check for a new version when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location and who leads the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _competition = new() { Text = "Speak the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly TextBox _navPath = new() { Width = 420, AccessibleName = "Navigation database file (blank to find it automatically)" };
     private readonly Button _browse = new() { Text = "&Browse...", AutoSize = true };
     private readonly TextBox _navStatus = new() { Width = 520, ReadOnly = true, AccessibleName = "Navigation database status" };
@@ -58,6 +59,7 @@ public sealed class SettingsForm : Form
         _hotkeys.Checked = _settings.GlobalHotkeys;
         _updates.Checked = _settings.CheckForUpdates;
         _welcome.Checked = _settings.SpeakWelcome;
+        _competition.Checked = _settings.SpeakCompetitionNews;
         _navPath.Text = _settings.NavDatabasePath;
         _navPath.TextChanged += (_, _) => ShowNavStatus();
         _browse.Click += (_, _) => Browse();
@@ -74,6 +76,7 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_hotkeys);
         flow.Controls.Add(_updates);
         flow.Controls.Add(_welcome);
+        flow.Controls.Add(_competition);
         flow.Controls.Add(L("Navigation database (optional). It names airports, suggests a landing runway, lists nearby " +
                             "airports when diverting and powers the wrong-airport warning. FSA Companion finds the one " +
                             "MSFS Blind Assist builds by itself; leave this blank unless yours is elsewhere."));
@@ -115,6 +118,7 @@ public sealed class SettingsForm : Form
         _settings.GlobalHotkeys = _hotkeys.Checked;
         _settings.CheckForUpdates = _updates.Checked;
         _settings.SpeakWelcome = _welcome.Checked;
+        _settings.SpeakCompetitionNews = _competition.Checked;
         _settings.NavDatabasePath = _navPath.Text.Trim();
         SettingsManager.Replace(_settings);
         DialogResult = DialogResult.OK;

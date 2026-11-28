@@ -338,12 +338,24 @@ public sealed class FsaApiClient
     public async Task<FsaResult<List<FsaAirlineFlight>>> GetAirlineFlightsAsync(int count, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["count"] = Num(count) }, ct: ct);
-        return new(st, err == null && st == "SUCCESS"
-            ? Rows(data).Select(r => new FsaAirlineFlight(I(r, "id"), I(r, "pilot_id"), S(r, "pic"), S(r, "number"), S(r, "dep"), S(r, "arr"),
-                Unix(r, "ts"), S(r, "ac_type"), D(r, "hours"), D(r, "distance"), I(r, "pax"), D(r, "cargo_kg"), D(r, "packages_kg"),
-                D(r, "salary"), D(r, "income"), D(r, "rating"), I(r, "vs"))).ToList()
-            : null, err);
+        return new(st, err == null && st == "SUCCESS" ? Rows(data).Select(AirlineFlight).ToList() : null, err);
     }
+
+    /// <summary>
+    /// One pilot's flights with this airline, newest first, in the airline list's shape (landing rate included,
+    /// which the plain report list leaves out). getFlightReports with a pilot id: measured 2026-11-28, a count of
+    /// 5000 returned one pilot's whole history (1,258 flights back to 2020).
+    /// </summary>
+    public async Task<FsaResult<List<FsaAirlineFlight>>> GetPilotFlightsAsync(int pilotId, int count, CancellationToken ct = default)
+    {
+        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(count) }, ct: ct);
+        return new(st, err == null && st == "SUCCESS" ? Rows(data).Select(AirlineFlight).ToList() : null, err);
+    }
+
+    private static FsaAirlineFlight AirlineFlight(JsonElement r) =>
+        new(I(r, "id"), I(r, "pilot_id"), S(r, "pic"), S(r, "number"), S(r, "dep"), S(r, "arr"),
+            Unix(r, "ts"), S(r, "ac_type"), D(r, "hours"), D(r, "distance"), I(r, "pax"), D(r, "cargo_kg"), D(r, "packages_kg"),
+            D(r, "salary"), D(r, "income"), D(r, "rating"), I(r, "vs"));
 
     public async Task<FsaResult<FsaReportDetail>> GetReportDetailAsync(int reportId, CancellationToken ct = default)
     {

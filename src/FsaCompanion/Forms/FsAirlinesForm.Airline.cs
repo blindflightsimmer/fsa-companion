@@ -12,7 +12,7 @@ public sealed partial class FsAirlinesForm
     private readonly TextBox _airlineStatus = StatusBox("Airline status");
     private readonly ComboBox _airlinePeriod = Combo("Period", 200);
     private readonly DisplayListBox _awardsList = List("Big hitters", 180);
-    private readonly DisplayListBox _youList = List("Your place", 60);
+    private readonly DisplayListBox _youList = List("Your place", 130);
     private readonly DisplayListBox _airlineTotalsList = List("Airline totals", 170);
     private readonly Label _bankHeading = Heading("The bank (from the airline's Finances page)");
     private readonly DisplayListBox _bankList = List("The bank", 150);
@@ -70,8 +70,22 @@ public sealed partial class FsAirlinesForm
         var view = FsaLeaderboard.Build(_airlineFlights, from, to, _svc.Pilot?.PilotId ?? 0, periodName);
         _awardsList.SetLines(view.Awards.Count > 0 ? view.Awards : new[] { "No awards yet." });
         _awardsList.AccessibleName = $"Big hitters, {view.Awards.Count}";
-        _youList.SetLines(view.You);
-        _airlineTotalsList.SetLines(view.Totals);
+        var you = view.You.ToList();
+        var totals = view.Totals.ToList();
+        var now = DateTime.UtcNow;
+        if (_airlinePeriod.SelectedIndex == 0 && FsaCompetition.WeeklyGoal(_airlineFlights, now) is { } goal) totals.Insert(0, goal);
+        // the pilot's own streak and records: from their whole history, kept ten minutes
+        if (await _svc.MyFlightsAsync() is { Count: > 0 } mine)
+        {
+            if (IsDisposed) return;
+            var (weeks, flown) = FsaCompetition.WeekStreak(mine.Where(f => f.When != null).Select(f => f.When!.Value), now);
+            you.Add(weeks >= 2 ? FsaCompetition.StreakLine(weeks, flown)! : weeks == 1 && flown ? "You have flown this week. Fly next week too to start a streak." : "Fly this week to start a streak.");
+            you.AddRange(FsaCompetition.Records(mine));
+        }
+        if (IsDisposed) return;
+        _youList.SetLines(you);
+        _youList.AccessibleName = $"Your place, {you.Count} lines";
+        _airlineTotalsList.SetLines(totals);
         _standingsList.SetLines(view.Standings);
         _standingsList.AccessibleName = $"Standings, {view.Standings.Count} pilots";
         _airlineRecentList.SetLines(view.Recent);

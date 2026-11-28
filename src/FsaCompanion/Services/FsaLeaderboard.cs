@@ -99,6 +99,10 @@ public static class FsaLeaderboard
         awards.Add(Inv($"Longest single flight: {longest.Pilot}, {longest.Dep} to {longest.Arr}, {Hours(longest.Hours)}"));
         var smooth = flights.Where(f => f.LandingVs != 0).MinBy(f => Math.Abs(f.LandingVs));
         if (smooth != null) awards.Add($"Smoothest landing: {smooth.Pilot}, {Math.Abs(smooth.LandingVs)} feet per minute at {smooth.Arr}");
+        if (FsaCompetition.LandingLeague(flights) is { } league)
+            awards.Add($"Most consistent landings: {league.pilot}, {league.average} feet per minute on average over {league.landings} landings");
+        if (FsaCompetition.CleanFlying(flights) is { } clean)
+            awards.Add($"Cleanest flying: {clean.pilot}, {clean.flights} flights rated 100");
         var perfect = pilots.Where(p => p.Flights >= 2 && p.AverageRating >= 99.95).ToList();
         if (perfect.Count > 0) awards.Add("Perfect record, every flight rated 100: " + string.Join(", ", perfect.Select(p => p.Pilot)));
 

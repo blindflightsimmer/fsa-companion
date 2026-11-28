@@ -42,6 +42,10 @@ public class UserSettings
     /// <summary>At start: where FS Airlines has you, and who leads this week's standings.</summary>
     public bool SpeakWelcome { get; set; } = true;
 
+    /// <summary>The friendly competition, spoken: places climbed and records after a flight, the Monday recap and
+    /// who passed you at start (FsaCompetition). Shown on the Flight and Airline tabs either way.</summary>
+    public bool SpeakCompetitionNews { get; set; } = true;
+
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 

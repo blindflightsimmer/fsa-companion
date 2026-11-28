@@ -1056,6 +1056,23 @@ public sealed class FsAirlinesService : IDisposable
 
     // ---------------- career ----------------
 
+    private List<FsaAirlineFlight>? _myFlights;
+    private DateTime _myFlightsAt = DateTime.MinValue;
+
+    /// <summary>The signed-in pilot's whole flight history with the airline (personal bests, streaks, firsts,
+    /// milestones), kept ten minutes. Null without a sign-in or when FS Airlines cannot be reached.</summary>
+    public async Task<List<FsaAirlineFlight>?> MyFlightsAsync(bool refresh = false)
+    {
+        if (!refresh && _myFlights != null && (DateTime.UtcNow - _myFlightsAt).TotalMinutes < 10) return _myFlights;
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        var r = await Api.GetPilotFlightsAsync(login.Data!.PilotId, 5000);
+        if (!r.Ok || r.Data == null) return _myFlights;
+        _myFlights = r.Data;
+        _myFlightsAt = DateTime.UtcNow;
+        return _myFlights;
+    }
+
     public async Task<(List<string>? lines, string? error)> CareerAsync()
     {
         var login = await EnsureLoginAsync();
