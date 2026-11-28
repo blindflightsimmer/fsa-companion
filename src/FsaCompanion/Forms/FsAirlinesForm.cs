@@ -89,7 +89,11 @@ public sealed partial class FsAirlinesForm : Form
                 if (FlightIsStale) await RefreshFlightAsync();
                 await PollClientAsync(force: true);
                 break;
-            case PackagesTab: if (_pkgDestinations == null) await LoadPackageDestinationsAsync(); break;
+            case PackagesTab:
+                // packages wait where the pilot IS, and other pilots take them: read again after moving or after a while
+                if (_pkgDestinations == null || _pkgIcao != _svc.Pilot?.Location || DateTime.UtcNow - _pkgAt > TimeSpan.FromMinutes(15))
+                    await LoadPackageDestinationsAsync();
+                break;
             case FleetTab:
                 if (_fleet == null) await LoadFleetAsync();
                 else if (DateTime.UtcNow - _fleetAt > FleetShownFor)
@@ -1159,7 +1163,7 @@ public sealed partial class FsAirlinesForm : Form
         var login = await _svc.EnsureLoginAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         if (login.Data!.Location == icao) { SayResult($"You are already at {icao}."); return; }
-        if (await MoveToAsync(icao, "") is true) { SayResult($"Moved to {icao}."); await LoadRoutesAsync(); }
+        if (await MoveToAsync(icao, "") is true) { SayResult($"Moved to {icao}."); _pkgDestinations = null; _careerList.Items.Clear(); await LoadRoutesAsync(); }
     }
 
     /// <summary>

@@ -76,6 +76,14 @@ public sealed class FsAirlinesService : IDisposable
         _sim = sim;
         _airports = airports;
         Api = new FsaApiClient(Credentials, Path.Combine(AppPaths.DataFolder, "apicache"));
+        // what the gate forgets (the pilot booked, flew, filed a report), the parsed copies here forget too
+        Api.Gate.Forgotten += functions =>
+        {
+            bool All(string f) => functions == null || functions.Contains(f);
+            if (All("getRouteList")) _routesAt = DateTime.MinValue;
+            if (All("getAircraftList")) _aircraftAt = DateTime.MinValue;
+            if (All("getFlightReports")) _myFlightsAt = DateTime.MinValue;
+        };
         // the shared key's allowance ran out: say once what still works; the gate answers from what it kept meanwhile
         Api.Gate.Blocked += until =>
         {
@@ -162,6 +170,7 @@ public sealed class FsAirlinesService : IDisposable
             if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
             WatchControls(snap.Item2!);
             WatchLoginWhileHidden(snap.Item2!);
+            KeepHidden();
             WatchDialog(snap.Item3);
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
@@ -329,7 +338,7 @@ public sealed class FsAirlinesService : IDisposable
                 _lastPhase = null;
                 StartGuard();
                 if (speak) Say("FS Airlines flight started.");
-                Api.Gate.Forget(FsaApiClient.FlightState);   // pressing Fly! moved the booking to the active flights
+                Api.Gate.Forget(FsaApiClient.BookingState);   // pressing Fly! moved the booking to the active flights
                 _ = LoadBookedFlightForGuardAsync();
                 break;
             case FsaLogEventKind.Phase:
@@ -355,6 +364,7 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.ReportUploaded:
                 Guard.EndFlight();
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
+                _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
                 Api.Gate.Forget(FsaApiClient.FlightState);
                 Api.Gate.Forget("getFlightReports");
                 if (speak) Say("FS Airlines report uploaded.");
@@ -374,7 +384,7 @@ public sealed class FsAirlinesService : IDisposable
                 break;
             case FsaLogEventKind.FlightAborted:
                 Guard.EndFlight();
-                Api.Gate.Forget(FsaApiClient.FlightState);
+                Api.Gate.Forget(FsaApiClient.BookingState);
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
                 {
                     // the abort our Exit asked for: done, whether or not the client also closes (it speaks for itself)
@@ -589,6 +599,19 @@ public sealed class FsAirlinesService : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// The client can put its own window back (it restores its saved position when it changes page, after logging
+    /// in, or when a flight starts), and a one-time hide never noticed. While FSA Companion means it to be hidden
+    /// and it is back on the desktop, it is hidden again, every few seconds at most. Shown on purpose (the tray
+    /// icon, the login page) clears ClientHidden, so this never fights the pilot.
+    /// </summary>
+    private void KeepHidden()
+    {
+        if (!ClientHidden || !S.FsAirlinesHideClient || _tick % 3 != 0 || FsaClientWindow.IsOffDesktop(_client)) return;
+        ClientHidden = false;
+        if (HideClient()) Log.Info("fsairlines", "client had come back on the desktop: hidden again");
+    }
+
     /// <summary>Puts the client back on the desktop and taskbar; <paramref name="activate"/> brings it to the front.</summary>
     public void ShowClient(bool activate)
     {
@@ -782,6 +805,18 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (Pilot != null && !force) return new("SUCCESS", Pilot);
         if (!HasLogin) return new("LOGIN", null, "Sign in to FS Airlines in Settings, FS Airlines tab, first");
+        // start-up asks from several places at once (window, welcome, reminder, competition): one sign-in serves them
+        if (!force && _loginInFlight is { } pending) return await pending;
+        var task = LoginCoreAsync();
+        if (!force) _loginInFlight = task;
+        try { return await task; }
+        finally { if (_loginInFlight == task) _loginInFlight = null; }
+    }
+
+    private Task<FsaResult<FsaPilot>>? _loginInFlight;
+
+    private async Task<FsaResult<FsaPilot>> LoginCoreAsync()
+    {
         var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
         if (r.Ok) { Pilot = r.Data; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); }
         else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = "FS Airlines did not accept the username or password" };
@@ -920,13 +955,39 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (!HasLogin) return;
         await Task.Delay(5000);
-        var login = await EnsureLoginAsync();
-        if (!login.Ok) return;
-        var list = await Api.GetFlightReportsAsync(Pilot!.PilotId, 1);
-        if (!list.Ok || list.Data is not { Count: > 0 } reports) return;
-        var detail = await Api.GetReportDetailAsync(reports[0].Id);
+        if (await NewestReportAsync() is not { } newest) return;
+        var detail = await Api.GetReportDetailAsync(newest.Id);
         if (!detail.Ok || detail.Data is not { } d) return;
         Say(DescribeReportBrief(d));
+    }
+
+    private int _reportIdBeforeUpload;
+    private Task<FsaReportSummary?>? _newestReport;
+
+    /// <summary>
+    /// The report of the flight just filed. FS Airlines lists it a few seconds after the client's upload, and kept
+    /// answers are shared, so a list read before it arrived must not be taken for it: while the newest report is
+    /// still the one listed before the upload, the list is read again (up to 4 times, 5 seconds apart). The spoken
+    /// report and the Flight tab's Last flight share one wait. Null when it cannot be read.
+    /// </summary>
+    public Task<FsaReportSummary?> NewestReportAsync()
+    {
+        if (_newestReport is { IsCompleted: false } pending) return pending;
+        return _newestReport = NewestReportCoreAsync();
+    }
+
+    private async Task<FsaReportSummary?> NewestReportCoreAsync()
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        for (int attempt = 0; ; attempt++)
+        {
+            var list = await Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
+            if (!list.Ok || list.Data is not { Count: > 0 } reports) return null;
+            if (reports[0].Id != _reportIdBeforeUpload || _reportIdBeforeUpload == 0 || attempt >= 3) return reports[0];
+            Api.Gate.Forget("getFlightReports");
+            await Task.Delay(5000);
+        }
     }
 
     public static string DescribeReportBrief(FsaReportDetail d)
@@ -971,14 +1032,14 @@ public sealed class FsAirlinesService : IDisposable
         var (va, _) = Credentials();
         var r = await Web.BookCharterAsync(va, Pilot!.PilotId, aircraftId, arrival, paxLimit, cargoLimit, WebSignIn);
         Log.Info("fsairlines", $"charter {arrival}: booked={r.Booked} confirm={(r.Confirm != null)}");
-        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.FlightState); }
+        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.BookingAndBudget); }
         return r;
     }
 
     public async Task<FsaCharterResult> ConfirmCharterAsync(FsaPendingForm pending)
     {
         var r = await Web.ConfirmCharterAsync(pending);
-        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.FlightState); }
+        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.BookingAndBudget); }
         return r;
     }
 
@@ -1056,7 +1117,7 @@ public sealed class FsAirlinesService : IDisposable
         var (va, _) = Credentials();
         var r = await Web.LoadPackagesAsync(va, Pilot!.PilotId, aircraft.Action, packages.Select(p => p.Id), WebSignIn);
         Log.Info("fsairlines", $"load {packages.Count} packages onto {aircraft.AircraftId}: {r.ok}");
-        Api.Gate.Forget(FsaApiClient.FlightState);
+        Api.Gate.Forget(FsaApiClient.PackageState);
         // the website's answer is a page, not a verdict: count what the aircraft really carries now
         var onBoard = await Api.GetAircraftPackagesAsync(aircraft.AircraftId);
         if (onBoard.Ok && onBoard.Data != null)
@@ -1087,6 +1148,7 @@ public sealed class FsAirlinesService : IDisposable
         if (!login.Ok) return (false, login.Explain());
         var (va, _) = Credentials();
         var r = await Web.ReleasePackagesAsync(va, Pilot!.PilotId, packages.Select(p => p.Id), WebSignIn);
+        Api.Gate.Forget(FsaApiClient.PackageState);   // or the check below reads what was on board before
         var onBoard = await Api.GetAircraftPackagesAsync(aircraftId);
         if (onBoard.Ok && onBoard.Data != null)
         {

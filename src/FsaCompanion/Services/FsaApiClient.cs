@@ -21,12 +21,34 @@ public sealed class FsaApiClient
 
     private readonly Func<(int vaId, string key)> _credentials;
 
-    /// <summary>What the pilot's own actions change (booking, cancelling, moving, flying, loading packages): kept
-    /// answers of these are forgotten after one, so the next read is the new state.</summary>
+    /// <summary>What a filed flight changes: the booking, the profile, where the aircraft is, its packages (delivered)
+    /// and what is waiting at the airports. Smaller actions forget only their part (the sets below).</summary>
     public static readonly string[] FlightState =
     {
         "getBookedFlights", "getActiveFlights", "getPilotStatus", "getPilotData", "getAircraftList", "getAircraftPackages", "getAirportPackageSummary",
     };
+
+    /// <summary>What pressing Fly! changes: the booking moves to the active flights.</summary>
+    public static readonly string[] BookingState = { "getBookedFlights", "getActiveFlights", "getPilotStatus" };
+
+    /// <summary>What booking or cancelling changes: the booking, and the pilot's budget (a cancelling fine).</summary>
+    public static readonly string[] BookingAndBudget = { "getBookedFlights", "getActiveFlights", "getPilotStatus", "getPilotData" };
+
+    /// <summary>What loading packages changes: what the aircraft carries, what is left here, the booked load.</summary>
+    public static readonly string[] PackageState = { "getAircraftPackages", "getAirportPackageSummary", "getBookedFlights", "getActiveFlights" };
+
+    /// <summary>The id of the newest report kept for this pilot, without asking FS Airlines (0 when none is kept).</summary>
+    public int KeptNewestReportId(int pilotId)
+    {
+        string? json = Gate.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) });
+        if (json == null) return 0;
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            return Rows(d.RootElement).Select(r => I(r, "id")).FirstOrDefault();
+        }
+        catch (JsonException) { return 0; }
+    }
 
     /// <summary>Keeps, shares and holds back calls: the developer key's daily allowance is shared by every copy.</summary>
     public FsaCallGate Gate { get; }
@@ -333,7 +355,7 @@ public sealed class FsaApiClient
         args["route_id"] = Num(routeId);
         args["ac_id"] = Num(aircraftId);
         var (st, data, err) = await CallAsync("bookFlight", args, ct: ct);
-        if (st == "SUCCESS") Gate.Forget(FlightState);
+        if (st == "SUCCESS") Gate.Forget(BookingAndBudget);
         var row = Rows(data).FirstOrDefault();
         string msg = row.ValueKind == JsonValueKind.Object ? S(row, "message") : "";
         return new(st, msg, err);
@@ -342,7 +364,7 @@ public sealed class FsaApiClient
     public async Task<FsaResult<double>> CancelFlightAsync(FsaPilot p, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("cancelFlight", PilotArgs(p), ct: ct);
-        if (st == "SUCCESS") Gate.Forget(FlightState);
+        if (st == "SUCCESS") Gate.Forget(BookingAndBudget);
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "loss") : 0, err);
     }
@@ -359,7 +381,7 @@ public sealed class FsaApiClient
         var args = PilotArgs(p);
         args["icao"] = icao;
         var (st, data, err) = await CallAsync("transferPilot", args, ct: ct);
-        if (st == "SUCCESS") Gate.Forget(FlightState);
+        if (st == "SUCCESS") Gate.Forget("getPilotData");   // the cost; where the pilot is comes from the next sign-in
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "cost") : 0, err);
     }

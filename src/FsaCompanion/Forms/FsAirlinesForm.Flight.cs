@@ -90,6 +90,12 @@ public sealed partial class FsAirlinesForm
         };
         _svc.FlightReportUploaded += () => OnUi(async () =>
         {
+            // the pilot is somewhere new and has a new flight on record: lists that depend on either read again
+            // when next shown (the bookable schedule, packages here, the logbook)
+            _routes = null;
+            _pkgDestinations = null;
+            _reports = null;
+            _careerList.Items.Clear();
             _debriefShown = true;
             await RefreshFlightAsync();
             await Task.Delay(3000);   // the report reaches the airline's list a moment after the client's upload
@@ -532,10 +538,9 @@ public sealed partial class FsAirlinesForm
         _debriefList.SetLines(new[] { "Loading the report..." });
         var login = await _svc.EnsureLoginAsync();
         if (!login.Ok) { _debriefList.SetLines(new[] { login.Explain() + "." }); return; }
-        var recent = await _svc.Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
+        var last = await _svc.NewestReportAsync();
         if (IsDisposed) return;
-        if (!recent.Ok || recent.Data is not { Count: > 0 } list) { _debriefList.SetLines(new[] { "The report is not available yet. Open the Logbook tab later." }); return; }
-        var last = list[0];
+        if (last == null) { _debriefList.SetLines(new[] { "The report is not available yet. Open the Logbook tab later." }); return; }
         var detail = await _svc.Api.GetReportDetailAsync(last.Id);
         if (IsDisposed) return;
         var report = detail.Ok && detail.Data is { } d ? ReportLines(d)
@@ -566,7 +571,7 @@ public sealed partial class FsAirlinesForm
             if (!airline.Ok || airline.Data == null || _svc.Pilot == null) return await YourWeekAsync();
             _airlineFlights = airline.Data;
             _airlineFlightsAt = DateTime.UtcNow;
-            var history = await _svc.MyFlightsAsync(refresh: true) ?? new List<FsaAirlineFlight>();
+            var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
             var mine = airline.Data.FirstOrDefault(f => f.Id == reportId) ?? history.FirstOrDefault(f => f.Id == reportId);
             if (mine == null) return await YourWeekAsync();
             var all = airline.Data.Any(f => f.Id == mine.Id) ? airline.Data : airline.Data.Append(mine).ToList();

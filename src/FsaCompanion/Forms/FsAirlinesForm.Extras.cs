@@ -16,6 +16,8 @@ public sealed partial class FsAirlinesForm
     private readonly DisplayListBox _pkgDestList = List("Destinations", 220);
     private readonly DisplayListBox _pkgList = List("Packages to the destination", 180);
     private List<FsaPackageDestination>? _pkgDestinations;
+    private string? _pkgIcao;
+    private DateTime _pkgAt = DateTime.MinValue;
     private List<FsaPackageDestination> _shownDestinations = new();
 
     private TabPage BuildPackagesTab()
@@ -65,6 +67,8 @@ public sealed partial class FsAirlinesForm
         var r = await _svc.PackageDestinationsAsync(here);
         if (!r.Ok || r.Data == null) { _pkgStatus.Text = r.Explain() + "."; return; }
         _pkgDestinations = r.Data;
+        _pkgIcao = here;
+        _pkgAt = DateTime.UtcNow;
         ApplyPackageFilter();
         _pkgStatus.Text = FormattableString.Invariant($"{r.Data.Sum(d => d.Count):N0} packages waiting at {here}, for {r.Data.Count:N0} destinations.");
     }

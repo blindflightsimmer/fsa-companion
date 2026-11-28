@@ -192,3 +192,21 @@ public class FsaCallGateTests
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
 }
+
+public class FsaCallGatePeekTests
+{
+    [Fact]
+    public async Task Forgetting_tells_listeners_and_peek_never_asks()
+    {
+        int sent = 0;
+        var g = new FsaCallGate((f, a) => { sent++; return Task.FromResult(new FsaCallGate.Answer("SUCCESS", "[{\"id\":9}]", null)); });
+        string[]? heard = null;
+        g.Forgotten += f => heard = f;
+        Assert.Null(g.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = "7" }));
+        await g.CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = "7", ["count"] = "5000" });
+        Assert.Equal("[{\"id\":9}]", g.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = "7", ["count"] = "1" }));
+        g.Forget("getFlightReports");
+        Assert.Equal(new[] { "getFlightReports" }, heard);
+        Assert.Equal(1, sent);
+    }
+}

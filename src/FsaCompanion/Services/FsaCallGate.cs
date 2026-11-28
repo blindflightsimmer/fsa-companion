@@ -44,6 +44,10 @@ public sealed class FsaCallGate
     public int NetworkCalls { get; private set; }
     public int Answered { get; private set; }
 
+    /// <summary>These functions' kept answers were forgotten (null: everything). Copies kept above the gate
+    /// (parsed lists) must be dropped too, or they outlive what changed.</summary>
+    public event Action<string[]?>? Forgotten;
+
     /// <summary>FS Airlines refused the key; raised once per block, with when the gate asks again.</summary>
     public event Action<DateTime>? Blocked;
 
@@ -72,7 +76,8 @@ public sealed class FsaCallGate
         "getAircraftList" => TimeSpan.FromMinutes(30),  // other pilots move aircraft; booking checks availability live
         "getFlightReports" => TimeSpan.FromHours(1),    // the airline's log for standings; a filed flight forgets it
         "getMetar" => TimeSpan.FromMinutes(10),
-        "getAirportPackageSummary" or "getAircraftPackages" => TimeSpan.FromMinutes(15),
+        "getAirportPackageSummary" => TimeSpan.FromMinutes(15),   // other pilots take packages
+        "getAircraftPackages" => TimeSpan.FromHours(1),           // loading and the filed report forget it
         _ => null,   // pilotLogin, bookFlight, cancelFlight, transferPilot, getTransferCost, getBookable*
     };
 
@@ -90,6 +95,12 @@ public sealed class FsaCallGate
     private sealed class Restore(Action undo) : IDisposable { public void Dispose() => undo(); }
 
     public bool IsBlocked => _now() < _blockedUntil;
+
+    /// <summary>What is kept for this call, however old, without asking FS Airlines; null when nothing is.</summary>
+    public string? Peek(string function, IDictionary<string, string> args)
+    {
+        lock (_lock) return Get(Key(function, args))?.DataJson;
+    }
     public DateTime BlockedUntil => _blockedUntil;
 
     public async Task<Answer> CallAsync(string function, IDictionary<string, string> args)
@@ -163,11 +174,12 @@ public sealed class FsaCallGate
         lock (_lock)
         {
             foreach (var k in _kept.Keys.Where(k => functions.Contains(k.Split('|')[0])).ToList()) _kept.Remove(k);
-            if (_folder == null || !Directory.Exists(_folder)) return;
-            foreach (var f in functions)
-                foreach (var file in Directory.EnumerateFiles(_folder, FileStem(f) + "*.json"))
-                    try { File.Delete(file); } catch (IOException) { }
+            if (_folder != null && Directory.Exists(_folder))
+                foreach (var f in functions)
+                    foreach (var file in Directory.EnumerateFiles(_folder, FileStem(f) + "*.json"))
+                        try { File.Delete(file); } catch (IOException) { }
         }
+        Forgotten?.Invoke(functions);
     }
 
     /// <summary>Forgets everything (a different airline or key).</summary>
@@ -180,6 +192,7 @@ public sealed class FsaCallGate
                 foreach (var file in Directory.EnumerateFiles(_folder, "*.json"))
                     try { File.Delete(file); } catch (IOException) { }
         }
+        Forgotten?.Invoke(null);
     }
 
     // ---------------- keeping ----------------
