@@ -29,6 +29,8 @@ public sealed partial class FsAirlinesForm
         var help = new ToolStripMenuItem("&Help");
         var guide = new ToolStripMenuItem("&User guide") { ShortcutKeys = Keys.F1 };
         guide.Click += (_, _) => OpenGuide();
+        var policy = new ToolStripMenuItem("BVI virtual &policy");
+        policy.Click += (_, _) => OpenPolicy();
         var updates = new ToolStripMenuItem("Check for &updates");
         updates.Click += async (_, _) => await CheckForUpdatesAsync();
         var about = new ToolStripMenuItem("&About");
@@ -36,7 +38,7 @@ public sealed partial class FsAirlinesForm
             $"{AppPaths.AppName} {AppPaths.Version}\n\nA screen-reader companion for the FS Airlines client and website.\n" +
             "Includes code from MSFS Blind Assist.\n\nLicensed under the GNU GPL version 3.\n" + ProjectUrl,
             "About " + AppPaths.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        help.DropDownItems.AddRange(new ToolStripItem[] { guide, updates, about });
+        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, updates, about });
 
         menu.Items.AddRange(new ToolStripItem[] { file, help });
         return menu;
@@ -62,6 +64,28 @@ public sealed partial class FsAirlinesForm
         {
             Log.Warn("App", $"guide: {ex.Message}");
             Open(ProjectUrl + "#readme");
+        }
+    }
+
+    /// <summary>
+    /// Help, BVI virtual policy: the airline's policy (from its wiki, DokuWiki markup turned into Markdown in
+    /// docs/bvi-virtual-policy.md), shipped beside the exe and rendered like the guide, as its own page.
+    /// </summary>
+    private void OpenPolicy()
+    {
+        try
+        {
+            string file = Path.Combine(AppContext.BaseDirectory, "bvi-virtual-policy.md");
+            if (!File.Exists(file)) { SayResult("The BVI virtual policy is missing from the FSA Companion folder. Reinstall FSA Companion to get it back."); return; }
+            string html = GuideRenderer.ToHtml(File.ReadAllText(file), "BVI virtual policy");
+            string target = Path.Combine(AppPaths.DataFolder, "bvi-virtual-policy.html");
+            File.WriteAllText(target, html, new UTF8Encoding(false));
+            Open(target);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("App", $"policy: {ex.Message}");
+            SayResult("The BVI virtual policy could not be opened.");
         }
     }
 

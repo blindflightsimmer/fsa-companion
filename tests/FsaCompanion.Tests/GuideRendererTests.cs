@@ -42,6 +42,21 @@ public class GuideRendererTests
         Assert.NotEmpty(targets);
         foreach (var t in targets) Assert.Contains($"id=\"{t}\"", html);
     }
+
+    [Fact]
+    public void The_bvi_policy_renders_with_no_dokuwiki_markup_left()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "docs", "bvi-virtual-policy.md"))) dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        string md = File.ReadAllText(Path.Combine(dir!, "docs", "bvi-virtual-policy.md"));
+        foreach (var dokuwiki in new[] { "====", "[[", "{{" }) Assert.DoesNotContain(dokuwiki, md);
+        string html = GuideRenderer.ToHtml(md, "BVI virtual policy");
+        Assert.Contains("<h1 id=\"bvi-virtual-policy\">BVI virtual policy</h1>", html);
+        Assert.Contains("<h2 id=\"problematic-flights\">Problematic flights</h2>", html);
+        Assert.Contains("href=\"https://www.fsairlines.net/\"", html);
+        Assert.Contains("<ol>", html);   // the after-landing check is a numbered list
+    }
 }
 
 /// <summary>Manual: FSA_GUIDE_OUT=path writes the rendered README there, to look at the page.</summary>

@@ -56,7 +56,7 @@ Inside the window:
 | Ctrl+Tab and Ctrl+Shift+Tab | Move between the tabs |
 | F5 | Refresh the current tab |
 | Ctrl+Comma | Open Settings |
-| F1 | Open this guide in your browser. It is a plain page with a heading for every section, so press H to move between them. It works offline. |
+| F1 | Open this guide in your browser. It is a plain page with a heading for every section, so press H to move between them. It works offline. The airline's own rules are in **Help, BVI virtual policy**, a page of the same kind. |
 | Escape | Minimize the window. FSA Companion keeps running |
 | Alt+F4 | Quit FSA Companion (also File, Exit) |
 
