@@ -84,6 +84,9 @@ public sealed class FsaCallGate
         return new Restore(() => FreshScope.Value = before);
     }
 
+    /// <summary>True inside a <see cref="Fresh"/> scope (the pilot pressed F5 or Refresh).</summary>
+    public static bool IsFresh => FreshScope.Value;
+
     private sealed class Restore(Action undo) : IDisposable { public void Dispose() => undo(); }
 
     public bool IsBlocked => _now() < _blockedUntil;

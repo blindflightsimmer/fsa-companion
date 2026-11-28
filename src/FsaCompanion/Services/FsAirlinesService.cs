@@ -857,6 +857,9 @@ public sealed class FsAirlinesService : IDisposable
     /// <summary>The signed-in pilot's booked flight, joined with its route and aircraft.</summary>
     public async Task<FsaResult<FsaBookedFlight>> LoadBookedFlightAsync()
     {
+        // While a flight is under way it cannot change except through the client's own log (aborted, or the report
+        // filed), and each of those forgets it: the flight already read stands, at no cost to the shared allowance.
+        if (Guard.FlightActive && Booked?.InProgressState != null && !FsaCallGate.IsFresh) return new("SUCCESS", Booked);
         var login = await EnsureLoginAsync();
         if (!login.Ok) return new(login.Status, null, login.Explain());
         var r = await Api.GetBookedFlightsAsync();
