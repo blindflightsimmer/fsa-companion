@@ -42,9 +42,10 @@ FSA Companion comes set up for the BVI virtual airline. To use it with another a
 
 ### The FS Airlines client starts and hides by itself
 
-When FSA Companion starts, it also starts the FSAirlines client, logs it in, and hides it in the system tray, so you never have to deal with its window:
+When FSA Companion starts, it also starts the FSAirlines client, logs it in, sets it to read the fuel you load, and hides it in the system tray, so you never have to deal with its window:
 
 - **Logging in**: FSA Companion turns on the client's own *Automatic login at startup*. That needs the client to have saved your login, which it does after you have logged in to it once. If the client is still waiting at its login page 20 seconds after starting, FSA Companion shows it and tells you, so you can log in there.
+- **Fuel**: FSA Companion sets the client's *Aircraft fueling method* to *Read Only*, so you load fuel with the aircraft itself (its tablet or fuel menu) and the client reads what is in the tanks. On *Standard* the client tries to put the fuel in for you, and airliner add-ons such as the Fenix A320 ignore it: the fuel never changes, and nothing tells you. This only happens when FSA Companion starts the client; if you start the client yourself, set Read Only in its Options page.
 - **Hidden, not closed**: the client keeps running, off the screen and off the taskbar, and FSA Companion reads it and presses its buttons exactly as before: its pages, its penalties, Fly!, End flight, and the automatic exit after a hard landing.
 - **Getting it back**: **File, Show the FS Airlines client** in FSA Companion, or the client's icon in the system tray: press Windows+B, arrow to *FS Airlines client, hidden by FSA Companion*, press Enter or the Applications key to open its menu, and choose **Show the FS Airlines client**. **File, Hide the FS Airlines client** hides it again.
 - When FSA Companion closes, the client stays hidden, ready for next time. Every time FSA Companion starts, it checks for the client: it starts it if it is not running, or picks up the hidden one and keeps it in the tray. While FSA Companion is closed, start it again to show the client.
@@ -261,7 +262,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Warn before FS Airlines penalties**.
 - **Speak the flight report after it is uploaded**.
 - **Fix the FS Airlines client's screen reader labels**.
-- **Start the FS Airlines client when FSA Companion starts**, **Log the FS Airlines client in automatically**, and **Hide the FS Airlines client in the system tray**. All on by default: see [The FS Airlines client starts and hides by itself](#the-fs-airlines-client-starts-and-hides-by-itself).
+- **Start the FS Airlines client when FSA Companion starts**, **Log the FS Airlines client in automatically**, **Set the FS Airlines client's fueling method to Read Only**, and **Hide the FS Airlines client in the system tray**. All on by default: see [The FS Airlines client starts and hides by itself](#the-fs-airlines-client-starts-and-hides-by-itself).
 - **Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted**, and the **Hard landing limit, feet per minute** (800). On by default: see [The airline's policy](#the-airlines-policy).
 - **Exit the FS Airlines client after a penalty the airline's policy says must not be submitted**: wrong airport, crash and the others listed there. On by default.
 - **Airline ID** and **Airline API key**. Leave both blank for BVI virtual. To use another airline, type its ID and an API key from that airline. An airline's administrator creates keys in the airline's settings on the FS Airlines website, under Api Key Management. Ask for a developer key. A key only works for the airline that created it.

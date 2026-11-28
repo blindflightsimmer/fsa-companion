@@ -29,6 +29,9 @@ public class UserSettings
     /// <summary>When FSA Companion starts the client, switch on the client's own automatic login first (it needs a saved login).</summary>
     public bool FsAirlinesClientAutoLogin { get; set; } = true;
 
+    /// <summary>When FSA Companion starts the client, set its Aircraft fueling method to Read Only first (FsaClientLauncher.WithReadOnlyFuel).</summary>
+    public bool FsAirlinesClientReadOnlyFuel { get; set; } = true;
+
     /// <summary>Hide the client's window in the system tray (off the desktop and taskbar, still read and worked as normal).</summary>
     public bool FsAirlinesHideClient { get; set; } = true;
     public int FsAirlinesVaId { get; set; } = 0;

@@ -36,6 +36,29 @@ public class FsaClientLauncherTests
     }
 
     [Fact]
+    public void Standard_fuelling_becomes_read_only_and_nothing_else_changes()
+    {
+        string standard = Ini + "SimpleFuel = 0\n";
+        Assert.Equal(Ini + "SimpleFuel = 2\n", FsaClientLauncher.WithReadOnlyFuel(standard));
+        string crlf = standard.Replace("\n", "\r\n");
+        Assert.Equal(crlf.Replace("SimpleFuel = 0", "SimpleFuel = 2"), FsaClientLauncher.WithReadOnlyFuel(crlf));
+        Assert.Equal(Ini + "SimpleFuel = 2\n", FsaClientLauncher.WithReadOnlyFuel(Ini + "SimpleFuel = 1\n"));
+    }
+
+    [Fact]
+    public void Read_only_fuelling_is_left_alone() =>
+        Assert.Null(FsaClientLauncher.WithReadOnlyFuel(Ini + "SimpleFuel = 2\n"));
+
+    [Fact]
+    public void A_missing_fueling_line_goes_into_the_settings_section_only()
+    {
+        Assert.Equal(Ini.Replace("[settings]\n", "[settings]\nSimpleFuel = 2\n"), FsaClientLauncher.WithReadOnlyFuel(Ini));
+        string crlf = Ini.Replace("\n", "\r\n");
+        Assert.Equal(crlf.Replace("[settings]\r\n", "[settings]\r\nSimpleFuel = 2\r\n"), FsaClientLauncher.WithReadOnlyFuel(crlf));
+        Assert.Null(FsaClientLauncher.WithReadOnlyFuel("[login]\nUser = x\n"));
+    }
+
+    [Fact]
     public void An_all_black_frame_is_recognised_and_a_real_page_is_not()
     {
         using var black = new Bitmap(60, 40);

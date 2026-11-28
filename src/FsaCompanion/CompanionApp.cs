@@ -47,7 +47,7 @@ internal sealed class CompanionApp
         // the client first, so it is up (and logged in) by the time the service looks for it
         if (SettingsManager.Current.FsAirlinesStartClient)
         {
-            var (started, note) = FsaClientLauncher.Start(SettingsManager.Current.FsAirlinesClientAutoLogin);
+            var (started, note) = FsaClientLauncher.Start(SettingsManager.Current.FsAirlinesClientAutoLogin, SettingsManager.Current.FsAirlinesClientReadOnlyFuel);
             if (started) _announcer.AnnounceWithQueue("Starting the FS Airlines client.");
             if (note != null) _announcer.AnnounceWithQueue(note);
         }
