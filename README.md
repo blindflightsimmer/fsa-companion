@@ -246,7 +246,7 @@ FS Airlines has paid cargo packages waiting at airports. The Packages tab lists 
 
 ### Fleet
 
-The Fleet tab lists the airline's aircraft by exact type, for example Airbus A350-900ULR, with where each is parked and its condition. Filter by fleet, type, location and condition, or search. **Aircraft details** (or Enter) gives the type's weights, range and speeds, and that aircraft's cabin layout and condition.
+The Fleet tab lists the airline's aircraft by exact type, for example Airbus A350-900ULR, with where each is parked and its condition. Filter by fleet, type, location and condition, or search. Other pilots move aircraft during the day, so the list is read again when you open the tab after half an hour, or straight away with F5 or Refresh, keeping your filters. The three buttons below that depend on where an aircraft is check its position with FS Airlines first, and tell you if it has moved since the list was loaded. **Aircraft details** (or Enter) gives the type's weights, range and speeds, and that aircraft's cabin layout and condition.
 
 - **Book a flight with this aircraft** opens Airline schedule on the Flight tab with flights from that aircraft's airport, and when you book one, the aircraft list starts on that aircraft. FS Airlines only lets you book from the airport you are at, so if the aircraft is somewhere else you are first asked whether to move there, with the cost. Yes moves you and shows the flights you can now book. No still shows that airport's flights (with **Only flights I can book now** switched off), and you will need to move before booking one; **Move me to the departure airport** is right below the list.
 - **Charter with this aircraft** opens the Charter choice on the Flight tab with that aircraft selected.

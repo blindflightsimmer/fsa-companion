@@ -90,7 +90,7 @@ public sealed partial class FsAirlinesForm : Form
                 await PollClientAsync(force: true);
                 break;
             case PackagesTab: if (_pkgDestinations == null) await LoadPackageDestinationsAsync(); break;
-            case FleetTab: if (_fleet == null) await LoadFleetAsync(); break;
+            case FleetTab: if (_fleet == null || DateTime.UtcNow - _fleetAt > FleetShownFor) await LoadFleetAsync(); break;
             case LogbookTab:
                 if (_careerList.Items.Count == 0) await LoadCareerAsync();
                 if (_reports == null) await LoadReportsAsync();
@@ -1213,8 +1213,9 @@ public sealed partial class FsAirlinesForm : Form
         var flights = new Button { Text = "&Book a flight with this aircraft", AutoSize = true };
         flights.Click += async (_, _) =>
         {
-            if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
+            if (SelectedAircraft() == null) { SayResult("Choose an aircraft first."); return; }
             if (!BookingOpen()) return;
+            if (await CurrentAircraftAsync() is not { } a) return;
             // FS Airlines books only from where the pilot is: offer the move first (cost, then Yes or No)
             bool moved = false;
             string? here = _svc.Pilot?.Location;
@@ -1228,12 +1229,18 @@ public sealed partial class FsAirlinesForm : Form
             await ShowFlightsFromAsync(a.Location, moved);
         };
         var move = _moveToAircraft;
-        move.Click += async (_, _) => { await TransferAsync(SelectedAircraft()?.Location); UpdateMoveButtons(); if (!_moveToAircraft.Visible) _fleetList.Focus(); };
+        move.Click += async (_, _) =>
+        {
+            if (await CurrentAircraftAsync() is not { } a) return;
+            await TransferAsync(a.Location);
+            UpdateMoveButtons();
+            if (!_moveToAircraft.Visible) _fleetList.Focus();
+        };
         _fleetList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
         var charterThis = new Button { Text = "&Charter with this aircraft", AutoSize = true };
         charterThis.Click += async (_, _) =>
         {
-            if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
+            if (await CurrentAircraftAsync() is not { } a) return;
             if (_svc.Pilot is { } p && p.Location.Length > 0 && a.Location != p.Location)
             {
                 SayResult($"{a.Registration} is at {a.Location} and you are at {p.Location}. Move to {a.Location} first.");
@@ -1266,10 +1273,20 @@ public sealed partial class FsAirlinesForm : Form
     private FsaAircraft? SelectedAircraft() =>
         _fleetList.SelectedIndex >= 0 && _fleetList.SelectedIndex < _shownAircraft.Count ? _shownAircraft[_fleetList.SelectedIndex] : null;
 
+    private DateTime _fleetAt = DateTime.MinValue;
+
+    /// <summary>How long the Fleet tab's list is shown before opening the tab reads it again: other pilots move
+    /// aircraft during the day.</summary>
+    private static readonly TimeSpan FleetShownFor = TimeSpan.FromMinutes(30);
+
+    /// <summary>Loads the fleet. A reload keeps the pilot's filters, search and selected aircraft.</summary>
     private async Task LoadFleetAsync(bool refresh = false)
     {
+        string?[] keep = { _fleetFilter.SelectedItem as string, _typeFilter.SelectedItem as string, _locationFilter.SelectedItem as string };
+        int? keepId = SelectedAircraft()?.Id;
         _fleetStatus.Text = "Loading fleet...";
         _fleet = await _svc.AircraftAsync(refresh);
+        _fleetAt = DateTime.UtcNow;
         if (_svc.HasLogin) await _svc.TypesAsync();   // exact variant names (one page, cached a week)
         _fleets = await _svc.FleetsAsync() ?? new List<FsaFleet>();
         if (_fleet == null) { _fleetStatus.Text = "Could not load the fleet from FS Airlines."; return; }
@@ -1288,9 +1305,44 @@ public sealed partial class FsAirlinesForm : Form
         if (_svc.Pilot?.Location is { Length: > 0 } mine) _locationFilter.Items.Add($"At my airport ({mine})");
         foreach (var l in _fleet.Select(a => a.Location).Where(l => l.Length > 0).Distinct().OrderBy(x => x)) _locationFilter.Items.Add(l);
         _locationFilter.SelectedIndex = 0;
+        var combos = new[] { _fleetFilter, _typeFilter, _locationFilter };
+        for (int i = 0; i < combos.Length; i++)
+            if (keep[i] != null && combos[i].Items.IndexOf(keep[i]) is int k and > 0) combos[i].SelectedIndex = k;
         _fillingFleet = false;
         ApplyFleetFilter();
+        SelectAircraft(keepId);
         _fleetStatus.Text = $"{_fleet.Count} aircraft in {_fleets.Count} fleets.";
+    }
+
+    private void SelectAircraft(int? id)
+    {
+        int i = id is int v ? _shownAircraft.FindIndex(a => a.Id == v) : -1;
+        if (i >= 0) _fleetList.SelectedIndex = i;
+    }
+
+    /// <summary>
+    /// The selected aircraft as FS Airlines has it NOW, for an action that depends on where it is (move to it, book
+    /// or charter with it): the list may be up to half an hour old, and moving the pilot costs money. Reads the
+    /// fleet once (one call), updates the list, and says so when the aircraft has moved since.
+    /// </summary>
+    private async Task<FsaAircraft?> CurrentAircraftAsync()
+    {
+        if (SelectedAircraft() is not { } shown) { SayResult("Choose an aircraft first."); return null; }
+        List<FsaAircraft>? now;
+        using (FsaCallGate.Fresh()) now = await _svc.AircraftAsync(refresh: true);
+        if (IsDisposed) return null;
+        var a = now?.FirstOrDefault(x => x.Id == shown.Id);
+        if (now == null || a == null) return shown;   // could not read it: act on what is shown, as before
+        _fleet = now;
+        _fleetAt = DateTime.UtcNow;
+        if (!string.Equals(a.Location, shown.Location, StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyFleetFilter();
+            SelectAircraft(a.Id);
+            _fleetStatus.Text = $"{a.Registration} has moved to {a.Location} since the list was loaded.";
+            SayResult(_fleetStatus.Text);
+        }
+        return a;
     }
 
     private void ApplyFleetFilter()
