@@ -11,7 +11,8 @@ namespace FsaCompanion.Services;
 /// <param name="DestIcao">Where the client is flying to: its Flying page's destination (a diversion), else the booking's.</param>
 /// <param name="DistanceNm">From the simulator; null without a fresh sim frame or the destination in the nav database.</param>
 /// <param name="ScreenProblem">Why the client's window could not be read, or null.</param>
-/// <param name="RuleNote">What the airline's hard-landing rule is doing about this landing, or null.</param>
+/// <param name="RuleNote">What the airline's never-submit rule is doing about this flight, or null.</param>
+/// <param name="PolicyCheck">The after-landing policy check (<see cref="FsaPolicy.Check"/>), or null before there is anything to judge.</param>
 public sealed record FsaInFlightInput(
     string Flight,
     string Dep,
@@ -30,7 +31,8 @@ public sealed record FsaInFlightInput(
     bool EndFlightAvailable,
     string? ScreenProblem,
     DateTime NowUtc,
-    string? RuleNote = null);
+    string? RuleNote = null,
+    string? PolicyCheck = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -54,8 +56,11 @@ public static class FsaInFlight
     public static string Status(FsaInFlightInput i)
     {
         string phase = string.IsNullOrWhiteSpace(i.Phase) ? "under way" : i.Phase;
-        string s = i.TouchdownFpm is int
-            ? $"{Touchdown(i)}. {(i.RuleNote != null ? i.RuleNote + " " : "")}{i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}"
+        // what the policy says leads once there is something to say: the rule's progress, else the policy check
+        string? policy = i.RuleNote ?? i.PolicyCheck;
+        string lead = (i.TouchdownFpm is int ? Touchdown(i) + ". " : "") + (policy != null ? policy + " " : "");
+        string s = lead.Length > 0
+            ? $"{lead}{i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}"
             : $"Flying {i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}";
         if (!SameIcao(i.DestIcao, i.Arr)) s += $" Diverting to {i.DestIcao}.";
         if (i.EndFlightAvailable) s += " End flight is available.";
@@ -72,7 +77,8 @@ public static class FsaInFlight
     public static List<string> Lines(FsaInFlightInput i)
     {
         var lines = new List<string>();
-        if (i.TouchdownFpm is int) lines.Add(Touchdown(i, recorded: true));   // first once landed
+        if (i.PolicyCheck != null) lines.Add(i.PolicyCheck);                  // the policy first: the after-landing check, done
+        if (i.TouchdownFpm is int) lines.Add(Touchdown(i, recorded: true));
         if (i.RuleNote != null) lines.Add(i.RuleNote);
         lines.Add("Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase));
 

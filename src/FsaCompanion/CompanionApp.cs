@@ -48,6 +48,7 @@ internal sealed class CompanionApp
 
         if (SettingsManager.Current.CheckForUpdates) _ = AnnounceUpdateAsync();
         if (SettingsManager.Current.SpeakWelcome && _service.HasLogin) _ = AnnounceWelcomeAsync();
+        if (_service.HasLogin) _ = AnnounceActivityReminderAsync();
 
         // the first start after an update says so (the update closed the app and started the new one by itself)
         string last = SettingsManager.Current.LastRunVersion;
@@ -96,6 +97,24 @@ internal sealed class CompanionApp
         catch (Exception ex) { Log.Warn("Welcome", ex.Message); }
     }
 
+    /// <summary>
+    /// At start-up, the airline's 3-month activity rule (FsaPolicy.ActivityReminder): silent until the deadline is a
+    /// month away. Spoken whatever the welcome setting, because it is a warning, not a greeting. Queued after it.
+    /// </summary>
+    private async Task AnnounceActivityReminderAsync()
+    {
+        try
+        {
+            await Task.Delay(2000);
+            var login = await _service.EnsureLoginAsync();
+            if (!login.Ok || _form.IsDisposed) return;
+            var reports = await _service.Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
+            if (!reports.Ok || reports.Data is not { Count: > 0 } list || _form.IsDisposed) return;
+            if (FsaPolicy.ActivityReminder(list[0].When, DateTime.UtcNow) is { } text) _announcer.AnnounceWithQueue(text);
+        }
+        catch (Exception ex) { Log.Warn("Activity", ex.Message); }
+    }
+
     private void ApplyHotkeys(bool announceProblems)
     {
         _hotkeys?.Dispose();
@@ -142,7 +161,7 @@ internal sealed class CompanionApp
                 if (penalties.Count > 0) parts.Add("penalties: " + string.Join(", ", penalties));
             }
         }
-        if (_service.HardLandingNote is { } note) parts.Add(note.TrimEnd('.'));
+        if (_service.PolicyExitNote is { } note) parts.Add(note.TrimEnd('.'));
         if (_service.HasLogin)
         {
             var booked = _service.Booked != null

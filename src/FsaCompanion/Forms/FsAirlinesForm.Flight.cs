@@ -75,15 +75,15 @@ public sealed partial class FsAirlinesForm
             _flightRefreshTimer.Stop();
             if (Visible && WindowState != FormWindowState.Minimized) await RefreshFlightAsync();
         };
-        // the hard-landing rule exited the client: tell the pilot in a dialog, but never over the simulator (a dialog
+        // the never-submit rule exited the client: tell the pilot in a dialog, but never over the simulator (a dialog
         // there takes the keyboard away mid-taxi). Shown now if this window is in front, else when it is next opened.
-        _svc.HardLandingClientClosed += text => OnUi(() =>
+        _svc.PolicyExitClientClosed += text => OnUi(() =>
         {
-            _pendingHardLandingNote = text;
-            if (GetForegroundWindow() == Handle) ShowHardLandingNote();
+            _pendingPolicyExitNote = text;
+            if (GetForegroundWindow() == Handle) ShowPolicyExitNote();
             _ = RefreshFlightAsync();
         });
-        Activated += (_, _) => { if (_pendingHardLandingNote != null) BeginInvoke(new Action(ShowHardLandingNote)); };
+        Activated += (_, _) => { if (_pendingPolicyExitNote != null) BeginInvoke(new Action(ShowPolicyExitNote)); };
         _svc.FlightReportUploaded += () => OnUi(async () =>
         {
             _debriefShown = true;
@@ -93,13 +93,13 @@ public sealed partial class FsAirlinesForm
         });
     }
 
-    private string? _pendingHardLandingNote;
+    private string? _pendingPolicyExitNote;
 
-    private void ShowHardLandingNote()
+    private void ShowPolicyExitNote()
     {
-        if (_pendingHardLandingNote is not { } text || IsDisposed) return;
-        _pendingHardLandingNote = null;
-        MessageBox.Show(this, text, "FS Airlines client exited: hard landing", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (_pendingPolicyExitNote is not { } text || IsDisposed) return;
+        _pendingPolicyExitNote = null;
+        MessageBox.Show(this, text, "FS Airlines client exited: airline policy", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void OnUi(Action a)
@@ -149,7 +149,7 @@ public sealed partial class FsAirlinesForm
     {
         string what = $"{(b.IsCharter ? "charter" : b.Number)}, {b.Dep} to {b.Arr}";
         if (IsFlying()) return FsaInFlight.Status(_svc.InFlight(b, null));
-        if (_svc.HardLandingNote is { } note) return note;   // the client was exited for a hard landing: say so until the next flight
+        if (_svc.PolicyExitNote is { } note) return note;   // the client was exited under the policy: say so until the next flight
         return $"Booked: {what}. " + (_svc.ClientRunning
             ? "When the ready list is clear, press Fly! in the client below."
             : "Start the FS Airlines client when you are ready to fly.");

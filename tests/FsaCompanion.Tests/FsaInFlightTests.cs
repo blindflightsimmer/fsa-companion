@@ -111,6 +111,18 @@ public class FsaInFlightTests
     }
 
     [Fact]
+    public void The_policy_check_leads_the_list_and_follows_the_touchdown_in_the_status()
+    {
+        const string check = "Policy check: nothing against the airline's policy. End the flight once parked with the parking brake set.";
+        var i = Input("Landed", touchdown: -320) with { PolicyCheck = check };
+        Assert.Equal(check, FsaInFlight.Lines(i)[0]);
+        Assert.Equal("Touchdown 320 feet per minute, as FS Airlines recorded it", FsaInFlight.Lines(i)[1]);
+        Assert.Equal($"Touchdown 320 feet per minute. {check} BVI3479, KBOS to CYHZ: Landed. No penalties or events so far.", FsaInFlight.Status(i));
+        // while the client is being exited, the rule's progress says more than the check
+        Assert.StartsWith("Touchdown 320 feet per minute. Exiting.", FsaInFlight.Status(i with { RuleNote = "Exiting." }));
+    }
+
+    [Fact]
     public void A_diversion_names_the_new_airport()
     {
         Assert.StartsWith("Diverting to Elsewhere (CYQM)", FsaInFlight.Lines(Input(dest: "CYQM"))[2]);

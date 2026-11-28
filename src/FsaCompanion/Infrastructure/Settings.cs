@@ -18,6 +18,10 @@ public class UserSettings
     /// <summary>The airline's hard-landing rule: a touchdown FS Airlines records harder than this (feet per minute)
     /// makes FSA Companion exit the client so the flight is not submitted. 0 switches it off.</summary>
     public int FsAirlinesHardLandingLimitFpm { get; set; } = 800;
+
+    /// <summary>The airline's rule for penalties that must never be submitted (wrong airport, crash, ...; FsaPolicy.NeverSubmit):
+    /// FSA Companion exits the client the same way as after a hard landing.</summary>
+    public bool FsAirlinesExitOnPolicyPenalty { get; set; } = true;
     public int FsAirlinesVaId { get; set; } = 0;
     public string FsAirlinesApiKey { get; set; } = "";
     public string FsAirlinesUsername { get; set; } = "";

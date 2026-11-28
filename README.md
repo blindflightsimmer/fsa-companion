@@ -88,19 +88,25 @@ Before the client penalizes you, FSA Companion warns you about:
 
 The warnings need the simulator. FSA Companion connects to it by itself whenever it is running.
 
-### Hard landings: the airline's rule
+### The airline's policy
 
-A landing harder than 800 feet per minute must not be submitted to FS Airlines. FSA Companion enforces this for you, from the touchdown rate FS Airlines itself records:
+FSA Companion applies BVI virtual's policy for you (read it in full under **Help, BVI virtual policy**).
 
-1. At the touchdown you hear the rate, then *"That is harder than the airline's limit of 800 feet per minute, so this flight must not be submitted. Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept."* This is spoken even if flight events are turned off.
-2. Once you are on the ground below 40 knots, FSA Companion presses the client's Exit and answers Yes to its question. After a touch-and-go it waits for your final landing to slow, so the client is never closed in the air.
-3. You hear *"FSA Companion exited the FS Airlines client because FS Airlines recorded a touchdown of 850 feet per minute, harder than the airline's limit of 800. The flight was not submitted. Your booking is kept, back in the hangar at KBOS."* The same message appears in a box the next time you bring up FSA Companion (never over the simulator, so it cannot take the keyboard away while you taxi), and the Flight tab's Status says it until your next flight starts.
+**Flights that must not be submitted.** A landing harder than 800 feet per minute, or one of these FS Airlines penalties: wrong airport, crash, very hard landing, gear up landing, water landing, serious ground accident, exhausted fuel supply. When FS Airlines records one:
+
+1. You hear why, for example *"The touchdown of 850 feet per minute was harder than the airline's limit of 800, so under the airline's policy this flight must not be submitted. Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept."* This is spoken even if flight events are turned off.
+2. Once you are on the ground below 40 knots, FSA Companion presses the client's Exit and answers Yes to its question. It waits for that however long it takes, so after a touch-and-go, or a penalty in the air, the client is never closed while you fly.
+3. You hear *"FSA Companion exited the FS Airlines client because FS Airlines gave a wrong airport penalty. The flight was not submitted. Your booking is kept, back in the hangar at KBOS."* The same message appears in a box the next time you bring up FSA Companion (never over the simulator, so it cannot take the keyboard away while you taxi), and the Flight tab's Status says it until your next flight starts.
 
 Exiting the client keeps your booking: the flight goes back to the hangar at the departure airport, ready to fly again or cancel.
 
 Until the client has closed, the End flight button in FSA Companion refuses, and you are not told that End flight is available. If FSA Companion cannot exit the client, it says why and asks you to press Exit in the client and answer Yes yourself. Do not end the flight.
 
-The limit can be changed or switched off in [Settings](#fs-airlines-tab).
+**The policy check.** Once you have landed, the Flight tab starts with the policy's after-landing check, done for you: *"Policy check: nothing against the airline's policy. End the flight once parked with the parking brake set."*, or *"Policy check: do not submit this flight:"* followed by the reasons. A hard landing penalty under the limit, or a landing over the maximum landing weight, is mentioned there as well: the policy accepts the first only with a good reason, and says the second costs the airline. FSA Companion also says once when FS Airlines logs a landing over the maximum landing weight. Every report in the Logbook, and Last flight, starts with the same check.
+
+**Staying active.** The policy returns a pilot with no flight for 3 months to training. When that is a month away or less, FSA Companion says at start-up when your last flight was and the date to fly by. This is spoken even if the start-up welcome is turned off.
+
+The limit and the penalty exit can be changed or switched off in [Settings](#fs-airlines-tab).
 
 ## The window
 
@@ -159,7 +165,8 @@ Once you press Fly!, the Flight tab answers one question: how is the flight goin
 Below it:
 
 - **In flight**: a short list, one line each:
-  - once you have landed, first of all, your touchdown rate as FS Airlines recorded it, saying *"A hard landing"* above 600 feet per minute. If it is harder than the airline's limit, the next line says the client will be exited (see [Hard landings](#hard-landings-the-airlines-rule));
+  - once you have landed, first of all, the policy check (see [The airline's policy](#the-airlines-policy));
+  - your touchdown rate as FS Airlines recorded it, saying *"A hard landing"* above 600 feet per minute. If the flight must not be submitted, the next line says the client will be exited;
   - the phase the client has recorded, such as Climb or Cruise;
   - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
   - the last three warnings FSA Companion gave you, newest first, with how long ago;
@@ -233,7 +240,8 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Warn before FS Airlines penalties**.
 - **Speak the flight report after it is uploaded**.
 - **Fix the FS Airlines client's screen reader labels**.
-- **Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted**, and the **Hard landing limit, feet per minute** (800). On by default: see [Hard landings](#hard-landings-the-airlines-rule).
+- **Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted**, and the **Hard landing limit, feet per minute** (800). On by default: see [The airline's policy](#the-airlines-policy).
+- **Exit the FS Airlines client after a penalty the airline's policy says must not be submitted**: wrong airport, crash and the others listed there. On by default.
 - **Airline ID** and **Airline API key**. Leave both blank for BVI virtual. To use another airline, type its ID and an API key from that airline. An airline's administrator creates keys in the airline's settings on the FS Airlines website, under Api Key Management. Ask for a developer key. A key only works for the airline that created it.
 - Your FS Airlines **username** and **password**, and the **Test connection and sign-in** button.
 - Your **SimBrief username**: the Flight tab books from your latest SimBrief plan with it. Leave it blank if you do not use SimBrief.

@@ -53,7 +53,7 @@ public class GuideRendererTests
         foreach (var dokuwiki in new[] { "====", "[[", "{{" }) Assert.DoesNotContain(dokuwiki, md);
         string html = GuideRenderer.ToHtml(md, "BVI virtual policy");
         Assert.Contains("<h1 id=\"bvi-virtual-policy\">BVI virtual policy</h1>", html);
-        Assert.Contains("<h2 id=\"problematic-flights\">Problematic flights</h2>", html);
+        Assert.Contains("<h2 id=\"flights-that-must-not-be-submitted\">Flights that must not be submitted</h2>", html);
         Assert.Contains("href=\"https://www.fsairlines.net/\"", html);
         Assert.Contains("<ol>", html);   // the after-landing check is a numbered list
     }

@@ -1,15 +1,16 @@
 namespace FsaCompanion.Services;
 
 /// <summary>
-/// The airline's hard-landing rule: a landing FS Airlines records as harder than the limit
-/// (<see cref="Infrastructure.UserSettings.FsAirlinesHardLandingLimitFpm"/>, 800 feet per minute by default) must not
-/// be submitted. The report uploads only after End flight, minutes after the touchdown, so there is time: once the
-/// aircraft has slowed on the ground, the client's own Exit is pressed and its "Abort flight?" question answered
-/// Yes. Exit keeps the booking (it goes back to the hangar at the departure airport), which is why Exit is used
-/// and the client is never killed. Waiting for the aircraft to slow keeps all of this out of the landing roll.
-/// Pure: <see cref="Step"/> says what to do next, <see cref="FsAirlinesService"/> does it.
+/// The airline's rule that some flights must never be submitted (<see cref="FsaPolicy"/>): a landing FS Airlines
+/// records as harder than the limit (<see cref="Infrastructure.UserSettings.FsAirlinesHardLandingLimitFpm"/>, 800 feet
+/// per minute by default), or a penalty such as wrong airport or crash. The report uploads only after End flight,
+/// minutes after the touchdown, so there is time: once the aircraft has slowed on the ground, the client's own Exit
+/// is pressed and its "Abort flight?" question answered Yes. Exit keeps the booking (it goes back to the hangar at
+/// the departure airport), which is why Exit is used and the client is never killed. Waiting for the aircraft to
+/// slow keeps all of this out of the landing roll. Pure: <see cref="Step"/> says what to do next,
+/// <see cref="FsAirlinesService"/> does it.
 /// </summary>
-public sealed class FsaHardLandingAbort
+public sealed class FsaPolicyExit
 {
     public enum Stage { Idle, WaitingToSlow, ExitPressed, Closed, Failed }
 
@@ -24,8 +25,9 @@ public sealed class FsaHardLandingAbort
     public const int MaxExitPresses = 2, MaxAnswers = 3;
 
     public Stage Current { get; private set; } = Stage.Idle;
-    public int TouchdownFpm { get; private set; }
-    public int LimitFpm { get; private set; }
+    /// <summary>Why the flight must not be submitted, as a clause ("FS Airlines gave a wrong airport penalty"); every
+    /// reason found, joined with "and".</summary>
+    public string Reason { get; private set; } = "";
     /// <summary>Why closing failed, for the pilot (Failed only).</summary>
     public string FailReason { get; private set; } = "";
 
@@ -39,29 +41,44 @@ public sealed class FsaHardLandingAbort
     private DateTime? _answeredAt;
     private int _exitPresses, _answers;
 
-    /// <summary>Whether a touchdown breaks the rule. A limit of 0 or less switches the rule off.</summary>
+    /// <summary>Whether a touchdown breaks the hard-landing rule. A limit of 0 or less switches it off.</summary>
     public static bool OverLimit(int touchdownFpm, int limitFpm) => limitFpm > 0 && Math.Abs(touchdownFpm) > limitFpm;
 
-    /// <summary>A touchdown over the limit. A second one (a bounce, a touch-and-go) while already arming keeps the harder.</summary>
-    public void Arm(int touchdownFpm, int limitFpm, DateTime now)
+    /// <summary>
+    /// A reason this flight must not be submitted. Returns true when it is NEW (the caller says it); a reason
+    /// already known, or arriving once the client has been exited, returns false. While already arming, a further
+    /// reason (a wrong airport after a hard landing) is added, not restarted.
+    /// </summary>
+    public bool Arm(string reason, DateTime now)
     {
-        if (Active)
+        if (Current == Stage.Closed || Reason.Contains(reason, StringComparison.OrdinalIgnoreCase)) return false;
+        if (Active || Current == Stage.Failed)
         {
-            if (Math.Abs(touchdownFpm) > Math.Abs(TouchdownFpm)) TouchdownFpm = touchdownFpm;
-            return;
+            Reason = Reason.Length == 0 ? reason : $"{Reason}, and {reason}";
+            return true;
         }
         Current = Stage.WaitingToSlow;
-        TouchdownFpm = touchdownFpm;
-        LimitFpm = limitFpm;
+        Reason = reason;
         FailReason = "";
         _answeredAt = null;
         _exitPresses = _answers = 0;
+        return true;
     }
 
-    /// <summary>A new flight: the rule starts afresh.</summary>
+    /// <summary>The client logged that it aborted the flight after our Exit: the rule has done its job, even if
+    /// the client stays open. True when this finished it.</summary>
+    public bool MarkAborted()
+    {
+        if (Current != Stage.ExitPressed) return false;
+        Current = Stage.Closed;
+        return true;
+    }
+
+    /// <summary>A new flight, or one the client stopped itself: the rule starts afresh.</summary>
     public void Reset()
     {
         Current = Stage.Idle;
+        Reason = "";
         FailReason = "";
     }
 
@@ -83,8 +100,9 @@ public sealed class FsaHardLandingAbort
         if (Current == Stage.WaitingToSlow)
         {
             if (questionButtons != null) return (Act.None, -1);   // a question of the client's own is open: the pilot's to answer first
-            // no deadline: nothing is submitted before End flight, so after a touch-and-go this waits for the final
-            // landing to slow rather than closing the client in the air. With no sim reading at all it goes at once.
+            // no deadline: nothing is submitted before End flight, so after a touch-and-go (or a penalty in the air)
+            // this waits for the landing to slow rather than closing the client in the air. With no sim reading at
+            // all it goes at once.
             if (slowOnGround == false) return (Act.None, -1);
             return PressExit(now, exitAvailable);
         }
@@ -131,15 +149,16 @@ public sealed class FsaHardLandingAbort
         return -1;
     }
 
-    /// <summary>Spoken at the touchdown.</summary>
-    public static string ArmedText(int touchdownFpm, int limitFpm) =>
-        $"That is harder than the airline's limit of {limitFpm} feet per minute, so this flight must not be submitted. " +
+    private static string Sentence(string clause) => clause.Length == 0 ? clause : char.ToUpperInvariant(clause[0]) + clause[1..];
+
+    /// <summary>Spoken when a reason is found.</summary>
+    public static string ArmedText(string reason) =>
+        $"{Sentence(reason)}, so under the airline's policy this flight must not be submitted. " +
         "Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept.";
 
     /// <summary>Spoken, and shown in the dialog, once the client has closed.</summary>
-    public static string ClosedText(int touchdownFpm, int limitFpm, string departure) =>
-        $"FSA Companion exited the FS Airlines client because FS Airlines recorded a touchdown of {Math.Abs(touchdownFpm)} feet per minute, " +
-        $"harder than the airline's limit of {limitFpm}. The flight was not submitted. Your booking is kept" +
+    public static string ClosedText(string reason, string departure) =>
+        $"FSA Companion exited the FS Airlines client because {reason}. The flight was not submitted. Your booking is kept" +
         (departure.Length > 0 ? $", back in the hangar at {departure}." : ".");
 
     /// <summary>Spoken when the client could not be closed: the pilot must do it.</summary>

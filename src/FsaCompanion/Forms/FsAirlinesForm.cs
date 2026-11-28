@@ -518,11 +518,11 @@ public sealed partial class FsAirlinesForm : Form
     private async void PressClient(FsaPageControl pc)
     {
         if (!_svc.ClientRunning) { SayResult("The FS Airlines client is not running."); return; }
-        // the airline's hard-landing rule: this flight must not be submitted, and End flight is what submits it
-        if (pc.Control.Id == 9 && _svc.HardLanding.BlocksEndFlight)
+        // the airline's never-submit rule: this flight must not be submitted, and End flight is what submits it
+        if (pc.Control.Id == 9 && _svc.PolicyExit.BlocksEndFlight)
         {
-            SayResult($"Not ended: the touchdown, {Math.Abs(_svc.HardLanding.TouchdownFpm)} feet per minute, is harder than the airline's limit of {_svc.HardLanding.LimitFpm}, so this flight must not be submitted. " +
-                      (_svc.HardLanding.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer Yes."));
+            SayResult($"Not ended: {_svc.PolicyExit.Reason}, so under the airline's policy this flight must not be submitted. " +
+                      (_svc.PolicyExit.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer Yes."));
             return;
         }
         // Fly!: the silent ready check first (booking vs simulator); a mismatch asks before going on
@@ -1384,11 +1384,15 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>A flight report, one fact a line (the Logbook's report and the Flight tab's last flight).</summary>
     private static List<string> ReportLines(FsaReportDetail d)
     {
-        var lines = new List<string>
+        var lines = new List<string>();
+        // the policy check first: a report that broke the airline's policy says so before anything else
+        if (FsaPolicy.Check(d.LandingVs, SettingsManager.Current.FsAirlinesHardLandingLimitFpm, d.RatingReasons, overweight: false, submitted: true) is { } policy)
+            lines.Add(policy);
+        lines.AddRange(new[]
         {
             $"{d.Number}, {d.Dep} to {d.Arr}" + (d.PlannedArr.Length > 0 && d.PlannedArr != d.Arr ? $", planned {d.PlannedArr}" : ""),
             FormattableString.Invariant($"Rating {d.Rating:0.#} percent"),
-        };
+        });
         lines.AddRange(d.RatingReasons.Count == 0 ? new[] { "No penalties" } : d.RatingReasons.Select(x => "Penalty or event: " + x));
         if (d.LandingVs is int vs) lines.Add($"Touchdown {Math.Abs(vs)} feet per minute");
         lines.Add(FormattableString.Invariant($"Flight time {d.Hours:0.0} hours, distance {d.Distance:0} nautical miles"));

@@ -18,12 +18,13 @@ public enum FsaLogEventKind
     InflightRefuel,
     ServerProblem,
     FuelSet,
+    OverweightLanding,
 }
 
 public sealed record FsaLogEvent(FsaLogEventKind Kind, string Text = "", int? Value = null);
 
 /// <summary>What the log says about a flight still under way (see <see cref="FsaLogParser.FlightSoFar"/>).</summary>
-public sealed record FsaFlightSoFar(string? Phase, int? TouchdownFpm, List<string> Penalties);
+public sealed record FsaFlightSoFar(string? Phase, int? TouchdownFpm, List<string> Penalties, bool OverweightLanding = false);
 
 /// <summary>
 /// Turns one line of <c>%APPDATA%\FSAirlines\fsairlines_debug.v*.txt</c> into an event. Lines are
@@ -61,6 +62,8 @@ public static class FsaLogParser
         }
 
         if (body.Contains("Report uploaded successfully", StringComparison.Ordinal)) return new(FsaLogEventKind.ReportUploaded);
+        // the client's landing-weight event (FSAirlines.exe: "Exceeded maximum landing weight"); not a "Penalty - " line
+        if (body.Contains("Exceeded maximum landing weight", StringComparison.OrdinalIgnoreCase)) return new(FsaLogEventKind.OverweightLanding);
         if (body.Contains("Unable to upload Report", StringComparison.Ordinal) || body.Contains("The report was not uploaded", StringComparison.Ordinal))
             return new(FsaLogEventKind.ReportUploadFailed);
 
@@ -107,6 +110,7 @@ public static class FsaLogParser
                 case FsaLogEventKind.ReportUploaded or FsaLogEventKind.FlightAborted: cur = null; break;
                 case FsaLogEventKind.Phase when cur != null: cur = cur with { Phase = e.Text }; break;
                 case FsaLogEventKind.Touchdown when cur != null && e.Value is int vs: cur = cur with { TouchdownFpm = vs }; break;
+                case FsaLogEventKind.OverweightLanding when cur != null: cur = cur with { OverweightLanding = true }; break;
                 case FsaLogEventKind.Penalty when cur != null:
                     if (!cur.Penalties.Contains(e.Text, StringComparer.OrdinalIgnoreCase)) cur.Penalties.Add(e.Text);
                     break;
