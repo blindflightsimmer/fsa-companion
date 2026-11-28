@@ -14,9 +14,7 @@ Please read this policy in full, and ask any questions in the airline's groups. 
 Flying on an online ATC network is not required. When you do:
 
 - use the airline code BVI and the spoken callsign Vision;
-- explain briefly in your flight plan remarks that you need to reposition, and include the callsign there for controllers whose software does not show it;
-- on PilotEdge, where the Vision callsign is approved, ask PilotEdge staff to add the permission to your account before you reposition to runways;
-- stay professional. We do not accept a bad attitude towards controllers, or a visual impairment given as the reason for not using software correctly. We ask controllers to help our pilots where they can, such as a place in the traffic queue to reposition, and we thank them for their work.
+- stay professional. We do not accept a bad attitude towards controllers, or a visual impairment given as the reason for not using software correctly. We ask controllers to help our pilots where they can, and we thank them for their work.
 
 ## Flights that must not be submitted
 
