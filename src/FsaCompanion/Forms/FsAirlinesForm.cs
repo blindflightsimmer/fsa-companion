@@ -90,7 +90,15 @@ public sealed partial class FsAirlinesForm : Form
                 await PollClientAsync(force: true);
                 break;
             case PackagesTab: if (_pkgDestinations == null) await LoadPackageDestinationsAsync(); break;
-            case FleetTab: if (_fleet == null || DateTime.UtcNow - _fleetAt > FleetShownFor) await LoadFleetAsync(); break;
+            case FleetTab:
+                if (_fleet == null) await LoadFleetAsync();
+                else if (DateTime.UtcNow - _fleetAt > FleetShownFor)
+                {
+                    // read from FS Airlines itself, not a copy another screen kept: the list is never more than half an hour old
+                    using var fresh = FsaCallGate.Fresh();
+                    await LoadFleetAsync(refresh: true);
+                }
+                break;
             case LogbookTab:
                 if (_careerList.Items.Count == 0) await LoadCareerAsync();
                 if (_reports == null) await LoadReportsAsync();
