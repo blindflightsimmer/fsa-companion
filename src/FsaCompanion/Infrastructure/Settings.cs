@@ -31,6 +31,9 @@ public class UserSettings
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;
 
+    /// <summary>At start: where FS Airlines has you, and who leads this week's standings.</summary>
+    public bool SpeakWelcome { get; set; } = true;
+
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 

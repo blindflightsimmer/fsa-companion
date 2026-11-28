@@ -77,4 +77,30 @@ public class FsaLeaderboardTests
     [InlineData(1.1, "1 hour 6 minutes")]
     [InlineData(48.8, "48 hours 48 minutes")]
     public void Hours_are_spoken_in_words(double hours, string text) => Assert.Equal(text, FsaLeaderboard.Hours(hours));
+    private static readonly DateTime Saturday = new(2026, 11, 28, 10, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Welcome_names_the_location_and_congratulates_this_weeks_leader()
+    {
+        var flights = new[] { F(1, "Gus", 3, 100), F(2, "Robin", 5, 100), F(3, "Old", 50, 100, day: -3) };
+        Assert.Equal("Pilot location is Gatwick, EGKK. Congratulations Robin, leading the standings this week!",
+            FsaLeaderboard.Welcome("EGKK", "Gatwick", flights, 1, Saturday));
+    }
+
+    [Fact]
+    public void Welcome_says_you_when_you_lead()
+    {
+        var flights = new[] { F(1, "Gus", 3, 100), F(2, "Robin", 5, 100) };
+        Assert.Equal("Pilot location is KBOS. Congratulations, you are leading the standings this week!",
+            FsaLeaderboard.Welcome("KBOS", null, flights, 2, Saturday));
+    }
+
+    [Fact]
+    public void Welcome_copes_with_a_quiet_week_and_missing_halves()
+    {
+        Assert.Equal("Nobody has flown this week yet, so the lead is yours for the taking.",
+            FsaLeaderboard.Welcome(null, null, new[] { F(1, "Gus", 3, 100, day: -2) }, 1, Saturday));
+        Assert.Equal("Pilot location is KBOS.", FsaLeaderboard.Welcome("KBOS", "", null, 1, Saturday));
+        Assert.Equal("", FsaLeaderboard.Welcome("", null, null, 1, Saturday));
+    }
 }

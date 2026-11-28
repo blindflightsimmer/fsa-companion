@@ -108,6 +108,29 @@ public static class FsaLeaderboard
         return new FsaLeaderboardView(totals, awards, standings, You(pilots, myPilotId, periodName), Recent(all), flights.Count);
     }
 
+    /// <summary>
+    /// The sentence spoken when FSA Companion starts: the pilot's FS Airlines location, and a congratulation for
+    /// whoever leads this week's standings (the Airline tab's rule: time in the air). Either half may be missing —
+    /// no location without a sign-in, no flights early in the week — and nothing at all returns "".
+    /// </summary>
+    public static string Welcome(string? location, string? airportName, IReadOnlyList<FsaAirlineFlight>? all, int myPilotId, DateTime nowUtc)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(location))
+            parts.Add(string.IsNullOrWhiteSpace(airportName)
+                ? $"Pilot location is {location.Trim()}."
+                : $"Pilot location is {airportName.Trim()}, {location.Trim()}.");
+        if (all != null)
+        {
+            var (from, to) = Period(0, nowUtc);
+            var pilots = Totals(all.Where(f => f.When is { } w && w >= from && w < to));
+            if (pilots.Count == 0) parts.Add("Nobody has flown this week yet, so the lead is yours for the taking.");
+            else if (pilots[0].PilotId == myPilotId) parts.Add("Congratulations, you are leading the standings this week!");
+            else parts.Add($"Congratulations {pilots[0].Pilot}, leading the standings this week!");
+        }
+        return string.Join(" ", parts);
+    }
+
     /// <summary>The pilot's own place, and the one step that moves them up (time in the air decides the standings).</summary>
     internal static List<string> You(List<FsaPilotTotals> pilots, int myPilotId, string periodName)
     {

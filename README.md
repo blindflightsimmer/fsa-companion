@@ -66,6 +66,8 @@ If another program already uses one of the global keys, FSA Companion tells you 
 
 ## What you will hear
 
+When FSA Companion starts, it tells you your pilot location on FS Airlines and who leads the airline's standings this week, for example *"Pilot location is East Midlands, EGNX. Congratulations Robin, leading the standings this week!"* If you lead, it congratulates you. The standings are the Airline tab's: most time in the air since Monday. You can turn this off in Settings, General tab.
+
 While the FSAirlines client runs, FSA Companion says *"FS Airlines client connected."* Then, during a flight:
 
 - *"FS Airlines flight started."*, then each phase as the client records it: *"FS Airlines: Taxi."*, *"FS Airlines: Climb."* and so on;
@@ -206,6 +208,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Speech output**: your screen reader, or Windows speech.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
 - **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
+- **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
 ## The navigation database

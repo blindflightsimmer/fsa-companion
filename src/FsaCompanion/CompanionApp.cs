@@ -47,6 +47,7 @@ internal sealed class CompanionApp
         ApplyHotkeys(announceProblems: true);
 
         if (SettingsManager.Current.CheckForUpdates) _ = AnnounceUpdateAsync();
+        if (SettingsManager.Current.SpeakWelcome && _service.HasLogin) _ = AnnounceWelcomeAsync();
 
         // the first start after an update says so (the update closed the app and started the new one by itself)
         string last = SettingsManager.Current.LastRunVersion;
@@ -74,6 +75,25 @@ internal sealed class CompanionApp
         await Task.Delay(5000);   // after the window and any first-run Settings have been read out
         var r = await UpdateChecker.CheckAsync();
         if (r.Ok && r.Newer && !_form.IsDisposed) await _form.OfferUpdateAsync(r);
+    }
+
+    /// <summary>At start-up: "Pilot location is East Midlands, EGNX. Congratulations Gus, leading the standings this
+    /// week!" Queued, so it follows the window's own read-out; silent when neither half could be fetched.</summary>
+    private async Task AnnounceWelcomeAsync()
+    {
+        try
+        {
+            await Task.Delay(1500);   // let the screen reader read the window first
+            var login = await _service.EnsureLoginAsync();
+            var flights = await _service.Api.GetAirlineFlightsAsync(500);
+            if (_form.IsDisposed) return;
+            string? icao = login.Ok ? login.Data!.Location : null;
+            string? name = icao is { Length: > 0 } ? _nav?.GetAirport(icao)?.Name : null;
+            string text = FsaLeaderboard.Welcome(icao, name, flights.Ok ? flights.Data : null,
+                login.Ok ? login.Data!.PilotId : 0, DateTime.UtcNow);
+            if (text.Length > 0) _announcer.AnnounceWithQueue(text);
+        }
+        catch (Exception ex) { Log.Warn("Welcome", ex.Message); }
     }
 
     private void ApplyHotkeys(bool announceProblems)
