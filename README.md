@@ -47,7 +47,7 @@ When FSA Companion starts, it also starts the FSAirlines client, logs it in, and
 - **Logging in**: FSA Companion turns on the client's own *Automatic login at startup*. That needs the client to have saved your login, which it does after you have logged in to it once. If the client is still waiting at its login page 20 seconds after starting, FSA Companion shows it and tells you, so you can log in there.
 - **Hidden, not closed**: the client keeps running, off the screen and off the taskbar, and FSA Companion reads it and presses its buttons exactly as before: its pages, its penalties, Fly!, End flight, and the automatic exit after a hard landing.
 - **Getting it back**: **File, Show the FS Airlines client** in FSA Companion, or the client's icon in the system tray: press Windows+B, arrow to *FS Airlines client, hidden by FSA Companion*, press Enter or the Applications key to open its menu, and choose **Show the FS Airlines client**. **File, Hide the FS Airlines client** hides it again.
-- When FSA Companion closes, the client is put back on the screen and the taskbar.
+- When FSA Companion closes, the client stays hidden, ready for next time. Every time FSA Companion starts, it checks for the client: it starts it if it is not running, or picks up the hidden one and keeps it in the tray. While FSA Companion is closed, start it again to show the client.
 
 Each of these can be turned off in [Settings](#fs-airlines-tab).
 

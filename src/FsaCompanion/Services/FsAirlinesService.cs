@@ -1265,8 +1265,8 @@ public sealed class FsAirlinesService : IDisposable
 
     public void Dispose()
     {
-        // never leave the client stranded off the desktop with no taskbar button
-        if (ClientHidden) ShowClient(activate: false);
+        // a hidden client STAYS hidden when FSA Companion closes (the pilot's choice): the next start finds it and
+        // keeps it in the tray, or puts it back on the desktop if hiding has been switched off
         _timer.Stop();
         _timer.Dispose();
         _sim.FsaGuardDataReceived -= OnGuardFrame;
