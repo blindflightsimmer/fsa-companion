@@ -14,6 +14,10 @@ public class UserSettings
     public bool FsAirlinesPenaltyGuard { get; set; } = true;
     public bool FsAirlinesSpeakReport { get; set; } = true;
     public bool FsAirlinesFixClientLabels { get; set; } = true;
+
+    /// <summary>The airline's hard-landing rule: a touchdown FS Airlines records harder than this (feet per minute)
+    /// makes FSA Companion exit the client so the flight is not submitted. 0 switches it off.</summary>
+    public int FsAirlinesHardLandingLimitFpm { get; set; } = 800;
     public int FsAirlinesVaId { get; set; } = 0;
     public string FsAirlinesApiKey { get; set; } = "";
     public string FsAirlinesUsername { get; set; } = "";

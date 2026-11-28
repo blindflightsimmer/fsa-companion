@@ -11,6 +11,7 @@ namespace FsaCompanion.Services;
 /// <param name="DestIcao">Where the client is flying to: its Flying page's destination (a diversion), else the booking's.</param>
 /// <param name="DistanceNm">From the simulator; null without a fresh sim frame or the destination in the nav database.</param>
 /// <param name="ScreenProblem">Why the client's window could not be read, or null.</param>
+/// <param name="RuleNote">What the airline's hard-landing rule is doing about this landing, or null.</param>
 public sealed record FsaInFlightInput(
     string Flight,
     string Dep,
@@ -28,7 +29,8 @@ public sealed record FsaInFlightInput(
     int? TouchdownFpm,
     bool EndFlightAvailable,
     string? ScreenProblem,
-    DateTime NowUtc);
+    DateTime NowUtc,
+    string? RuleNote = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -53,7 +55,7 @@ public static class FsaInFlight
     {
         string phase = string.IsNullOrWhiteSpace(i.Phase) ? "under way" : i.Phase;
         string s = i.TouchdownFpm is int
-            ? $"{Touchdown(i)}. {i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}"
+            ? $"{Touchdown(i)}. {(i.RuleNote != null ? i.RuleNote + " " : "")}{i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}"
             : $"Flying {i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}";
         if (!SameIcao(i.DestIcao, i.Arr)) s += $" Diverting to {i.DestIcao}.";
         if (i.EndFlightAvailable) s += " End flight is available.";
@@ -71,6 +73,7 @@ public static class FsaInFlight
     {
         var lines = new List<string>();
         if (i.TouchdownFpm is int) lines.Add(Touchdown(i, recorded: true));   // first once landed
+        if (i.RuleNote != null) lines.Add(i.RuleNote);
         lines.Add("Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase));
 
         if (i.Penalties.Count == 0) lines.Add("Penalties and events: none so far");

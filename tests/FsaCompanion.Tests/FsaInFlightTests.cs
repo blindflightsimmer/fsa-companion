@@ -102,6 +102,15 @@ public class FsaInFlightTests
     }
 
     [Fact]
+    public void The_hard_landing_rule_follows_the_touchdown_in_both_status_and_list()
+    {
+        var i = Input("Landed", touchdown: -850) with { RuleNote = "Harder than the airline's limit." };
+        Assert.Equal("Touchdown 850 feet per minute, a hard landing. Harder than the airline's limit. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far.",
+            FsaInFlight.Status(i));
+        Assert.Equal("Harder than the airline's limit.", FsaInFlight.Lines(i)[1]);
+    }
+
+    [Fact]
     public void A_diversion_names_the_new_airport()
     {
         Assert.StartsWith("Diverting to Elsewhere (CYQM)", FsaInFlight.Lines(Input(dest: "CYQM"))[2]);

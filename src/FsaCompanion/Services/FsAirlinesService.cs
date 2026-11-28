@@ -123,22 +123,29 @@ public sealed class FsAirlinesService : IDisposable
             var snap = await Task.Run(() =>
             {
                 IntPtr w = FsaClientWindow.IsAlive(known) ? known : FsaClientWindow.Find();
-                if (w == IntPtr.Zero) return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, (List<string>?)null);
-                var ids = FsaClientWindow.Controls(w).Select(c => c.Id).ToHashSet();
+                if (w == IntPtr.Zero) return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, (List<string>?)null, (int?)null);
+                var controls = FsaClientWindow.Controls(w);
+                var ids = controls.Select(c => c.Id).ToHashSet();
+                int? exitId = controls.FirstOrDefault(c => c.Kind == FsaControlKind.Button && c.Text.Trim().Equals("Exit", StringComparison.OrdinalIgnoreCase))?.Id;
                 var dlg = FsaClientWindow.FindDialog(w);
                 var lines = w == known ? _log.ReadNewLines() : null;
-                return (w, ids, dlg, lines);
+                return (w, ids, dlg, lines, exitId);
             });
             if (!Enabled) return;
             if (snap.w == IntPtr.Zero)
             {
-                if (_client != IntPtr.Zero) Detach(silent: false);
+                if (_client != IntPtr.Zero)
+                {
+                    bool ours = StepHardLanding(clientAlive: false, exitId: null);   // the client closed: was it our Exit?
+                    Detach(silent: ours);
+                }
                 return;
             }
             if (snap.w != _client) Attach(snap.w, snap.Item2!);
             if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
             WatchControls(snap.Item2!);
             WatchDialog(snap.Item3);
+            StepHardLanding(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"tick: {ex.Message}"); }
@@ -185,6 +192,9 @@ public sealed class FsAirlinesService : IDisposable
             StartGuard();
             _lastPhase = soFar.Phase;
             _touchdownFpm = soFar.TouchdownFpm;
+            // a landing over the limit still waiting to be submitted: the rule applies now (and says so)
+            if (soFar.TouchdownFpm is int restored && ArmHardLandingIfOver(restored))
+                Say($"FS Airlines recorded a touchdown of {Math.Abs(restored)} feet per minute. " + FsaHardLandingAbort.ArmedText(restored, HardLanding.LimitFpm));
             foreach (var p in soFar.Penalties)
             {
                 _logPenalties.Add(p);
@@ -231,7 +241,8 @@ public sealed class FsAirlinesService : IDisposable
     private void WatchControls(HashSet<int> ids)
     {
         if (ids.SetEquals(_lastControlIds)) return;
-        if (ids.Contains(9) && !_lastControlIds.Contains(9)) Say("End flight is available in the FS Airlines client.");
+        // not while the hard-landing rule says this flight must not be ended
+        if (ids.Contains(9) && !_lastControlIds.Contains(9) && !HardLanding.BlocksEndFlight) Say("End flight is available in the FS Airlines client.");
         if (ids.Contains(22) && !_lastControlIds.Contains(22)) Say("The FS Airlines report was not uploaded. Upload Report is available in the FS Airlines window.");
         if (ids.Contains(31) && !_lastControlIds.Contains(31)) Say("FS Airlines has a saved flight to continue.");
         if (ids.Contains(19) && !_lastControlIds.Contains(19)) Say("An FS Airlines client update is available.");
@@ -251,7 +262,7 @@ public sealed class FsAirlinesService : IDisposable
         if (dlg == null) _answeredDialog = IntPtr.Zero;
         if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; return; }
         _dialog = dlg;
-        if (dlg != null)
+        if (dlg != null && HardLanding.Current != FsaHardLandingAbort.Stage.ExitPressed)   // after our Exit, the question is ours to answer
         {
             string text = string.Join(". ", new[] { dlg.Title, dlg.Text }.Where(t => t.Length > 0).Distinct());
             string buttons = string.Join(" or ", dlg.Buttons.Select(b => b.label));
@@ -300,14 +311,19 @@ public sealed class FsAirlinesService : IDisposable
                 if (speak) Say($"FS Airlines: {e.Text}.");
                 break;
             case FsaLogEventKind.Touchdown when e.Value is int vs:
+            {
                 _touchdownFpm = vs;
-                if (speak)
+                int rate = Math.Abs(vs);
+                bool overLimit = ArmHardLandingIfOver(vs);
+                // over the airline's limit this is always spoken, events setting or not: the client is about to close
+                if (speak || overLimit)
                 {
-                    int rate = Math.Abs(vs);
                     string verdict = rate > 600 ? " That counts as a hard landing." : "";
-                    Say($"FS Airlines touchdown rate {rate} feet per minute.{verdict}");
+                    string rule = overLimit ? " " + FsaHardLandingAbort.ArmedText(vs, HardLanding.LimitFpm) : "";
+                    Say($"FS Airlines touchdown rate {rate} feet per minute.{verdict}{rule}");
                 }
                 break;
+            }
             case FsaLogEventKind.ReportUploaded:
                 Guard.EndFlight();
                 if (speak) Say("FS Airlines report uploaded.");
@@ -490,6 +506,8 @@ public sealed class FsAirlinesService : IDisposable
     /// last flight's penalties never show before the client's page is read again).</summary>
     private void ResetFlightRecord()
     {
+        HardLanding.Reset();
+        HardLandingNote = null;
         _logPenalties.Clear();
         _warnings.Clear();
         _touchdownFpm = null;
@@ -497,6 +515,78 @@ public sealed class FsAirlinesService : IDisposable
         _divertPageSeen = false;
         if (_lastOcrPage?.Title == "Flying") _lastOcrPage = _lastPage = null;
     }
+
+    /// <summary>The airline's hard-landing rule for this flight (see <see cref="FsaHardLandingAbort"/>).</summary>
+    public FsaHardLandingAbort HardLanding { get; } = new();
+
+    /// <summary>After the rule exited the client: what happened, until the next flight starts (the Flight status leads with it).</summary>
+    public string? HardLandingNote { get; private set; }
+
+    /// <summary>Raised (UI thread) once the rule has exited the client, with the sentence to show the pilot.</summary>
+    public event Action<string>? HardLandingClientClosed;
+
+    /// <summary>Arms the rule when a touchdown is harder than the limit. True when it did (or already was armed).</summary>
+    private bool ArmHardLandingIfOver(int touchdownFpm)
+    {
+        int limit = S.FsAirlinesHardLandingLimitFpm;
+        if (!FsaHardLandingAbort.OverLimit(touchdownFpm, limit)) return false;
+        HardLanding.Arm(touchdownFpm, limit, DateTime.UtcNow);
+        Log.Info("fsairlines", $"hard landing {touchdownFpm} fpm over the {limit} fpm limit: the client will be exited");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// One step of the hard-landing rule, from the 1 s loop. Presses the client's Exit (posted, as a mouse click)
+    /// and answers its question with the same posted press the Flight tab uses. Returns true when the client has
+    /// just closed because of it, so the caller closes quietly (the rule speaks for it).
+    /// </summary>
+    private bool StepHardLanding(bool clientAlive, int? exitId)
+    {
+        if (!HardLanding.Active) return false;
+        bool? slow = null;
+        if (LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 5)
+            slow = f.OnGround > 0.5 && f.GroundSpeedKts < FsaHardLandingAbort.SlowKts;
+        var buttons = _dialog?.Buttons.Select(b => b.label).ToList();
+        var (act, button) = HardLanding.Step(DateTime.UtcNow, clientAlive, slow, exitId != null, buttons);
+        switch (act)
+        {
+            case FsaHardLandingAbort.Act.PressExit:
+                Log.Info("fsairlines", "hard landing: pressing the client's Exit");
+                if (!FsaClientWindow.Click(_client, exitId!.Value)) Log.Warn("fsairlines", "hard landing: Exit press was not delivered");
+                break;
+            case FsaHardLandingAbort.Act.AnswerQuestion:
+                Log.Info("fsairlines", $"hard landing: answering the client's question \"{_dialog?.Title} {_dialog?.Text}\" with {buttons![button]}");
+                AnswerDialog(button);
+                break;
+            case FsaHardLandingAbort.Act.Closed:
+            {
+                string text = FsaHardLandingAbort.ClosedText(HardLanding.TouchdownFpm, HardLanding.LimitFpm, Booked?.Dep ?? "");
+                HardLandingNote = text;
+                Log.Info("fsairlines", "hard landing: client closed, flight not submitted");
+                Say(text);
+                HardLandingClientClosed?.Invoke(text);
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return true;
+            }
+            case FsaHardLandingAbort.Act.Failed:
+                Log.Warn("fsairlines", $"hard landing: could not exit the client: {HardLanding.FailReason}");
+                Say(FsaHardLandingAbort.FailedText(HardLanding.FailReason));
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                break;
+        }
+        return false;
+    }
+
+    /// <summary>What the hard-landing rule is doing about this flight's landing, for the In flight view, or null.</summary>
+    private string? HardLandingRuleNote() => HardLanding.Current switch
+    {
+        FsaHardLandingAbort.Stage.WaitingToSlow or FsaHardLandingAbort.Stage.ExitPressed =>
+            $"Harder than the airline's limit of {HardLanding.LimitFpm} feet per minute: FSA Companion will exit the FS Airlines client once you have slowed down, so the flight is not submitted.",
+        FsaHardLandingAbort.Stage.Failed =>
+            $"Harder than the airline's limit of {HardLanding.LimitFpm} feet per minute, and FSA Companion could not exit the client. Do not end the flight: press Exit in the client and answer Yes.",
+        _ => null,
+    };
 
     /// <summary>The client's End flight button is showing.</summary>
     public bool EndFlightAvailable => _client != IntPtr.Zero && _lastControlIds.Contains(9);
@@ -533,7 +623,7 @@ public sealed class FsAirlinesService : IDisposable
             b.IsCharter ? "charter" : b.Number, b.Dep, b.Arr, phase, penalties, _warnings.ToList(),
             dest, AirportName(db, dest), dist, brg,
             fresh ? f.FuelLbs * 0.45359237 : null, fresh ? f.SimRate : null, Guard.MaxSimRate,
-            _touchdownFpm, EndFlightAvailable, screenProblem, DateTime.UtcNow);
+            _touchdownFpm, EndFlightAvailable && !HardLanding.BlocksEndFlight, screenProblem, DateTime.UtcNow, HardLandingRuleNote());
     }
 
     private void RelabelStatic()

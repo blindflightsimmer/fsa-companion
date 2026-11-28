@@ -518,6 +518,13 @@ public sealed partial class FsAirlinesForm : Form
     private async void PressClient(FsaPageControl pc)
     {
         if (!_svc.ClientRunning) { SayResult("The FS Airlines client is not running."); return; }
+        // the airline's hard-landing rule: this flight must not be submitted, and End flight is what submits it
+        if (pc.Control.Id == 9 && _svc.HardLanding.BlocksEndFlight)
+        {
+            SayResult($"Not ended: the touchdown, {Math.Abs(_svc.HardLanding.TouchdownFpm)} feet per minute, is harder than the airline's limit of {_svc.HardLanding.LimitFpm}, so this flight must not be submitted. " +
+                      (_svc.HardLanding.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer Yes."));
+            return;
+        }
         // Fly!: the silent ready check first (booking vs simulator); a mismatch asks before going on
         if (pc.Control.Id == 8 && !await ReadyToFlyAsync()) { _clientSignature = ""; return; }
         if (pc.Confirm != null &&

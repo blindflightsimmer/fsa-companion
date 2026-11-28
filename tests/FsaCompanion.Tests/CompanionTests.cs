@@ -55,6 +55,14 @@ public class SettingsTests
         Assert.Equal(0, s.FsAirlinesVaId);
         Assert.Equal("", s.FsAirlinesApiKey);
         Assert.True(s.GlobalHotkeys);
+        Assert.Equal(800, s.FsAirlinesHardLandingLimitFpm);   // the airline's rule, on by default
+    }
+
+    [Fact]
+    public void A_settings_file_from_before_the_hard_landing_rule_gets_the_default()
+    {
+        var s = System.Text.Json.JsonSerializer.Deserialize<FsaCompanion.Infrastructure.UserSettings>("""{"FsAirlinesPenaltyGuard": false}""")!;
+        Assert.Equal(800, s.FsAirlinesHardLandingLimitFpm);
     }
 }
 

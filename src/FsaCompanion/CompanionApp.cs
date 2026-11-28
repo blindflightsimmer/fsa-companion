@@ -142,6 +142,7 @@ internal sealed class CompanionApp
                 if (penalties.Count > 0) parts.Add("penalties: " + string.Join(", ", penalties));
             }
         }
+        if (_service.HardLandingNote is { } note) parts.Add(note.TrimEnd('.'));
         if (_service.HasLogin)
         {
             var booked = _service.Booked != null
