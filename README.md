@@ -75,7 +75,7 @@ While the FSAirlines client runs, FSA Companion says *"FS Airlines client connec
 - any penalty the client shows, for example *"FS Airlines penalty: Hard landing."*;
 - *"End flight is available in the FS Airlines client."* once you can end the flight;
 - *"FS Airlines report uploaded."*, then the report itself: the rating and every penalty or event;
-- a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer from the client's page on the Flight tab.
+- a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer on the Flight tab.
 
 Before the client penalizes you, FSA Companion warns you about:
 
@@ -140,7 +140,25 @@ When the FSAirlines client is open, its page appears below these: see [The clien
 
 #### Flying
 
-Once you press Fly!, the client's page moves to the top, because its buttons are what you need during the flight. Your flight and briefing are below it.
+Once you press Fly!, the Flight tab answers one question: how is the flight going? The **Status** box says it in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available.
+
+Below it:
+
+- **In flight**: a short list, one line each:
+  - the phase the client has recorded, such as Climb or Cruise;
+  - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
+  - the last three warnings FSA Companion gave you, newest first, with how long ago;
+  - your destination with its distance and bearing (or the airport you are diverting to);
+  - the fuel on board;
+  - the sim rate, only when it is above 1, with the route's limit;
+  - your touchdown rate, once you have landed;
+  - a reminder once End flight is available.
+
+  Distance, fuel and sim rate come from the simulator, the rest from the client. The line you are on is not rewritten while you read it; it updates when you move off it.
+- **Flight actions**: the client's buttons, with End flight, Divert! and High Speed Approved first and Exit last. A question the client asks appears first, with its buttons.
+- **Booked flight** and **Briefing**, with their buttons, so the frequencies and runways are still to hand.
+
+The client's own Flying page is not shown: its speeds, altitudes and gear are what your aircraft already tells you. The ready list and your pilot details are hidden until the flight is over. If the client moves to another page during the flight, such as Divert or the report, that page appears in full, because you work it: see [The client's page](#the-clients-page).
 
 #### After the flight
 
@@ -152,7 +170,7 @@ This is the FSAirlines client's current page: its title, every line it shows, an
 
 - On **Confirm Flight**, the client's two Change buttons become *Offload passengers to fit maximum take-off weight* and *Offload cargo to fit maximum take-off weight*. They remove passengers or cargo at once. Only going Back and pressing Fly! again undoes that, so you are asked first.
 - **Fly!** first checks your aircraft against the booking: the aircraft type, being at the departure airport, the fuel, the zero fuel weight and the maximum take-off weight. If something does not match, one box lists it. OK presses Fly! anyway, Cancel does not. When everything matches you hear nothing.
-- On the **Flying** page, figures such as speed, altitude and fuel come from the simulator, because the client's small print cannot be read reliably.
+- The **Flying** page is shown as the In flight list and Flight actions instead: see [Flying](#flying).
 - On the **divert** page, a list of the nearest airports appears, with their distance and longest runway, and a button that types your choice into the client. This needs a navigation database.
 - When the client asks a question, it appears at the top of the controls with its buttons.
 

@@ -138,7 +138,8 @@ internal sealed class CompanionApp
             {
                 string? state = page.Lines.FirstOrDefault(l => l.Label == "Flight State")?.Text;
                 if (state != null) parts.Add(state);
-                if (page.PenaltyLines.Count > 0) parts.Add("penalties: " + string.Join(", ", page.PenaltyLines));
+                var penalties = FsaInFlight.PenaltiesFromPage(page);
+                if (penalties.Count > 0) parts.Add("penalties: " + string.Join(", ", penalties));
             }
         }
         if (_service.HasLogin)

@@ -1,0 +1,153 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace FsaCompanion.Services;
+
+/// <summary>Everything the Flight tab's "In flight" view says, gathered by <see cref="FsAirlinesService.InFlight"/>.</summary>
+/// <param name="Flight">The flight number, or "charter".</param>
+/// <param name="Phase">The client's flight phase: its log first, then its Flying page, then the website.</param>
+/// <param name="Penalties">The penalties and events the client has recorded so far, cleaned for speech.</param>
+/// <param name="Warnings">The penalty guard's warnings this flight, oldest first.</param>
+/// <param name="DestIcao">Where the client is flying to: its Flying page's destination (a diversion), else the booking's.</param>
+/// <param name="DistanceNm">From the simulator; null without a fresh sim frame or the destination in the nav database.</param>
+/// <param name="ScreenProblem">Why the client's window could not be read, or null.</param>
+public sealed record FsaInFlightInput(
+    string Flight,
+    string Dep,
+    string Arr,
+    string? Phase,
+    IReadOnlyList<string> Penalties,
+    IReadOnlyList<(DateTime Utc, string Text)> Warnings,
+    string DestIcao,
+    string DestName,
+    double? DistanceNm,
+    double? BearingTrue,
+    double? FuelKg,
+    double? SimRate,
+    double? MaxSimRate,
+    int? TouchdownFpm,
+    bool EndFlightAvailable,
+    string? ScreenProblem,
+    DateTime NowUtc);
+
+/// <summary>
+/// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
+/// phase, what the client has recorded against you, what FSA Companion has warned you about, how far to go, fuel,
+/// and the sim rate when it is raised. The client's own Flying page (speeds, altitudes, gear: its debug read-out) is
+/// not repeated; its buttons are on the tab as Flight actions. Pure, so it is tested without a client.
+/// </summary>
+public static class FsaInFlight
+{
+    /// <summary>How many guard warnings the list keeps, newest first.</summary>
+    public const int MaxWarningsShown = 3;
+
+    /// <summary>The hard-landing line the client uses (and the touchdown call-out already says).</summary>
+    public const int HardLandingFpm = 600;
+
+    public static string Status(FsaInFlightInput i)
+    {
+        string s = $"Flying {i.Flight}, {i.Dep} to {i.Arr}: {(string.IsNullOrWhiteSpace(i.Phase) ? "under way" : i.Phase)}. {PenaltyCount(i.Penalties.Count)}";
+        if (!SameIcao(i.DestIcao, i.Arr)) s += $" Diverting to {i.DestIcao}.";
+        if (i.EndFlightAvailable) s += " End flight is available.";
+        return s;
+    }
+
+    private static string PenaltyCount(int n) => n switch
+    {
+        0 => "No penalties or events so far.",
+        1 => "1 penalty or event so far.",
+        _ => $"{n} penalties or events so far.",
+    };
+
+    public static List<string> Lines(FsaInFlightInput i)
+    {
+        var lines = new List<string>
+        {
+            "Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase),
+        };
+
+        if (i.Penalties.Count == 0) lines.Add("Penalties and events: none so far");
+        else
+        {
+            lines.Add($"Penalties and events so far: {i.Penalties.Count}");
+            for (int n = 0; n < i.Penalties.Count; n++) lines.Add($"Penalty or event {n + 1}: {i.Penalties[n]}");
+        }
+
+        foreach (var (utc, text) in i.Warnings.Reverse().Take(MaxWarningsShown))
+            lines.Add($"Warning {Ago(i.NowUtc - utc)}: {text}");
+
+        string where = (SameIcao(i.DestIcao, i.Arr) ? "Destination " : "Diverting to ") + i.DestName;
+        if (i.DistanceNm is double d)
+        {
+            where += string.Create(CultureInfo.InvariantCulture, $": {d:N0} nautical miles");
+            if (i.BearingTrue is double b) where += string.Create(CultureInfo.InvariantCulture, $", bearing {Math.Round(b) % 360:000} degrees true");
+        }
+        lines.Add(where);
+
+        if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {f:N0} kg"));
+
+        if (i.SimRate is double r && r > 1.01)
+        {
+            string rate = string.Create(CultureInfo.InvariantCulture, $"Sim rate: {r:0.##} times");
+            if (i.MaxSimRate is double max && max > 0)
+                rate += string.Create(CultureInfo.InvariantCulture, $"; this route allows {max:0.##}") + (r > max + 0.01 ? ". Slow down the sim rate." : "");
+            lines.Add(rate);
+        }
+
+        if (i.TouchdownFpm is int td)
+        {
+            int rate = Math.Abs(td);
+            lines.Add($"Touchdown: {rate} feet per minute" + (rate > HardLandingFpm ? ", a hard landing" : ""));
+        }
+
+        if (i.EndFlightAvailable)
+            lines.Add("End flight is available: once parked with the parking brake set, press End flight in Flight actions.");
+
+        if (i.ScreenProblem != null)
+            lines.Add($"The client's screen could not be read ({i.ScreenProblem.TrimEnd('.')}), so penalties come from its log only.");
+        return lines;
+    }
+
+    /// <summary>
+    /// The penalties and events listed under "Penalties/Events:" on the client's Flying page, made speakable: the
+    /// "(in red)" marker dropped, blank or "None" lines dropped, a line that is one of the page's own figures
+    /// ("Landing Gear: Down", should the OCR run a figure into the list) dropped, and repeats dropped.
+    /// </summary>
+    public static List<string> PenaltiesFromPage(FsaPage page)
+    {
+        int start = page.Lines.ToList().FindIndex(l => l.Text.StartsWith("Penalties", StringComparison.OrdinalIgnoreCase));
+        var result = new List<string>();
+        if (start < 0) return result;
+        foreach (var line in page.Lines.Skip(start + 1))
+        {
+            if (line.Text.Contains(':') && FsaPageBuilder.KnownLabels.Contains(line.Label, StringComparer.OrdinalIgnoreCase)) continue;
+            string text = CleanPenalty(line.Text);
+            if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!result.Contains(text, StringComparer.OrdinalIgnoreCase)) result.Add(text);
+        }
+        return result;
+    }
+
+    internal static string CleanPenalty(string text) => Regex.Replace(text.Replace("(in red)", ""), @"\s{2,}", " ").Trim().TrimEnd('.');
+
+    /// <summary>The destination the client's Flying page shows ("Destination: LFPG"), or null.</summary>
+    public static string? DestinationFromPage(FsaPage page) =>
+        page.Lines.Select(l => Regex.Match(l.Text, @"^Destination:\s*([A-Z0-9]{3,4})\b")).FirstOrDefault(m => m.Success)?.Groups[1].Value;
+
+    /// <summary>The "Flight State:" value on the client's Flying page, or null.</summary>
+    public static string? PhaseFromPage(FsaPage page)
+    {
+        var line = page.Lines.FirstOrDefault(l => l.Label == "Flight State");
+        if (line == null) return null;
+        int colon = line.Text.IndexOf(':');
+        string v = colon >= 0 ? line.Text[(colon + 1)..].Trim() : "";
+        return v.Length > 0 ? v : null;
+    }
+
+    private static bool SameIcao(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    internal static string Ago(TimeSpan t) => t.TotalSeconds < 60 ? "just now"
+        : t.TotalMinutes < 2 ? "1 minute ago"
+        : t.TotalHours < 1 ? $"{(int)t.TotalMinutes} minutes ago"
+        : $"{(int)t.TotalHours} hour{((int)t.TotalHours == 1 ? "" : "s")} ago";
+}

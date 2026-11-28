@@ -1,0 +1,143 @@
+using FsaCompanion.Forms;
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Tests;
+
+public class FsaInFlightTests
+{
+    private static readonly DateTime Now = new(2026, 11, 28, 14, 0, 0, DateTimeKind.Utc);
+
+    private static FsaInFlightInput Input(
+        string? phase = "Cruise",
+        IReadOnlyList<string>? penalties = null,
+        IReadOnlyList<(DateTime, string)>? warnings = null,
+        string dest = "CYHZ",
+        double? dist = 123.4, double? brg = 45.2, double? fuel = 5432.6,
+        double? simRate = 1, double? maxSimRate = 4,
+        int? touchdown = null, bool endFlight = false, string? problem = null) =>
+        new("BVI3479", "KBOS", "CYHZ", phase, penalties ?? Array.Empty<string>(), warnings ?? Array.Empty<(DateTime, string)>(),
+            dest, dest == "CYHZ" ? "Halifax Stanfield (CYHZ)" : $"Elsewhere ({dest})", dist, brg, fuel, simRate, maxSimRate,
+            touchdown, endFlight, problem, Now);
+
+    [Fact]
+    public void Status_says_the_phase_and_that_nothing_is_recorded()
+    {
+        Assert.Equal("Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far.", FsaInFlight.Status(Input()));
+    }
+
+    [Fact]
+    public void Status_counts_penalties_and_names_a_diversion_and_end_flight()
+    {
+        Assert.Equal("Flying BVI3479, KBOS to CYHZ: Approach. 1 penalty or event so far.",
+            FsaInFlight.Status(Input("Approach", new[] { "Low altitude" })));
+        Assert.Equal("Flying BVI3479, KBOS to CYHZ: Landed. 2 penalties or events so far. Diverting to CYQM. End flight is available.",
+            FsaInFlight.Status(Input("Landed", new[] { "a", "b" }, dest: "CYQM", endFlight: true)));
+        Assert.Equal("Flying BVI3479, KBOS to CYHZ: under way. No penalties or events so far.", FsaInFlight.Status(Input(phase: null)));
+    }
+
+    [Fact]
+    public void A_quiet_cruise_reads_in_a_few_lines()
+    {
+        Assert.Equal(new[]
+        {
+            "Phase: Cruise",
+            "Penalties and events: none so far",
+            "Destination Halifax Stanfield (CYHZ): 123 nautical miles, bearing 045 degrees true",
+            "Fuel on board: 5,433 kg",
+        }, FsaInFlight.Lines(Input()));
+    }
+
+    [Fact]
+    public void Penalties_are_numbered_and_warnings_come_newest_first_three_at_most()
+    {
+        var warnings = new[]
+        {
+            (Now.AddMinutes(-40), "w1"), (Now.AddMinutes(-20), "w2"), (Now.AddMinutes(-5), "w3"), (Now.AddSeconds(-10), "w4"),
+        };
+        var lines = FsaInFlight.Lines(Input(penalties: new[] { "Hard landing", "Low altitude" }, warnings: warnings));
+        Assert.Equal("Penalties and events so far: 2", lines[1]);
+        Assert.Equal("Penalty or event 1: Hard landing", lines[2]);
+        Assert.Equal("Penalty or event 2: Low altitude", lines[3]);
+        Assert.Equal("Warning just now: w4", lines[4]);
+        Assert.Equal("Warning 5 minutes ago: w3", lines[5]);
+        Assert.Equal("Warning 20 minutes ago: w2", lines[6]);
+        Assert.DoesNotContain(lines, l => l.Contains("w1"));
+    }
+
+    [Fact]
+    public void Without_the_sim_the_destination_has_no_distance_and_there_is_no_fuel()
+    {
+        var lines = FsaInFlight.Lines(Input(dist: null, brg: null, fuel: null, simRate: null));
+        Assert.Contains("Destination Halifax Stanfield (CYHZ)", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith("Fuel"));
+    }
+
+    [Fact]
+    public void Sim_rate_shows_only_when_raised_and_says_when_it_is_over_the_limit()
+    {
+        Assert.DoesNotContain(FsaInFlight.Lines(Input(simRate: 1)), l => l.StartsWith("Sim rate"));
+        Assert.Contains("Sim rate: 4 times; this route allows 4", FsaInFlight.Lines(Input(simRate: 4)));
+        Assert.Contains("Sim rate: 8 times; this route allows 4. Slow down the sim rate.", FsaInFlight.Lines(Input(simRate: 8)));
+        Assert.Contains("Sim rate: 2 times", FsaInFlight.Lines(Input(simRate: 2, maxSimRate: null)));
+    }
+
+    [Fact]
+    public void Touchdown_end_flight_and_an_unreadable_screen_each_get_a_line()
+    {
+        var lines = FsaInFlight.Lines(Input(touchdown: -650, endFlight: true, problem: "Could not read the FS Airlines client's window."));
+        Assert.Contains("Touchdown: 650 feet per minute, a hard landing", lines);
+        Assert.Contains(lines, l => l.StartsWith("End flight is available"));
+        Assert.Equal("The client's screen could not be read (Could not read the FS Airlines client's window), so penalties come from its log only.", lines[^1]);
+        Assert.Contains("Touchdown: 230 feet per minute", FsaInFlight.Lines(Input(touchdown: -230)));
+    }
+
+    [Fact]
+    public void A_diversion_names_the_new_airport()
+    {
+        Assert.StartsWith("Diverting to Elsewhere (CYQM)", FsaInFlight.Lines(Input(dest: "CYQM"))[2]);
+    }
+
+    private static FsaWord W(string t, int x, int y, bool red = false) => new(t, x, y, Math.Max(6, t.Length * 6), 12, red);
+
+    [Fact]
+    public void Penalties_come_off_the_flying_page_clean()
+    {
+        var words = new[]
+        {
+            W("Flying", 300, 89),
+            W("Flight", 215, 177), W("State:", 250, 177), W("Cruise", 290, 177), W("Speed", 365, 177), W("(IAS):", 400, 177), W("280", 440, 177), W("knots", 465, 177),
+            W("Destination", 215, 195), W(":", 280, 195), W("LFPG", 290, 195), W("Speed", 365, 195), W("(GS):", 400, 195), W("300", 440, 195), W("knots", 465, 195),
+            W("Penalties/Events:", 215, 288),
+            W("Hard", 215, 306, red: true), W("landing", 245, 306, red: true),
+            W("Low", 215, 324, red: true), W("altitude", 240, 324, red: true),
+            W("Hard", 215, 342, red: true), W("landing", 245, 342, red: true),
+        };
+        var page = FsaPageBuilder.Build(words, Array.Empty<FsaControl>());
+        Assert.Equal("Flying", page.Title);
+        Assert.Equal(new[] { "Hard landing", "Low altitude" }, FsaInFlight.PenaltiesFromPage(page));
+        Assert.Equal("LFPG", FsaInFlight.DestinationFromPage(page));
+        Assert.Equal("Cruise", FsaInFlight.PhaseFromPage(page));
+    }
+
+    [Fact]
+    public void An_empty_penalty_list_and_figures_run_into_it_are_not_penalties()
+    {
+        var page = new FsaPage("Flying", Array.Empty<string>(), new[]
+        {
+            new FsaLine("Penalties/Events:", 288, 300, "Penalties/Events"),
+            new FsaLine("None", 306, 318, "None"),
+            new FsaLine("Landing Gear: Down", 324, 336, "Landing Gear"),
+            new FsaLine("Overspeed taxi (in red)", 342, 354, "Overspeed taxi"),
+        }, Array.Empty<FsaPageControl>());
+        Assert.Equal(new[] { "Overspeed taxi" }, FsaInFlight.PenaltiesFromPage(page));
+        Assert.Empty(FsaInFlight.PenaltiesFromPage(new FsaPage("Flying", Array.Empty<string>(), Array.Empty<FsaLine>(), Array.Empty<FsaPageControl>())));
+    }
+
+    [Fact]
+    public void Flight_actions_put_end_flight_divert_and_high_speed_first_and_exit_last()
+    {
+        var names = new[] { "Exit", "Options", "High Speed Approved", "Home", "Divert!", "End flight" };
+        Assert.Equal(new[] { "End flight", "Divert!", "High Speed Approved", "Options", "Home", "Exit" },
+            names.OrderBy(FsAirlinesForm.FlightActionRank).ToArray());
+    }
+}

@@ -31,6 +31,12 @@ public sealed class FsAirlinesService : IDisposable
     private string? _lastPhase;
     private HashSet<int> _lastControlIds = new();
     private readonly HashSet<string> _penaltiesSpoken = new(StringComparer.OrdinalIgnoreCase);
+    // this flight, for the Flight tab's In flight view (reset when a flight starts)
+    private readonly List<string> _logPenalties = new();
+    private readonly List<(DateTime Utc, string Text)> _warnings = new();
+    private int? _touchdownFpm;
+    private FsaPage? _flyingPage;
+    private bool _divertPageSeen;
     private DateTime _lastPenaltyScan = DateTime.MinValue;
     private DateTime _lastServerWarning = DateTime.MinValue;
     private bool _readingPage;
@@ -40,7 +46,7 @@ public sealed class FsAirlinesService : IDisposable
     private FsaPage? _lastOcrPage;
     private string _lastRelabelKey = "";
 
-    /// <summary>The client's open message box ("Abort flight?"), shown and answered in the window's Client tab.</summary>
+    /// <summary>The client's open message box ("Abort flight?"), shown and answered on the Flight tab.</summary>
     public FsaClientWindow.FsaDialog? CurrentDialog => _dialog;
 
     private FsaPage? _lastPage;
@@ -160,6 +166,7 @@ public sealed class FsAirlinesService : IDisposable
         _client = IntPtr.Zero;
         _dialog = null;
         _lastOcrPage = _lastPage = null;
+        _flyingPage = null;
         Guard.EndFlight();
         StopGuard();
         _lastPhase = null;
@@ -196,7 +203,7 @@ public sealed class FsAirlinesService : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>A message box the client opened is spoken once (its title, text and buttons); the Client tab
+    /// <summary>A message box the client opened is spoken once (its title, text and buttons); the Flight tab
     /// shows it and answers it. Until answered the client does nothing else.</summary>
     private IntPtr _answeredDialog;
 
@@ -211,7 +218,7 @@ public sealed class FsAirlinesService : IDisposable
         {
             string text = string.Join(". ", new[] { dlg.Title, dlg.Text }.Where(t => t.Length > 0).Distinct());
             string buttons = string.Join(" or ", dlg.Buttons.Select(b => b.label));
-            Say($"FS Airlines client asks: {text}. {buttons}. Answer it in the FS Airlines window, Client tab.");
+            Say($"FS Airlines client asks: {text}. {buttons}. Answer it on the Flight tab of FSA Companion.");
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -243,6 +250,7 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.FlightStarted:
                 Guard.StartFlight();
                 _penaltiesSpoken.Clear();
+                ResetFlightRecord();
                 _lastPhase = null;
                 StartGuard();
                 if (speak) Say("FS Airlines flight started.");
@@ -251,10 +259,11 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.Phase:
                 if (e.Text == _lastPhase) break;
                 _lastPhase = e.Text;
-                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); StartGuard(); }
+                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); }
                 if (speak) Say($"FS Airlines: {e.Text}.");
                 break;
             case FsaLogEventKind.Touchdown when e.Value is int vs:
+                _touchdownFpm = vs;
                 if (speak)
                 {
                     int rate = Math.Abs(vs);
@@ -272,6 +281,7 @@ public sealed class FsAirlinesService : IDisposable
                 Say("FS Airlines could not upload the report. Use Upload Report in the FS Airlines window.");
                 break;
             case FsaLogEventKind.Penalty:
+                if (!_logPenalties.Contains(e.Text, StringComparer.OrdinalIgnoreCase)) _logPenalties.Add(e.Text);
                 if (_penaltiesSpoken.Add(e.Text)) Say($"FS Airlines penalty: {e.Text}.");
                 break;
             case FsaLogEventKind.FlightAborted:
@@ -307,7 +317,11 @@ public sealed class FsAirlinesService : IDisposable
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
         var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,
             d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237, d.MaxGrossWeightLbs >= 300000);
-        foreach (var said in Guard.Process(sample)) _announcer.Announce(said);
+        foreach (var said in Guard.Process(sample))
+        {
+            _warnings.Add((DateTime.UtcNow, said));
+            _announcer.Announce(said);
+        }
     }
 
     // ---------------- reading the client's page ----------------
@@ -339,7 +353,8 @@ public sealed class FsAirlinesService : IDisposable
             });
             if (page == null) return null;
             _lastOcrPage = page;
-            if (page.Title == "Flying") page = WithSimFigures(page);
+            if (page.Title == "Divert") _divertPageSeen = true;
+            if (page.Title == "Flying") { _flyingPage = page; page = WithSimFigures(page); }
             _lastPage = page;
             _lastPageUtc = DateTime.UtcNow;
             string key = string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Name}"));
@@ -430,8 +445,58 @@ public sealed class FsAirlinesService : IDisposable
         _lastPenaltyScan = DateTime.UtcNow;
         var page = await ReadPageAsync(5000);
         if (page == null || !page.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase)) return;
-        foreach (var p in page.PenaltyLines)
+        foreach (var p in FsaInFlight.PenaltiesFromPage(page))
             if (_penaltiesSpoken.Add(p)) Say($"FS Airlines penalty: {p}.");
+    }
+
+    /// <summary>A new FS Airlines flight: forget the last one's penalties, warnings, touchdown and Flying page (so the
+    /// last flight's penalties never show before the client's page is read again).</summary>
+    private void ResetFlightRecord()
+    {
+        _logPenalties.Clear();
+        _warnings.Clear();
+        _touchdownFpm = null;
+        _flyingPage = null;
+        _divertPageSeen = false;
+        if (_lastOcrPage?.Title == "Flying") _lastOcrPage = _lastPage = null;
+    }
+
+    /// <summary>The client's End flight button is showing.</summary>
+    public bool EndFlightAvailable => _client != IntPtr.Zero && _lastControlIds.Contains(9);
+
+    /// <summary>
+    /// What the Flight tab's In flight view says. Penalties: the client's Flying page list when it has been read
+    /// this flight and lists any (the client's own record, what reaches the report), else the client's log. The
+    /// two word a penalty differently, so they are never merged (one penalty would be listed twice).
+    /// </summary>
+    public FsaInFlightInput InFlight(FsaBookedFlight b, string? screenProblem)
+    {
+        var page = _flyingPage;
+        var screenPenalties = page != null ? FsaInFlight.PenaltiesFromPage(page) : new List<string>();
+        var penalties = screenPenalties.Count > 0 ? screenPenalties : _logPenalties.ToList();
+        var db = _airports();
+        string dest = b.Arr;
+        // the Flying page's destination is read off the screen, and one misread letter is another real airport
+        // (LFPG, LFPC): it replaces the booked one only after the client's Divert page was open this flight, and
+        // only when the nav database (if there is one) knows it
+        if (_divertPageSeen && page != null && FsaInFlight.DestinationFromPage(page) is { } shown
+            && (db == null || db.GetAirport(shown) != null))
+            dest = shown;
+        var destApt = db?.GetAirport(dest);
+        bool fresh = LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 5;
+        var f = LastFrame ?? default;
+        double? dist = null, brg = null;
+        if (fresh && destApt != null && (f.Latitude != 0 || f.Longitude != 0))
+        {
+            dist = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, destApt.Latitude, destApt.Longitude);
+            brg = BearingTrue(f.Latitude, f.Longitude, destApt.Latitude, destApt.Longitude);
+        }
+        string? phase = _lastPhase ?? (page != null ? FsaInFlight.PhaseFromPage(page) : null) ?? b.InProgressState;
+        return new FsaInFlightInput(
+            b.IsCharter ? "charter" : b.Number, b.Dep, b.Arr, phase, penalties, _warnings.ToList(),
+            dest, AirportName(db, dest), dist, brg,
+            fresh ? f.FuelLbs * 0.45359237 : null, fresh ? f.SimRate : null, Guard.MaxSimRate,
+            _touchdownFpm, EndFlightAvailable, screenProblem, DateTime.UtcNow);
     }
 
     private void RelabelStatic()

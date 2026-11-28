@@ -28,6 +28,7 @@ public sealed partial class FsAirlinesForm
     private readonly System.Windows.Forms.Timer _flightRefreshTimer = new() { Interval = 2000 };
 
     private bool _hasFlight;
+    private bool _stagedFlying;
     private bool _flightKnown;
     private bool _refreshingFlight;
     private DateTime _lastFlightRefresh = DateTime.MinValue;
@@ -98,8 +99,12 @@ public sealed partial class FsAirlinesForm
     private void ApplyStage()
     {
         Control? focused = DeepFocused();
-        bool flying = _hasFlight && _svc.Booked?.InProgressState != null;
+        bool flying = IsFlying();
+        _stagedFlying = flying;
         _flightCol.SuspendLayout();
+        // the ready list is about getting ready; while flying it has nothing to say
+        _readyHeading.Visible = _readyList.Visible = !flying;
+        if (!flying && _inFlightView) SetInFlightView(false);   // the flight ended: the client's page shows in full again
         _bookPanel.Visible = !_hasFlight;
         _debriefPanel.Visible = !_hasFlight && _debriefShown;
         _bookedPanel.Visible = _hasFlight;
@@ -125,7 +130,7 @@ public sealed partial class FsAirlinesForm
     private string BookedStatus(FsaBookedFlight b)
     {
         string what = $"{(b.IsCharter ? "charter" : b.Number)}, {b.Dep} to {b.Arr}";
-        if (b.InProgressState != null) return $"Flying {what}: {b.InProgressState}.";
+        if (IsFlying()) return FsaInFlight.Status(_svc.InFlight(b, null));
         return $"Booked: {what}. " + (_svc.ClientRunning
             ? "When the ready list is clear, press Fly! in the client below."
             : "Start the FS Airlines client when you are ready to fly.");

@@ -155,6 +155,12 @@ public sealed partial class FsAirlinesForm : Form
     private readonly Label _pageHeading = Heading("Page");
     private readonly DisplayListBox _pageList = List("Page", 220);
     private readonly FlowLayoutPanel _clientControls = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 770 };
+    private readonly Label _clientHeading = Heading("FS Airlines client");
+    private readonly Label _controlsHeading = Heading("Controls on this page");
+    private readonly Label _pilotHeading = Heading("Pilot");
+    private readonly Label _inFlightHeading = Heading("In flight");
+    private readonly DisplayListBox _inFlightList = List("In flight", 200);
+    private bool _inFlightView;
     private string _clientSignature = "";
     private string _controlsKey = "";
     private string _lastTitle = "";
@@ -163,15 +169,87 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>The FSAirlines client's page, on the Flight tab while there is a flight and the client is open.</summary>
     private void BuildClientPanel(FlowLayoutPanel col)
     {
-        col.Controls.Add(Heading("FS Airlines client"));
+        col.Controls.Add(_inFlightHeading);
+        col.Controls.Add(_inFlightList);
+        col.Controls.Add(_clientHeading);
         col.Controls.Add(_clientStatus);
         col.Controls.Add(_pageHeading);
         col.Controls.Add(_pageList);
-        col.Controls.Add(Heading("Controls on this page"));
+        col.Controls.Add(_controlsHeading);
         col.Controls.Add(_clientControls);
-        col.Controls.Add(Heading("Pilot"));
+        col.Controls.Add(_pilotHeading);
         col.Controls.Add(_pilotList);
+        _inFlightHeading.Visible = _inFlightList.Visible = false;
     }
+
+    /// <summary>
+    /// While flying with the client on its Flying page, the client panel becomes the In flight view: the In flight
+    /// list and the client's buttons as Flight actions. The client's own page text (its debug read-out) and the
+    /// pilot panel are hidden, and the client status box too (the Flight status above says it all). Any other
+    /// client page during a flight (Divert, a fuel page, the report) shows in full, because the pilot works it.
+    /// Returns true when focus sat on a control this hid, so the caller can put it on the list now shown.
+    /// </summary>
+    private bool SetInFlightView(bool on)
+    {
+        if (on == _inFlightView) return false;
+        Control[] mirror = { _clientHeading, _clientStatus, _pageHeading, _pageList, _pilotHeading, _pilotList };
+        bool focusLost = (on ? mirror : new Control[] { _inFlightList }).Any(c => c.ContainsFocus);
+        _inFlightView = on;
+        foreach (var c in mirror) c.Visible = !on;
+        _inFlightHeading.Visible = _inFlightList.Visible = on;
+        _controlsHeading.Text = on ? "Flight actions" : "Controls on this page";
+        return focusLost;
+    }
+
+    /// <summary>Whether the client panel shows the In flight view for a client page with this title.</summary>
+    private bool WantsInFlightView(string? title) => IsFlying() && (string.IsNullOrEmpty(title) || title == "Flying");
+
+    /// <summary>A flight is under way: the client is on its Flying page (it shows it only after Fly!, a second or
+    /// so before its log says so), its log said so (the guard is active), or the website does.</summary>
+    private bool IsFlying() => _hasFlight && (_svc.Guard.FlightActive || _svc.Booked?.InProgressState != null
+                                              || (_svc.ClientRunning && _lastTitle == "Flying"));
+
+    /// <summary>Refreshes the In flight list and the Flight status from the service.</summary>
+    private void UpdateInFlight(string? screenProblem)
+    {
+        if (_svc.Booked is not { } b) return;
+        var input = _svc.InFlight(b, screenProblem);
+        var lines = FsaInFlight.Lines(input);
+        // the line the pilot is on is not rewritten while it is about the same thing (the screen reader would read
+        // it again every poll); it refreshes when they move off it
+        int sel = _inFlightList.SelectedIndex;
+        if (_inFlightList.Focused && sel >= 0 && sel < lines.Count && lines.Count == _inFlightList.Items.Count
+            && SameKind(lines[sel], _inFlightList.Items[sel] as string))
+            lines[sel] = _inFlightList.Items[sel] as string ?? lines[sel];
+        _inFlightList.SetLines(lines);
+        string status = FsaInFlight.Status(input);
+        if (_flightStatus.Text != status) _flightStatus.Text = status;
+    }
+
+    /// <summary>Two In flight lines about the same thing (the text before the colon matches).</summary>
+    private static bool SameKind(string a, string? b)
+    {
+        if (b == null) return false;
+        int ca = a.IndexOf(':'), cb = b.IndexOf(':');
+        return ca > 0 && cb > 0 && a[..ca] == b[..cb];
+    }
+
+    /// <summary>The client's buttons in the In flight view: End flight, Divert! and High Speed Approved first, Exit last.</summary>
+    internal static int FlightActionRank(string name) => name.Trim().ToLowerInvariant() switch
+    {
+        "end flight" => 0,
+        "divert!" => 1,
+        "high speed approved" => 2,
+        "exit" => 9,
+        _ => 5,
+    };
+
+    private List<FsaPageControl> OrderedControls(FsaPage page) =>
+        _inFlightView ? page.Controls.OrderBy(c => FlightActionRank(c.Name)).ToList() : page.Controls.ToList();
+
+    private string ControlsKey(FsaPage page, FsaClientWindow.FsaDialog? dialog) =>
+        (_inFlightView ? "fly|" : "") + (dialog != null ? $"dlg{dialog.Handle}|" : "")
+        + string.Join("|", OrderedControls(page).Select(c => $"{c.Control.Id}:{c.Control.Kind}:{c.Name}"));
 
     private DateTime _lastOcr = DateTime.MinValue;
     private IntPtr _shownDialog;
@@ -188,7 +266,7 @@ public sealed partial class FsAirlinesForm : Form
         _polling = true;
         try
         {
-            if (ClientPanelWanted() != _clientPanel.Visible)
+            if (ClientPanelWanted() != _clientPanel.Visible || IsFlying() != _stagedFlying)
             {
                 ApplyStage();
                 if (_hasFlight) _ = LoadReadyListAsync();   // its last line says whether the client is open
@@ -222,7 +300,15 @@ public sealed partial class FsAirlinesForm : Form
             if (IsDisposed) return;
             if (pageData == null)
             {
-                _clientStatus.Text = FsaOcr.Explain(_svc.Ocr.Problem);
+                string problem = FsaOcr.Explain(_svc.Ocr.Problem);
+                _clientStatus.Text = problem;
+                if (WantsInFlightView(null))
+                {
+                    // the client's screen cannot be read: the In flight view still has the sim and the client's log
+                    bool lost = SetInFlightView(true);
+                    UpdateInFlight(problem);
+                    if (lost) _inFlightList.Focus();
+                }
                 return;
             }
             ShowPage(pageData, dialogChanged);
@@ -236,6 +322,12 @@ public sealed partial class FsAirlinesForm : Form
         bool focusInClientTab = _tabs.SelectedIndex == FlightTab && _clientPanel.ContainsFocus;
         bool titleChanged = page.Title != _lastTitle;
         _lastTitle = page.Title;
+        if (IsFlying() != _stagedFlying) ApplyStage();   // the Flying page can be the first sign of the flight
+        bool inFlight = WantsInFlightView(page.Title);
+        bool focusLost = SetInFlightView(inFlight);
+        if (inFlight) UpdateInFlight(null);
+        DisplayListBox mainList = inFlight ? _inFlightList : _pageList;
+        if (focusLost) mainList.Focus();
         string title = page.Title.Length > 0 ? page.Title : "Page";
         var dialog = _svc.CurrentDialog;
         _clientStatus.Text = dialog != null
@@ -253,7 +345,7 @@ public sealed partial class FsAirlinesForm : Form
         _pageList.SetLines(lines);
         _pilotList.SetLines(page.Pilot.ToList());
 
-        string key = (dialog != null ? $"dlg{dialog.Handle}|" : "") + string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Control.Kind}:{c.Name}"));
+        string key = ControlsKey(page, dialog);
         int? focusedId = _clientControls.ContainsFocus ? FocusedClientControlId() : null;
         if (key != _controlsKey)
         {
@@ -262,7 +354,7 @@ public sealed partial class FsAirlinesForm : Form
             Control? again = focusedId is int id ? FindClientControl(id) : null;
             if (dialog != null && dialogChanged && focusInClientTab) _clientControls.Controls[0].Focus();
             else if (again != null) again.Focus();
-            else if (focusInClientTab && (titleChanged || focusedId != null || dialogChanged)) _pageList.Focus();
+            else if (focusInClientTab && (titleChanged || focusedId != null || dialogChanged)) mainList.Focus();
             _shownDialog = dialog?.Handle ?? IntPtr.Zero;
         }
         else UpdateClientControlValues(page);
@@ -299,7 +391,7 @@ public sealed partial class FsAirlinesForm : Form
         _clientControls.SuspendLayout();
         ClearClientControls();
         var dialog = _svc.CurrentDialog;
-        _controlsKey = (dialog != null ? $"dlg{dialog.Handle}|" : "") + string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Control.Kind}:{c.Name}"));
+        _controlsKey = ControlsKey(page, dialog);
         if (dialog != null)
         {
             string question = string.Join(". ", new[] { dialog.Title, dialog.Text }.Where(t => t.Length > 0).Distinct());
@@ -323,7 +415,7 @@ public sealed partial class FsAirlinesForm : Form
         }
         _clientValues.Clear();
         foreach (var pc in page.Controls) _clientValues[pc.Control.Id] = pc.Control.Text;
-        foreach (var pc in page.Controls)
+        foreach (var pc in OrderedControls(page))
         {
             var c = pc.Control;
             switch (c.Kind)
@@ -459,6 +551,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly TextBox _flightStatus = StatusBox("Flight status");
     private readonly DisplayListBox _flightList = List("Booked flight", 200);
     private readonly DisplayListBox _readyList = List("Ready list", 120);
+    private readonly Label _readyHeading = Heading("Ready list");
     private readonly DisplayListBox _briefingList = List("Briefing", 260);
     private FsaBriefing? _briefing;
 
@@ -467,7 +560,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         col.Controls.Add(Heading("Booked flight"));
         col.Controls.Add(_flightList);
-        col.Controls.Add(Heading("Ready list"));
+        col.Controls.Add(_readyHeading);
         col.Controls.Add(_readyList);
         col.Controls.Add(Heading("Briefing (from the FS Airlines website)"));
         col.Controls.Add(_briefingList);
