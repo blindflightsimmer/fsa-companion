@@ -609,6 +609,9 @@ public sealed partial class FsAirlinesForm : Form
     }
 
     /// <summary>Reads the booked flight and moves the Flight tab to its stage. One at a time.</summary>
+    private string? _onBoardLine;
+    private int _onBoardFor;
+
     private async Task RefreshFlightAsync()
     {
         if (_refreshingFlight) return;
@@ -659,12 +662,19 @@ public sealed partial class FsAirlinesForm : Form
         lines.Add(FormattableString.Invariant($"Cargo {FsaWeight.Text(b.CargoKg)}"));
         if (b.AircraftId > 0)
         {
-            var onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
-            if (onBoard.Ok && onBoard.Data != null)
+            // nothing is loaded or delivered in the air: during a flight the line read before it stands
+            if (_svc.Guard.FlightActive && _onBoardFor == b.AircraftId && _onBoardLine != null) lines.Add(_onBoardLine);
+            else
             {
-                var forHere = onBoard.Data.Where(p => p.Arrival == b.Arr).ToList();
-                lines.Add(onBoard.Data.Count == 0 ? "Packages on board: none"
-                    : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({FsaWeight.Text(onBoard.Data.Sum(p => p.SizeKg))}), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$"));
+                var onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
+                if (onBoard.Ok && onBoard.Data != null)
+                {
+                    var forHere = onBoard.Data.Where(p => p.Arrival == b.Arr).ToList();
+                    _onBoardLine = onBoard.Data.Count == 0 ? "Packages on board: none"
+                        : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({FsaWeight.Text(onBoard.Data.Sum(p => p.SizeKg))}), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$");
+                    _onBoardFor = b.AircraftId;
+                    lines.Add(_onBoardLine);
+                }
             }
         }
         if (_svc.Pilot is { } p) lines.Add($"You are at {p.Location}" + (p.Location != b.Dep ? $"; the flight departs {b.Dep}" : ""));
@@ -952,6 +962,13 @@ public sealed partial class FsAirlinesForm : Form
             if (login.Ok)
             {
                 var r = await _svc.PilotCallAsync(p => _svc.Api.GetBookableRoutesAsync(p));
+                // the schedule is kept a week; FS Airlines' bookable list (not counted) names a route it does not
+                // know: a flight added since, so the schedule is read in now
+                if (r.Ok && r.Data != null && _routes != null && r.Data.Any(x => _routes.All(y => y.Id != x.Id)))
+                {
+                    using var fresh = FsaCallGate.Fresh();
+                    _routes = await _svc.RoutesAsync(refresh: true);
+                }
                 if (r.Ok && r.Data != null) _bookable = FsaRouteDetails.FillFrom(r.Data, _routes);
                 else if (r.Status != "NOT FOUND") _bookStatus.Text = r.Explain() + ".";
                 if (r.Status == "NOT FOUND") _bookable = new List<FsaRoute>();
@@ -1301,6 +1318,8 @@ public sealed partial class FsAirlinesForm : Form
         _fleetAt = DateTime.UtcNow;
         if (_svc.HasLogin) await _svc.TypesAsync();   // exact variant names (one page, cached a week)
         _fleets = await _svc.FleetsAsync() ?? new List<FsaFleet>();
+        if (_fleet != null && _fleet.Any(a => a.FleetId > 0 && _fleets.All(f => f.Id != a.FleetId)))
+            _fleets = await _svc.FleetsAsync(refresh: true) ?? _fleets;   // a fleet added since the kept list
         if (_fleet == null) { _fleetStatus.Text = "Could not load the fleet from FS Airlines."; return; }
         if (_svc.Pilot == null && _svc.HasLogin) await _svc.EnsureLoginAsync();
         _fillingFleet = true;

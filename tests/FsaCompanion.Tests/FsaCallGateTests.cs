@@ -146,7 +146,7 @@ public class FsaCallGateTests
         DateTime? blocked = null;
         g.Blocked += until => blocked = until;
         await g.CallAsync("getRouteList", Args());
-        f.Now = f.Now.AddHours(7);   // the schedule is old now
+        f.Now = f.Now.AddDays(8);   // the schedule is old now
         f.Reply = (fn, a) => new("DEVELOPER RATE LIMIT EXCEEDED", null, null);
         var a = await g.CallAsync("getRouteList", Args());
         Assert.Equal("SUCCESS", a.Status);              // the old schedule rather than nothing
@@ -208,5 +208,54 @@ public class FsaCallGatePeekTests
         g.Forget("getFlightReports");
         Assert.Equal(new[] { "getFlightReports" }, heard);
         Assert.Equal(1, sent);
+    }
+}
+
+public class FsaFiledFlightMergeTests
+{
+    private static FsaApiClient Client() => new(() => (1, "k"));   // memory only; the tests never reach the network
+
+    [Fact]
+    public void A_filed_flight_from_the_airline_log_is_added_to_the_kept_history()
+    {
+        var api = Client();
+        var me = new Dictionary<string, string> { ["pilot_id"] = "7" };
+        api.Gate.ReplaceKept("getFlightReports", me, "[{\"id\":10,\"pilot_id\":7},{\"id\":4,\"pilot_id\":7}]", 5000);
+        api.Gate.ReplaceKept("getFlightReports", FsaApiClient.AirlineLogArgs,
+            "[{\"id\":13,\"pilot_id\":9},{\"id\":12,\"pilot_id\":7},{\"id\":11,\"pilot_id\":7},{\"id\":10,\"pilot_id\":7},{\"id\":3,\"pilot_id\":7}]", 2000);
+        api.MergeNewPilotFlights(7);
+        string merged = api.Gate.Peek("getFlightReports", me)!;
+        var ids = System.Text.Json.JsonDocument.Parse(merged).RootElement.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()).ToList();
+        Assert.Equal(new[] { 12, 11, 10, 4 }, ids);   // the two new ones on top, nobody else's, nothing twice
+        Assert.Equal(12, api.KeptNewestReportId(7));
+    }
+
+    [Fact]
+    public void Nothing_is_merged_without_a_kept_history()
+    {
+        var api = Client();
+        api.Gate.ReplaceKept("getFlightReports", FsaApiClient.AirlineLogArgs, "[{\"id\":12,\"pilot_id\":7}]", 2000);
+        api.MergeNewPilotFlights(7);
+        Assert.Null(api.Gate.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = "7" }));
+        Assert.Equal(12, api.KeptNewestReportId(7));   // the airline log still says which flight was newest
+    }
+
+    [Fact]
+    public void A_pilot_history_is_trusted_for_a_day_the_airline_log_for_an_hour()
+    {
+        Assert.Equal(TimeSpan.FromHours(24), FsaCallGate.Ttl("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = "7" }));
+        Assert.Equal(TimeSpan.FromHours(1), FsaCallGate.Ttl("getFlightReports", new Dictionary<string, string>()));
+    }
+
+    [Fact]
+    public void Forgetting_the_airline_log_keeps_the_pilot_history()
+    {
+        var api = Client();
+        var me = new Dictionary<string, string> { ["pilot_id"] = "7" };
+        api.Gate.ReplaceKept("getFlightReports", me, "[{\"id\":10}]", 5000);
+        api.Gate.ReplaceKept("getFlightReports", FsaApiClient.AirlineLogArgs, "[{\"id\":10,\"pilot_id\":7}]", 2000);
+        api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+        Assert.NotNull(api.Gate.Peek("getFlightReports", me));
+        Assert.Null(api.Gate.Peek("getFlightReports", FsaApiClient.AirlineLogArgs));
     }
 }

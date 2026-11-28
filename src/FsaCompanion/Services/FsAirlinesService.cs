@@ -83,6 +83,7 @@ public sealed class FsAirlinesService : IDisposable
             if (All("getRouteList")) _routesAt = DateTime.MinValue;
             if (All("getAircraftList")) _aircraftAt = DateTime.MinValue;
             if (All("getFlightReports")) _myFlightsAt = DateTime.MinValue;
+            if (All("getBookedFlights")) _noBookingAfterReport = false;   // the pilot booked or cancelled: read for real
         };
         // the shared key's allowance ran out: say once what still works; the gate answers from what it kept meanwhile
         Api.Gate.Blocked += until =>
@@ -338,7 +339,10 @@ public sealed class FsAirlinesService : IDisposable
                 _lastPhase = null;
                 StartGuard();
                 if (speak) Say("FS Airlines flight started.");
-                Api.Gate.Forget(FsaApiClient.BookingState);   // pressing Fly! moved the booking to the active flights
+                // pressing Fly! moves the booking to the active flights: the booking is already known, so it is
+                // marked in progress here rather than read again (twice) from FS Airlines
+                if (Booked != null) { Booked = Booked with { InProgressState = Booked.InProgressState ?? "in progress" }; StateChanged?.Invoke(this, EventArgs.Empty); }
+                else Api.Gate.Forget(FsaApiClient.BookingState);
                 _ = LoadBookedFlightForGuardAsync();
                 break;
             case FsaLogEventKind.Phase:
@@ -366,7 +370,12 @@ public sealed class FsAirlinesService : IDisposable
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
                 _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
                 Api.Gate.Forget(FsaApiClient.FlightState);
-                Api.Gate.Forget("getFlightReports");
+                // the airline's log is read again (the new flight is in it); the pilot's own history keeps, and
+                // the new flight is added to it from the log (NewestReportAsync), not fetched whole again
+                Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+                // the booking was used up by the flight: known without asking (until any real read, or a booking)
+                Booked = null;
+                _noBookingAfterReport = true;
                 if (speak) Say("FS Airlines report uploaded.");
                 if (S.FsAirlinesSpeakReport) _ = SpeakLatestReportAsync();
                 FlightReportUploaded?.Invoke();
@@ -881,9 +890,11 @@ public sealed class FsAirlinesService : IDisposable
         return _aircraft;
     }
 
-    public async Task<List<FsaFleet>?> FleetsAsync()
+    /// <param name="refresh">An aircraft belongs to a fleet the kept list does not name: read it again now.</param>
+    public async Task<List<FsaFleet>?> FleetsAsync(bool refresh = false)
     {
-        if (_fleets != null) return _fleets;
+        if (_fleets != null && !refresh) return _fleets;
+        using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetFleetListAsync();
         if (r.Ok) _fleets = r.Data;
         return _fleets;
@@ -895,9 +906,12 @@ public sealed class FsAirlinesService : IDisposable
         // While a flight is under way it cannot change except through the client's own log (aborted, or the report
         // filed), and each of those forgets it: the flight already read stands, at no cost to the shared allowance.
         if (Guard.FlightActive && Booked?.InProgressState != null && !FsaCallGate.IsFresh) return new("SUCCESS", Booked);
+        // straight after a filed report there is no booking, and that is known without asking (F5 still reads)
+        if (_noBookingAfterReport && !FsaCallGate.IsFresh) { Booked = null; return new("NOT FOUND", null, "You have no FS Airlines flight booked or in progress"); }
         var login = await EnsureLoginAsync();
         if (!login.Ok) return new(login.Status, null, login.Explain());
         var r = await Api.GetBookedFlightsAsync();
+        _noBookingAfterReport = false;   // a real read now says what is booked
         // "NOT FOUND" is how the API answers an EMPTY list (no bookings in the airline): carry on to the active flights
         if (!r.Ok && r.Status != "NOT FOUND") return new(r.Status, null, r.Explain());
         var mine = (r.Data ?? new()).FirstOrDefault(b => b.userId == Pilot!.PilotId);
@@ -916,8 +930,15 @@ public sealed class FsAirlinesService : IDisposable
         if (mine.number == null) { Booked = null; return new("NOT FOUND", null, "You have no FS Airlines flight booked or in progress"); }
         var routes = await RoutesAsync();
         bool charter = mine.number.Equals("CHARTER", StringComparison.OrdinalIgnoreCase);
-        var route = charter ? null : routes?.FirstOrDefault(x => x.Number == mine.number && x.Dep == mine.dep && x.Arr == mine.arr)
-                    ?? routes?.FirstOrDefault(x => x.Number == mine.number);
+        FsaRoute? Find(List<FsaRoute>? list) => charter ? null : list?.FirstOrDefault(x => x.Number == mine.number && x.Dep == mine.dep && x.Arr == mine.arr)
+                    ?? list?.FirstOrDefault(x => x.Number == mine.number);
+        var route = Find(routes);
+        if (route == null && !charter && routes != null)
+        {
+            // kept a week: a flight added to the schedule since is read in now
+            using var fresh = FsaCallGate.Fresh();
+            route = Find(routes = await RoutesAsync(refresh: true));
+        }
         var fleet = await AircraftAsync();
         var ac = fleet?.FirstOrDefault(a => a.Id == mine.acId);
         Booked = new FsaBookedFlight(mine.number, mine.dep, mine.arr, mine.pax, mine.eco, mine.bus, mine.first, mine.cargo, mine.acId, route, ac, inProgress);
@@ -962,6 +983,7 @@ public sealed class FsAirlinesService : IDisposable
     }
 
     private int _reportIdBeforeUpload;
+    private bool _noBookingAfterReport;
     private Task<FsaReportSummary?>? _newestReport;
 
     /// <summary>
@@ -980,12 +1002,23 @@ public sealed class FsAirlinesService : IDisposable
     {
         var login = await EnsureLoginAsync();
         if (!login.Ok) return null;
+        int me = login.Data!.PilotId;
+        // The airline's log (read after the flight for the competition anyway) carries the new flight: it is taken
+        // from there, and added to the kept history, instead of reading the pilot's whole history again.
         for (int attempt = 0; ; attempt++)
         {
-            var list = await Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
-            if (!list.Ok || list.Data is not { Count: > 0 } reports) return null;
-            if (reports[0].Id != _reportIdBeforeUpload || _reportIdBeforeUpload == 0 || attempt >= 3) return reports[0];
-            Api.Gate.Forget("getFlightReports");
+            var log = await Api.GetAirlineFlightsAsync(FsaApiClient.AirlineLogCount);
+            if (!log.Ok || log.Data == null) return null;
+            var mine = log.Data.FirstOrDefault(f => f.PilotId == me);
+            if (mine != null && (mine.Id != _reportIdBeforeUpload || _reportIdBeforeUpload == 0))
+            {
+                Api.MergeNewPilotFlights(me);
+                _myFlightsAt = DateTime.MinValue;
+                return new FsaReportSummary(mine.Id, mine.Number, mine.Dep, mine.Arr, "", mine.When, mine.AircraftType,
+                    mine.Rating, mine.Hours, mine.Passengers, mine.Distance);
+            }
+            if (attempt >= 3) return null;   // not listed yet: never present the previous flight as this one
+            Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
             await Task.Delay(5000);
         }
     }
@@ -1241,6 +1274,12 @@ public sealed class FsAirlinesService : IDisposable
         double Dbl(string n) => FsaApiClient.D(d, n);
         var ranks = await Api.GetRankNamesAsync();
         int rankId = FsaApiClient.I(d, "rank_id");
+        if (rankId > 0 && ranks.Data != null && !ranks.Data.ContainsKey(rankId))
+        {
+            // ranks are kept a week: a rank added since is read in now
+            using var fresh = FsaCallGate.Fresh();
+            ranks = await Api.GetRankNamesAsync();
+        }
         string rank = ranks.Data != null && ranks.Data.TryGetValue(rankId, out var rn) && rn.Length > 0 ? rn : Str("rank");
         double flights = Dbl("flights"), hours = Dbl("hours");
         var lines = new List<string>

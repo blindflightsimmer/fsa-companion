@@ -65,12 +65,14 @@ public sealed class FsaCallGate
     /// FS Airlines does not count).</summary>
     public static TimeSpan? Ttl(string function) => function switch
     {
-        "getRouteList" => TimeSpan.FromHours(6),        // the schedule; Add to schedule forgets it
-        "getFleetList" or "getRankList" or "getAirlineData" => TimeSpan.FromHours(24),
+        // the schedule, fleet names and ranks rarely change: kept a week, and read again AT ONCE when something
+        // turns up that they do not know (a bookable route, an aircraft's fleet, a rank): see the callers
+        "getRouteList" or "getFleetList" or "getRankList" => TimeSpan.FromDays(7),
+        "getAirlineData" => TimeSpan.FromHours(24),
         "getAircraftData" or "getReportDetail" => TimeSpan.FromDays(30),   // a type's data, a filed report: never change
         // The pilot's own state changes only through the pilot: booking, cancelling or moving here, Fly! and the
-        // filed report in the client's log — and each of those forgets these (FsaApiClient.FlightState). The time
-        // limit only catches what happened elsewhere (a booking on the website); Refresh or F5 reads at once.
+        // filed report in the client's log, and each of those updates or forgets it. The time limit only catches
+        // what happened elsewhere (a booking on the website); Refresh or F5 reads at once.
         "getBookedFlights" or "getActiveFlights" or "getPilotStatus" => TimeSpan.FromMinutes(30),
         "getPilotData" => TimeSpan.FromHours(1),
         "getAircraftList" => TimeSpan.FromMinutes(30),  // other pilots move aircraft; booking checks availability live
@@ -80,6 +82,11 @@ public sealed class FsaCallGate
         "getAircraftPackages" => TimeSpan.FromHours(1),           // loading and the filed report forget it
         _ => null,   // pilotLogin, bookFlight, cancelFlight, transferPilot, getTransferCost, getBookable*
     };
+
+    /// <summary>The trust time for this exact call: a pilot's OWN flight history changes only when they file a
+    /// flight, and the filed flight is added to it (FsaApiClient.MergeNewPilotFlights), so it is kept a day.</summary>
+    public static TimeSpan? Ttl(string function, IDictionary<string, string> args) =>
+        function == "getFlightReports" && args.ContainsKey("pilot_id") ? TimeSpan.FromHours(24) : Ttl(function);
 
     /// <summary>Within the returned scope, reads skip kept answers older than <see cref="FreshEnough"/>.</summary>
     public static IDisposable Fresh()
@@ -106,7 +113,7 @@ public sealed class FsaCallGate
     public async Task<Answer> CallAsync(string function, IDictionary<string, string> args)
     {
         Answered++;
-        var ttl = Ttl(function);
+        var ttl = Ttl(function, args);
         if (ttl == null) return await SendAsync(function, args);   // never kept, never held back
         int count = args.TryGetValue("count", out var c) && int.TryParse(c, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
         string key = Key(function, args);
@@ -180,6 +187,25 @@ public sealed class FsaCallGate
                         try { File.Delete(file); } catch (IOException) { }
         }
         Forgotten?.Invoke(functions);
+    }
+
+    /// <summary>Forgets one call's kept answer (one list, not every list of that function).</summary>
+    public void ForgetKey(string function, IDictionary<string, string> args)
+    {
+        string key = Key(function, args);
+        lock (_lock)
+        {
+            _kept.Remove(key);
+            if (_folder != null) try { File.Delete(PathFor(key)); } catch (IOException) { }
+        }
+        Forgotten?.Invoke(new[] { function });
+    }
+
+    /// <summary>Replaces one call's kept answer with what the caller knows to be current (a filed flight added to
+    /// the pilot's history), as if FS Airlines had just answered it.</summary>
+    public void ReplaceKept(string function, IDictionary<string, string> args, string dataJson, int count)
+    {
+        lock (_lock) Put(Key(function, args), new Entry("SUCCESS", dataJson, count, _now()));
     }
 
     /// <summary>Forgets everything (a different airline or key).</summary>

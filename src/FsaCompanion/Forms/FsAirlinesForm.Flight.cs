@@ -301,10 +301,19 @@ public sealed partial class FsAirlinesForm
     /// already flies those two airports (whatever the flight number); Add to schedule only when it does not AND this
     /// pilot may add routes — shown also while that is unknown (the check failed), when pressing it explains.
     /// </summary>
+    private readonly HashSet<string> _scheduleCheckedFor = new(StringComparer.OrdinalIgnoreCase);
+
     private async Task<string> UpdateTripActionsAsync(TripActions t, SimBriefPlan trip)
     {
         var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
         t.Matches = FsaPlanMatch.ScheduledFlights(trip, routes);
+        // the schedule is kept a week: before saying the airline does not fly this, read it again (once a session
+        // per pair of airports), so a flight another manager added since is offered, not added a second time
+        if (t.Matches.Count == 0 && _scheduleCheckedFor.Add(trip.Origin + ">" + trip.Destination))
+        {
+            using var fresh = FsaCallGate.Fresh();
+            t.Matches = FsaPlanMatch.ScheduledFlights(trip, await _svc.RoutesAsync(refresh: true) ?? routes);
+        }
         bool scheduled = t.Matches.Count > 0;
         var (form, formError) = _svc.HasLogin ? await _svc.RouteFormAsync() : (null, "no sign-in");
         bool mayAdd = form != null || formError != null && _svc.HasLogin;

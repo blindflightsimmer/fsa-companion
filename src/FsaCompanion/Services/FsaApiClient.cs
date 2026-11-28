@@ -37,18 +37,56 @@ public sealed class FsaApiClient
     /// <summary>What loading packages changes: what the aircraft carries, what is left here, the booked load.</summary>
     public static readonly string[] PackageState = { "getAircraftPackages", "getAirportPackageSummary", "getBookedFlights", "getActiveFlights" };
 
+    /// <summary>
+    /// After a flight is filed: the pilot's flights at the top of the airline's log that the kept history does not
+    /// have yet are added to it, so the whole history is not fetched again (5,000 flights) for one new flight.
+    /// Needs both lists kept; does nothing otherwise (the history is then fetched when next needed).
+    /// </summary>
+    public void MergeNewPilotFlights(int pilotId)
+    {
+        var mine = new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) };
+        string? hist = Gate.Peek("getFlightReports", mine), log = Gate.Peek("getFlightReports", new Dictionary<string, string>());
+        if (hist == null || log == null) return;
+        try
+        {
+            using var h = JsonDocument.Parse(hist);
+            using var l = JsonDocument.Parse(log);
+            if (h.RootElement.ValueKind != JsonValueKind.Array || l.RootElement.ValueKind != JsonValueKind.Array) return;
+            var known = h.RootElement.EnumerateArray().Select(r => I(r, "id")).ToHashSet();
+            var added = new List<string>();
+            foreach (var r in l.RootElement.EnumerateArray().Where(r => I(r, "pilot_id") == pilotId))
+            {
+                if (known.Contains(I(r, "id"))) break;   // newest first: everything after this is already there
+                added.Add(r.GetRawText());
+            }
+            if (added.Count == 0) return;
+            string merged = "[" + string.Join(",", added.Concat(h.RootElement.EnumerateArray().Select(r => r.GetRawText()))) + "]";
+            Gate.ReplaceKept("getFlightReports", mine, merged, PilotHistoryCount);
+            Log.Info("fsairlines", $"added {added.Count} filed flight(s) to the kept history");
+        }
+        catch (JsonException) { }
+    }
+
     /// <summary>The id of the newest report kept for this pilot, without asking FS Airlines (0 when none is kept).</summary>
     public int KeptNewestReportId(int pilotId)
     {
-        string? json = Gate.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) });
-        if (json == null) return 0;
-        try
+        // the pilot's own history, or failing that their newest flight in the kept airline log
+        int Newest(string? json, bool filter)
         {
-            using var d = JsonDocument.Parse(json);
-            return Rows(d.RootElement).Select(r => I(r, "id")).FirstOrDefault();
+            if (json == null) return 0;
+            try
+            {
+                using var d = JsonDocument.Parse(json);
+                return Rows(d.RootElement).Where(r => !filter || I(r, "pilot_id") == pilotId).Select(r => I(r, "id")).FirstOrDefault();
+            }
+            catch (JsonException) { return 0; }
         }
-        catch (JsonException) { return 0; }
+        return Math.Max(Newest(Gate.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) }), false),
+                        Newest(Gate.Peek("getFlightReports", new Dictionary<string, string>()), true));
     }
+
+    /// <summary>The airline's flight log as kept (no pilot id): forgetting it alone keeps the pilot's history.</summary>
+    public static readonly Dictionary<string, string> AirlineLogArgs = new();
 
     /// <summary>Keeps, shares and holds back calls: the developer key's daily allowance is shared by every copy.</summary>
     public FsaCallGate Gate { get; }
