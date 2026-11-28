@@ -750,8 +750,8 @@ public sealed partial class FsAirlinesForm : Form
         var buttons = Row();
         var book = new Button { Text = "&Book selected flight", AutoSize = true };
         book.Click += async (_, _) => await BookSelectedAsync();
-        var move = new Button { Text = "&Move me to the departure airport", AutoSize = true };
-        move.Click += async (_, _) => await TransferAsync(SelectedRoute()?.Dep);
+        var move = _moveToDeparture;
+        move.Click += async (_, _) => { await TransferAsync(SelectedRoute()?.Dep); UpdateMoveButtons(); if (!_moveToDeparture.Visible) _routeList.Focus(); };
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => await LoadRoutesAsync(refresh: true);
         buttons.Controls.Add(book); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
@@ -796,6 +796,22 @@ public sealed partial class FsAirlinesForm : Form
             c.SelectedIndexChanged += (_, _) => { if (!_fillingBook) { if (c == _from) FillToAndCountry(); ApplyRouteFilter(); } };
         _bookableOnly.CheckedChanged += async (_, _) => await LoadRoutesAsync();
         _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await BookSelectedAsync(); } };
+        _routeList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
+    }
+
+    private readonly Button _moveToDeparture = new() { Text = "&Move me to the departure airport", AutoSize = true, Visible = false };
+    private readonly Button _moveToAircraft = new() { Text = "&Move me to this aircraft", AutoSize = true, Visible = false };
+
+    /// <summary>The two Move buttons show only when there is somewhere to move to: the selected flight departs, or
+    /// the selected aircraft is parked, away from where FS Airlines has the pilot. Where the pilot is not known yet
+    /// they show, and the move itself says "You are already at …".</summary>
+    private void UpdateMoveButtons()
+    {
+        string? here = _svc.Pilot?.Location;
+        static bool Away(string? there, string? here) =>
+            !string.IsNullOrEmpty(there) && (string.IsNullOrEmpty(here) || !string.Equals(there, here, StringComparison.OrdinalIgnoreCase));
+        _moveToDeparture.Visible = Away(SelectedRoute()?.Dep, here);
+        _moveToAircraft.Visible = Away(SelectedAircraft()?.Location, here);
     }
 
     private FsaRoute? SelectedRoute() =>
@@ -812,7 +828,7 @@ public sealed partial class FsAirlinesForm : Form
             if (login.Ok)
             {
                 var r = await _svc.PilotCallAsync(p => _svc.Api.GetBookableRoutesAsync(p));
-                if (r.Ok) _bookable = r.Data;
+                if (r.Ok && r.Data != null) _bookable = FsaRouteDetails.FillFrom(r.Data, _routes);
                 else if (r.Status != "NOT FOUND") _bookStatus.Text = r.Explain() + ".";
                 if (r.Status == "NOT FOUND") _bookable = new List<FsaRoute>();
             }
@@ -891,6 +907,7 @@ public sealed partial class FsAirlinesForm : Form
             $"{r.Number}, {FsAirlinesService.AirportName(db, r.Dep)} to {FsAirlinesService.AirportName(db, r.Arr)}, " +
             $"{Hhmm(r.DepTime)} to {Hhmm(r.ArrTime)}, {Duration(r.DurationMinutes)}, {DaysText(r.Days)}").ToList());
         _routeList.AccessibleName = $"Routes, {_shownRoutes.Count} found";
+        UpdateMoveButtons();
         if (_bookStatus.Text.StartsWith("Loading")) _bookStatus.Text = _bookableOnly.Checked && _bookable != null
             ? $"{_shownRoutes.Count} flights you can book." : $"{_shownRoutes.Count} routes.";
     }
@@ -1089,8 +1106,9 @@ public sealed partial class FsAirlinesForm : Form
             _preferAircraftId = a.Id;
             ShowFlightsFrom(a.Location);
         };
-        var move = new Button { Text = "&Move me to this aircraft", AutoSize = true };
-        move.Click += async (_, _) => await TransferAsync(SelectedAircraft()?.Location);
+        var move = _moveToAircraft;
+        move.Click += async (_, _) => { await TransferAsync(SelectedAircraft()?.Location); UpdateMoveButtons(); if (!_moveToAircraft.Visible) _fleetList.Focus(); };
+        _fleetList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
         var charterThis = new Button { Text = "&Charter with this aircraft", AutoSize = true };
         charterThis.Click += async (_, _) =>
         {
@@ -1176,6 +1194,7 @@ public sealed partial class FsAirlinesForm : Form
             FormattableString.Invariant($"{a.Registration}, {_svc.TypeName(a)}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, at {a.Location}, condition {a.Condition:0} percent") +
             (fleetNames.TryGetValue(a.FleetId, out var fn) ? $", {fn}" : "")).ToList());
         _fleetList.AccessibleName = $"Aircraft, {_shownAircraft.Count} found";
+        UpdateMoveButtons();
     }
 
     private async Task ShowAircraftDetailsAsync()

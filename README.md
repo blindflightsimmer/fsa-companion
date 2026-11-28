@@ -107,7 +107,7 @@ The first thing below the status is **How do you want to book**. It has three ch
 
 Every button that uses your plan reads it again from SimBrief first, so a plan you have just made is always the one used. If your new plan is for different airports, the buttons change to match it and you are told; press again.
 
-**Airline schedule** lists the airline's flights you can book from where you are. Filter them by departure, destination, country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost.
+**Airline schedule** lists the airline's flights you can book from where you are. Filter them by departure, destination, destination country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost; it appears only when the selected flight leaves from somewhere else.
 
 **Charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes.
 
@@ -181,7 +181,7 @@ The Fleet tab lists the airline's aircraft by exact type, for example Airbus A35
 
 - **Book a flight with this aircraft** opens Airline schedule on the Flight tab with flights from that aircraft's airport, and when you book one, the aircraft list starts on that aircraft.
 - **Charter with this aircraft** opens the Charter choice on the Flight tab with that aircraft selected.
-- **Move me to this aircraft** moves you to where it is parked, after telling you the cost.
+- **Move me to this aircraft** moves you to where it is parked, after telling you the cost. It appears only when the aircraft is somewhere else.
 
 ### Logbook
 

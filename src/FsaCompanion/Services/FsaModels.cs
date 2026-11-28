@@ -22,6 +22,30 @@ public sealed record FsaRoute(int Id, string Number, string Dep, string DepCount
     }
 }
 
+/// <summary>
+/// getBookableRoutes answers with less than getRouteList: no countries, no operating days and no aircraft types
+/// (measured 2026-11-28: number, dep, arr, deptime, arrtime, id, state, simrate, flighttype, training, price, list,
+/// ac_id). Without them the Destination country list was empty and "Operating today" let every flight through.
+/// </summary>
+public static class FsaRouteDetails
+{
+    /// <summary>Each bookable route with the details the full route list carries for it (matched by route id),
+    /// keeping its own values where it has them. A route the full list lacks is kept as it is.</summary>
+    public static List<FsaRoute> FillFrom(IEnumerable<FsaRoute> bookable, IEnumerable<FsaRoute>? all)
+    {
+        var byId = all?.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First()) ?? new Dictionary<int, FsaRoute>();
+        return bookable.Select(b => byId.TryGetValue(b.Id, out var full)
+            ? b with
+            {
+                DepCountry = b.DepCountry.Length > 0 ? b.DepCountry : full.DepCountry,
+                ArrCountry = b.ArrCountry.Length > 0 ? b.ArrCountry : full.ArrCountry,
+                Days = b.Days.Length > 0 ? b.Days : full.Days,
+                AircraftTypes = b.AircraftTypes.Length > 0 ? b.AircraftTypes : full.AircraftTypes,
+            }
+            : b).ToList();
+    }
+}
+
 /// <summary>An aircraft of the airline (<c>getAircraftList</c> / <c>getBookableAircraft</c>).</summary>
 public sealed record FsaAircraft(int Id, string Icao, string Registration, string Name, string Location,
     double Condition, int FleetId, double FuelKg, int Status, DateTime? LastMaintenance, int TypeId = 0);
