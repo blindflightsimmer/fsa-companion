@@ -230,6 +230,8 @@ Everything above is worked out from the airline's flight reports, so every pilot
 - **The first time you start FSA Companion in a new week**: last week's winners and the airline's total to beat.
 - **Every start**: who has passed you in this week's standings since you last looked, and your week streak.
 
+When there is a recap or someone has passed you, the start-up news also comes up in a **Friendly competition** window, a few seconds after the welcome has been spoken, with your streak included. A streak on its own is only spoken. As after a flight, if FSA Companion is not in front, the news is spoken and the window waits until you next bring FSA Companion up.
+
 Personal bests and firsts wait until you have a few flights on record, so a new pilot's every flight is not a record. Turn the speech and the window off on the General tab of Settings; the tabs show it all either way.
 
 ### Packages
@@ -274,7 +276,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Speech output**: your screen reader, or Windows speech.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
 - **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
-- **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight (in a window), and the Monday recap and who passed you at start. On by default: see [The friendly competition](#the-friendly-competition).
+- **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).
 - **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 

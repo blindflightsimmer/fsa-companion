@@ -86,7 +86,7 @@ public sealed partial class FsAirlinesForm
         Activated += (_, _) =>
         {
             if (_pendingPolicyExitNote != null) BeginInvoke(new Action(ShowPolicyExitNote));
-            else if (_pendingCompetitionNews != null) BeginInvoke(new Action(ShowCompetitionNews));
+            else if (_notices.Count > 0) BeginInvoke(new Action(ShowNextNotice));
         };
         _svc.FlightReportUploaded += () => OnUi(async () =>
         {
@@ -106,16 +106,38 @@ public sealed partial class FsAirlinesForm
         MessageBox.Show(this, text, "FS Airlines client exited: airline policy", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    private List<string>? _pendingCompetitionNews;
+    private readonly Queue<(string Title, string ListName, List<string> Lines)> _notices = new();
+    private bool _showingNotice;
 
-    /// <summary>The after-flight competition news as a window of lines, so none of it is lost to speech the pilot
-    /// talked over or missed. Waits behind the policy-exit note, which matters more.</summary>
-    private void ShowCompetitionNews()
+    /// <summary>
+    /// News worth reading line by line (the competition's after-flight news and start-up recap) as a window. Shown
+    /// at once, and true returned, only when this window is in front with no other dialog; otherwise it waits for
+    /// the window to be opened next, never over the simulator, and false tells the caller to speak it meanwhile.
+    /// Notices wait behind the policy-exit note and the update offer, and show one after another.
+    /// </summary>
+    public bool PostNotice(string title, string listName, List<string> lines)
     {
-        if (_pendingCompetitionNews is not { } lines || IsDisposed || _pendingPolicyExitNote != null) return;
-        _pendingCompetitionNews = null;
-        using var dlg = new FsaNoticeDialog("Friendly competition", "Your flight in the competition", lines);
-        dlg.ShowDialog(this);
+        if (IsDisposed || lines.Count == 0) return false;
+        _notices.Enqueue((title, listName, lines));
+        if (GetForegroundWindow() != Handle || NoticeBlocked) return false;
+        BeginInvoke(new Action(ShowNextNotice));
+        return true;
+    }
+
+    private bool NoticeBlocked => _showingNotice || _offeringUpdate || _pendingPolicyExitNote != null;
+
+    private void ShowNextNotice()
+    {
+        if (IsDisposed || NoticeBlocked || _notices.Count == 0) return;
+        var (title, listName, lines) = _notices.Dequeue();
+        _showingNotice = true;
+        try
+        {
+            using var dlg = new FsaNoticeDialog(title, listName, lines);
+            dlg.ShowDialog(this);
+        }
+        finally { _showingNotice = false; }
+        if (_notices.Count > 0 && !IsDisposed) BeginInvoke(new Action(ShowNextNotice));
     }
 
     private void OnUi(Action a)
@@ -532,7 +554,7 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>
     /// After a flight, the friendly competition (FsaCompetition.FlightNews): places climbed, the airline's goal, the
-    /// streak, personal bests, firsts and milestones. Shown in a window when the setting is on (ShowCompetitionNews), and
+    /// streak, personal bests, firsts and milestones. Shown in a window when the setting is on (PostNotice), and
     /// remembered for "who passed you" at the next start. Falls back to the plain week line when the flight is not
     /// in the airline's log yet.
     /// </summary>
@@ -555,12 +577,8 @@ public sealed partial class FsAirlinesForm
             state.Save();
             // shown as a window of lines: at once when this window is in front (the screen reader reads it, so nothing
             // is spoken as well), else spoken now and shown when the window is next opened, never over the simulator
-            if (news.Count > 0 && Settings.SpeakCompetitionNews)
-            {
-                _pendingCompetitionNews = news;
-                if (GetForegroundWindow() == Handle) BeginInvoke(new Action(ShowCompetitionNews));
-                else _announcer.AnnounceWithQueue(string.Join(" ", news));
-            }
+            if (news.Count > 0 && Settings.SpeakCompetitionNews && !PostNotice("Friendly competition", "Your flight in the competition", news))
+                _announcer.AnnounceWithQueue(string.Join(" ", news));
             return news.Count > 0 ? news : await YourWeekAsync();
         }
         catch (Exception ex)

@@ -127,8 +127,9 @@ internal sealed class CompanionApp
 
     /// <summary>
     /// At start-up, the friendly competition (FsaCompetition): the first start of a week recaps last week's winners
-    /// and sets this week's target, then who passed the pilot since they last looked, then their week streak. The
-    /// standings are remembered afterwards (CompetitionState), and the recap is marked said only when it was spoken.
+    /// and sets this week's target, then who passed the pilot since they last looked, then their week streak. With the
+    /// recap or a pass among them they come up in a window (PostNotice) once the start-up speech is over; a streak
+    /// alone is only spoken. The standings are remembered afterwards (CompetitionState).
     /// </summary>
     private async Task AnnounceCompetitionAsync()
     {
@@ -145,12 +146,13 @@ internal sealed class CompanionApp
             var state = CompetitionState.Load();
             var said = new List<string>();
             bool speak = SettingsManager.Current.SpeakCompetitionNews;
+            bool major = false;   // the recap or a pilot passing you: worth a window, not just a sentence
             if (speak && state.RecapWeek != FsaCompetition.WeekKey(now))
             {
-                if (FsaCompetition.Recap(airline.Data, now) is { } recap) said.Add(recap);
+                if (FsaCompetition.Recap(airline.Data, now) is { } recap) { said.Add(recap); major = true; }
                 state.RecapWeek = FsaCompetition.WeekKey(now);
             }
-            if (FsaCompetition.PassedYou(airline.Data, me, state.SnapshotWeek, state.BehindMe, now) is { } passed) said.Add(passed);
+            if (FsaCompetition.PassedYou(airline.Data, me, state.SnapshotWeek, state.BehindMe, now) is { } passed) { said.Add(passed); major = true; }
             if (mine != null)
             {
                 var (weeks, flown) = FsaCompetition.WeekStreak(mine.Where(f => f.When != null).Select(f => f.When!.Value), now);
@@ -158,7 +160,13 @@ internal sealed class CompanionApp
             }
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(airline.Data, me, now);
             state.Save();
-            if (speak && said.Count > 0 && !_form.IsDisposed) _announcer.AnnounceWithQueue(string.Join(" ", said));
+            if (!speak || said.Count == 0 || _form.IsDisposed) return;
+            if (!major) { _announcer.AnnounceWithQueue(string.Join(" ", said)); return; }   // a streak alone is just spoken
+            // a window opening cuts off the screen reader, so let the welcome and the other start-up lines finish first
+            for (int i = 0; i < 30 && _announcer.QueuedAnnouncementCount > 0; i++) await Task.Delay(500);
+            await Task.Delay(4000);
+            if (_form.IsDisposed) return;
+            if (!_form.PostNotice("Friendly competition", "This week's competition", said)) _announcer.AnnounceWithQueue(string.Join(" ", said));
         }
         catch (Exception ex) { Log.Warn("Competition", ex.Message); }
     }

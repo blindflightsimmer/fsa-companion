@@ -21,7 +21,7 @@ public sealed class SettingsForm : Form
     };
     private readonly CheckBox _updates = new() { Text = "Check for a new version when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location and who leads the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
-    private readonly CheckBox _competition = new() { Text = "Speak and show the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
+    private readonly CheckBox _competition = new() { Text = "Speak and show the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts, in a window as well", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly TextBox _navPath = new() { Width = 420, AccessibleName = "Navigation database file (blank to find it automatically)" };
     private readonly Button _browse = new() { Text = "&Browse...", AutoSize = true };
     private readonly TextBox _navStatus = new() { Width = 520, ReadOnly = true, AccessibleName = "Navigation database status" };

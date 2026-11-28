@@ -130,6 +130,8 @@ public sealed partial class FsAirlinesForm
         _offeringUpdate = true;
         try
         {
+            while (_showingNotice && !IsDisposed) await Task.Delay(500);   // never on top of a notice being read
+            if (IsDisposed) return;
             bool canInstall = r.ZipUrl.Length > 0 && AutoUpdater.CanWriteInstallFolder();
             if (!canInstall)
             {
@@ -156,7 +158,11 @@ public sealed partial class FsAirlinesForm
                     "Update not installed", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 Open(UpdateChecker.ReleasesPage);
         }
-        finally { _offeringUpdate = false; }
+        finally
+        {
+            _offeringUpdate = false;
+            if (!IsDisposed && _notices.Count > 0 && GetForegroundWindow() == Handle) BeginInvoke(new Action(ShowNextNotice));
+        }
     }
 
     private static void Open(string target)
