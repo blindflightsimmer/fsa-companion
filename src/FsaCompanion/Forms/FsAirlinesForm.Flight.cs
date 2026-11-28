@@ -83,7 +83,11 @@ public sealed partial class FsAirlinesForm
             if (GetForegroundWindow() == Handle) ShowPolicyExitNote();
             _ = RefreshFlightAsync();
         });
-        Activated += (_, _) => { if (_pendingPolicyExitNote != null) BeginInvoke(new Action(ShowPolicyExitNote)); };
+        Activated += (_, _) =>
+        {
+            if (_pendingPolicyExitNote != null) BeginInvoke(new Action(ShowPolicyExitNote));
+            else if (_pendingCompetitionNews != null) BeginInvoke(new Action(ShowCompetitionNews));
+        };
         _svc.FlightReportUploaded += () => OnUi(async () =>
         {
             _debriefShown = true;
@@ -100,6 +104,18 @@ public sealed partial class FsAirlinesForm
         if (_pendingPolicyExitNote is not { } text || IsDisposed) return;
         _pendingPolicyExitNote = null;
         MessageBox.Show(this, text, "FS Airlines client exited: airline policy", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private List<string>? _pendingCompetitionNews;
+
+    /// <summary>The after-flight competition news as a window of lines, so none of it is lost to speech the pilot
+    /// talked over or missed. Waits behind the policy-exit note, which matters more.</summary>
+    private void ShowCompetitionNews()
+    {
+        if (_pendingCompetitionNews is not { } lines || IsDisposed || _pendingPolicyExitNote != null) return;
+        _pendingCompetitionNews = null;
+        using var dlg = new FsaNoticeDialog("Friendly competition", "Your flight in the competition", lines);
+        dlg.ShowDialog(this);
     }
 
     private void OnUi(Action a)
@@ -516,7 +532,7 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>
     /// After a flight, the friendly competition (FsaCompetition.FlightNews): places climbed, the airline's goal, the
-    /// streak, personal bests, firsts and milestones. Spoken as one queued sentence when the setting is on, and
+    /// streak, personal bests, firsts and milestones. Shown in a window when the setting is on (ShowCompetitionNews), and
     /// remembered for "who passed you" at the next start. Falls back to the plain week line when the flight is not
     /// in the airline's log yet.
     /// </summary>
@@ -537,7 +553,14 @@ public sealed partial class FsAirlinesForm
             var state = CompetitionState.Load();
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(all, _svc.Pilot.PilotId, now);
             state.Save();
-            if (news.Count > 0 && Settings.SpeakCompetitionNews) _announcer.AnnounceWithQueue(string.Join(" ", news));
+            // shown as a window of lines: at once when this window is in front (the screen reader reads it, so nothing
+            // is spoken as well), else spoken now and shown when the window is next opened, never over the simulator
+            if (news.Count > 0 && Settings.SpeakCompetitionNews)
+            {
+                _pendingCompetitionNews = news;
+                if (GetForegroundWindow() == Handle) BeginInvoke(new Action(ShowCompetitionNews));
+                else _announcer.AnnounceWithQueue(string.Join(" ", news));
+            }
             return news.Count > 0 ? news : await YourWeekAsync();
         }
         catch (Exception ex)

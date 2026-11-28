@@ -1455,6 +1455,25 @@ internal sealed class FsaPickDialog : Form
     }
 }
 
+/// <summary>A read-only list of lines with an OK button: news the pilot reads line by line, at their own pace.</summary>
+internal sealed class FsaNoticeDialog : Form
+{
+    public FsaNoticeDialog(string title, string listName, IReadOnlyList<string> lines)
+    {
+        Text = title;
+        StartPosition = FormStartPosition.CenterParent;
+        Size = new Size(640, 360);
+        var list = new DisplayListBox { Dock = DockStyle.Fill, AccessibleName = $"{listName}, {lines.Count}", Font = new Font("Segoe UI", 10f) };
+        list.SetLines(lines);
+        if (lines.Count > 0) list.SelectedIndex = 0;
+        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
+        Controls.Add(list);
+        Controls.Add(ok);
+        AcceptButton = ok;
+        CancelButton = ok;
+    }
+}
+
 /// <summary>Friendly names for the ICAO type codes the airline's fleet uses; unknown codes are spoken as they are.</summary>
 internal static class AircraftTypes
 {
