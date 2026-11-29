@@ -92,8 +92,8 @@ public static class FsaInFlight
     };
 
     /// <summary>
-    /// The In flight list, in the order a pilot wants it. In the air: the phase, where the flight is going and how
-    /// far, the arrival stand, fuel, a raised sim rate, what has been recorded against the flight, the booking's
+    /// The In flight list, in the order a pilot wants it. In the air: the arrival stand once picked, the phase,
+    /// where the flight is going and how far, fuel, a raised sim rate, what has been recorded against the flight, the booking's
     /// facts, then the airline (the live map, other pilots). Once landed, what the landing settled leads (the
     /// policy check, the touchdown, the rule's note) with the stand and End flight straight after, because those
     /// are what the pilot does next. The never-submit rule's note leads in the air too: it is an alert.
@@ -102,6 +102,7 @@ public static class FsaInFlight
     {
         var lines = new List<string>();
         bool landed = i.TouchdownFpm is int;
+        if (!landed && i.Stand != null) lines.Add(i.Stand);              // in the air the arrival stand leads (the pilot's ask)
         if (i.PolicyCheck != null) lines.Add(i.PolicyCheck);
         if (landed) lines.Add(Touchdown(i, recorded: true));
         if (i.RuleNote != null) lines.Add(i.RuleNote);
@@ -120,7 +121,6 @@ public static class FsaInFlight
             if (i.BearingTrue is double b) where += string.Create(CultureInfo.InvariantCulture, $", bearing {Math.Round(b) % 360:000} degrees true");
         }
         lines.Add(where);
-        if (!landed && i.Stand != null) lines.Add(i.Stand);
 
         if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {FsaWeight.Text(f)}"));
 

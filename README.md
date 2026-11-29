@@ -184,9 +184,9 @@ When the FSAirlines client is open, its page appears below these: see [The clien
 Once you press Fly!, the Flight tab answers one question: how is the flight going? It is laid out for that, from the top:
 
 - **In flight**: a short list, one line each, in this order:
+  - first, your arrival stand once it has been picked, 200 nautical miles out, for example *"Arrival stand at EKCH: A 14, Gate Medium with jetway, free on VATSIM at 15:20 UTC."*;
   - the phase the client has recorded, such as Climb or Cruise;
   - your destination with its distance and bearing (or the airport you are diverting to);
-  - your arrival stand once it has been picked, 200 nautical miles out, for example *"Arrival stand at EKCH: A 14, Gate Medium with jetway, free on VATSIM at 15:20 UTC."*;
   - the fuel on board;
   - the sim rate, only when it is above 1, with the route's limit;
   - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
@@ -300,7 +300,7 @@ FSA Companion suggests a stand your booked aircraft fits, at the departure airpo
 
 **Departure.** The stand is a line in **Booked flight**, there before you load in or press Fly!, for example *"Departure stand: L 407, Gate Medium with jetway, free on VATSIM."* It is checked against VATSIM again each time FSA Companion starts and each time the booking is refreshed (at most once a minute). The same stand stays unless someone takes it. Then you hear the new one, for example *"Your departure stand L 407 at EIDW is now occupied by EIN123. New departure stand: L 409, Gate Medium with jetway, free on VATSIM."* Once you have loaded in parked on a stand at the departure airport, there is nothing to suggest, and the line says *"Departure stand: you are parked at L 407 at EIDW."*
 
-**Arrival.** 200 nautical miles from your destination, or from the airport you are diverting to, FSA Companion picks a stand and says it, for example *"Arrival stand at Kastrup, EKCH: A 14, Gate Medium with jetway, free on VATSIM."* It checks again as you descend through 10,000 feet. If the stand has been taken, you hear *"Your arrival stand A 14 is now occupied by SAS213. New arrival stand: …"*. If it is still free, you hear nothing. If you are connected to VATSIM at a UK destination and VATSIM UK has assigned your callsign a stand, that is your stand, for example *"VATSIM UK has assigned you stand 509 at Heathrow, EGLL."* The stand is in the **In flight** list, under your destination. Once you park, the line changes to *"At stand A 14."*
+**Arrival.** 200 nautical miles from your destination, or from the airport you are diverting to, FSA Companion picks a stand and says it, for example *"Arrival stand at Kastrup, EKCH: A 14, Gate Medium with jetway, free on VATSIM."* It checks again as you descend through 10,000 feet. If the stand has been taken, you hear *"Your arrival stand A 14 is now occupied by SAS213. New arrival stand: …"*. If it is still free, you hear nothing. If you are connected to VATSIM at a UK destination and VATSIM UK has assigned your callsign a stand, that is your stand, for example *"VATSIM UK has assigned you stand 509 at Heathrow, EGLL."* The stand leads the **In flight** list. Once you park, the line changes to *"At stand A 14."*
 
 Both can be turned off on the General tab of Settings.
 
