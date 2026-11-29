@@ -34,7 +34,7 @@ public sealed record FsaInFlightInput(
     string? RuleNote = null,
     string? PolicyCheck = null,
     string? LiveMap = null,
-    int? OthersFlying = null);
+    IReadOnlyList<string>? OthersFlying = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -94,8 +94,7 @@ public static class FsaInFlight
         if (i.RuleNote != null) lines.Add(i.RuleNote);
         // where FS Airlines' public map shows the flight, and who else from the airline is up (the Live flights tab)
         if (i.LiveMap != null) lines.Add(i.LiveMap);
-        if (i.OthersFlying is int others && others > 0)
-            lines.Add(others == 1 ? "Also flying for the airline: 1 pilot (Live flights tab)" : $"Also flying for the airline: {others} pilots (Live flights tab)");
+        if (i.OthersFlying != null) lines.AddRange(i.OthersFlying);
         lines.Add("Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase));
 
         if (i.Penalties.Count == 0) lines.Add("Penalties and events: none so far");

@@ -82,7 +82,8 @@ public sealed partial class FsAirlinesForm
         var mine = live.Mine;
         var ordered = flights.OrderBy(p => ReferenceEquals(p, mine) ? 0 : 1)
             .ThenBy(p => p.Flight.Pilot, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Flight.Number, StringComparer.OrdinalIgnoreCase).ToList();
-        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName)).ToList();
+        var me = _svc.MySimPosition();
+        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName, me)).ToList();
         // the line the pilot is on is not rewritten while it is still the same flight (the screen reader would read
         // it again every minute); it shows the new position when they move off it or press Enter
         int sel = _liveList.SelectedIndex;

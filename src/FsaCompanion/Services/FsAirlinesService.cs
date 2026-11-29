@@ -438,6 +438,11 @@ public sealed class FsAirlinesService : IDisposable
 
     /// <summary>The latest 1 Hz sim frame (the Flying page's figures come from it, not from OCR).</summary>
     public SimConnectManager.FsaGuardData? LastFrame { get; private set; }
+
+    /// <summary>The pilot's aircraft in the sim, when a recent frame has it (other flights are told from it).</summary>
+    public (double lat, double lon)? MySimPosition() =>
+        LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 30 && (f.Latitude != 0 || f.Longitude != 0)
+            ? (f.Latitude, f.Longitude) : null;
     private DateTime _lastFrameUtc = DateTime.MinValue;
 
     private void OnGuardFrame(object? sender, SimConnectManager.FsaGuardData d)
@@ -805,7 +810,7 @@ public sealed class FsAirlinesService : IDisposable
             _touchdownFpm, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
             FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             Live.Mine is { } mine ? FsaLiveFlights.MineLine(mine) : null,
-            Live.Flights is { } all ? all.Count(p => !ReferenceEquals(p, Live.Mine)) : null);
+            Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, Live.Mine)).ToList(), MySimPosition()) : null);
     }
 
     private void RelabelStatic()

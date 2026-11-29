@@ -79,7 +79,7 @@ public class FsaLiveFlightsTests
     private static FsaLiveFlights.Placed RobinPlaced()
     {
         var f = FsaLiveFlights.WithTable(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParseTable(TablePage))[0];
-        return FsaLiveFlights.Place(f, (lat, lon, r) => r >= 80 ? Irkutsk : null,
+        return FsaLiveFlights.Place(f, (lat, lon) => FsaLiveFlights.WhereFromAirports(lat, lon, (a, o, r) => r >= 80 ? Irkutsk : null),
             (lat, lon) => lat > 40 ? Bos : Hkg);
     }
 
@@ -263,10 +263,29 @@ public class FsaLiveFlightsTests
     {
         var input = new FsaInFlightInput("BVI3480", "KBOS", "VHHH", "Cruise", Array.Empty<string>(), Array.Empty<(DateTime, string)>(),
             "VHHH", "Hong Kong Intl (VHHH)", 1897, 160, null, null, null, null, false, null, DateTime.UtcNow,
-            LiveMap: "Live map: FS Airlines shows you 46 nautical miles north of Irkutsk (UIII), Russia", OthersFlying: 2);
+            LiveMap: "Live map: FS Airlines shows you 46 nautical miles north of Irkutsk (UIII), Russia",
+            OthersFlying: new[] { "Also flying: Gus Pacleb, CHARTER, Dallas-Ft Worth to Shanghai, 5 nautical miles east of you" });
         var lines = FsaInFlight.Lines(input);
         Assert.Equal("Live map: FS Airlines shows you 46 nautical miles north of Irkutsk (UIII), Russia", lines[0]);
-        Assert.Equal("Also flying for the airline: 2 pilots (Live flights tab)", lines[1]);
+        Assert.Equal("Also flying: Gus Pacleb, CHARTER, Dallas-Ft Worth to Shanghai, 5 nautical miles east of you", lines[1]);
         Assert.StartsWith("Phase: ", lines[2]);
+    }
+
+    [Fact]
+    public void Other_pilots_are_told_from_your_aircraft_nearest_first()
+    {
+        var all = FsaLiveFlights.ParseMap(MapPage)!.Select(f => FsaLiveFlights.Place(f, null, (_, _) => null)).ToList();
+        // you over Shanghai: Gus (31.0, 121.7) is nearest, then Robin over Siberia
+        var lines = FsaLiveFlights.OthersLines(all, (31.2, 121.5));
+        Assert.Equal("Also flying: Gus Pacleb, CHARTER, Dallas-Ft Worth to Shanghai, 16 nautical miles south-east of you", lines[0]);
+        Assert.StartsWith("Also flying: Robin Kipp, BVI3480, Boston to Hong Kong, ", lines[1]);
+        Assert.EndsWith("north-west of you", lines[1]);
+        // no sim position: where they are instead
+        Assert.Equal("Also flying: Robin Kipp, BVI3480, Boston to Hong Kong, at 53.02 north, 104.21 east", FsaLiveFlights.OthersLines(all, null)[0]);
+        // more than five: the rest are counted
+        var many = Enumerable.Range(0, 7).Select(i => all[0] with { Flight = all[0].Flight with { Number = $"BVI{i}" } }).ToList();
+        var capped = FsaLiveFlights.OthersLines(many, null);
+        Assert.Equal(6, capped.Count);
+        Assert.Equal("Also flying: 2 more pilots (Live flights tab)", capped[^1]);
     }
 }

@@ -149,9 +149,19 @@ public sealed class FsaLiveTracker : IDisposable
             }
             var merged = FsaLiveFlights.WithTable(result.flights, _rows);
             // positions are worked out off the UI thread: a few database look-ups per flight
-            Func<double, double, double, Airport?>? nearest = db is { DatabaseExists: true } ? (lat, lon, r) => db.NearestAirport(lat, lon, r, LandmarkRunwayFt) : null;
-            var placed = await Task.Run(() => merged.Select(f => FsaLiveFlights.Place(f, nearest,
-                (lat, lon) => AirportAt(db, lat, lon))).ToList()).ConfigureAwait(true);
+            bool haveDb = db is { DatabaseExists: true };
+            var placed = await Task.Run(() =>
+            {
+                // the world map (cities, countries, seas) is loaded once, here off the UI thread; an airport within
+                // 5 miles (a flight still on the ground) is named from the navigation database
+                var world = WorldPlaces.Default;
+                Func<double, double, string>? where = world != null
+                    ? (lat, lon) => world.Describe(lat, lon, haveDb ? db!.NearestAirport(lat, lon, 5, LandmarkRunwayFt) : null)
+                    : haveDb ? (lat, lon) => FsaLiveFlights.WhereFromAirports(lat, lon, (a, o, r) => db!.NearestAirport(a, o, r, LandmarkRunwayFt))
+                    : null;
+                return merged.Select(f => FsaLiveFlights.Place(f, where,
+                    (lat, lon) => AirportAt(db, lat, lon))).ToList();
+            }).ConfigureAwait(true);
 
             bool IsMine(FsaLiveFlight f) => ReferenceEquals(FsaLiveFlights.Mine(new[] { f }, myName, booked), f);
             var (started, ended) = _changes.Step(result.flights);

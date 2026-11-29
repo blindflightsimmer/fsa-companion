@@ -352,35 +352,34 @@ public static class FsaLiveFlights
     public sealed record Placed(FsaLiveFlight Flight, string Where, Airport? DepAirport, Airport? ArrAirport, double? ToGoNm, double? FlownNm);
 
     /// <summary>
-    /// Works out where each flight is. <paramref name="nearestSizeable"/> finds the nearest airport with a runway long
-    /// enough to be a landmark within a radius; <paramref name="airportAt"/> finds the airport at a departure or
-    /// arrival point (any size, within a few miles). Both may return null (no navigation database).
+    /// Works out where each flight is. <paramref name="where"/> says where a point is (the built-in world map,
+    /// <see cref="WorldPlaces"/>, else the nearest airport); null tells it by its coordinates. <paramref name="airportAt"/>
+    /// finds the airport at a departure or arrival point (any size, within a few miles), or null.
     /// </summary>
-    public static Placed Place(FsaLiveFlight f, Func<double, double, double, Airport?>? nearestSizeable, Func<double, double, Airport?> airportAt)
+    public static Placed Place(FsaLiveFlight f, Func<double, double, string>? where, Func<double, double, Airport?> airportAt)
     {
-        // no navigation database (null): the position is told by its coordinates
-        Airport? near = null;
-        double searched = 0;
-        if (nearestSizeable != null)
-            foreach (double radius in new[] { 80.0, 250.0, 800.0 })
-            {
-                searched = radius;
-                near = nearestSizeable(f.Lat, f.Lon, radius);
-                if (near != null) break;
-            }
-        string where = Where(f.Lat, f.Lon, near, near == null && nearestSizeable != null ? searched : null);
+        string w = where?.Invoke(f.Lat, f.Lon) ?? $"at {Coordinates(f.Lat, f.Lon)}";
         Airport? dep = f.DepLat is double a && f.DepLon is double b ? airportAt(a, b) : null;
         Airport? arr = f.ArrLat is double c && f.ArrLon is double d ? airportAt(c, d) : null;
         double? toGo = f.ArrLat is double e && f.ArrLon is double g ? DistanceNm(f.Lat, f.Lon, e, g) : null;
         double? flown = f.DepLat is double h && f.DepLon is double k ? DistanceNm(h, k, f.Lat, f.Lon) : null;
-        return new Placed(f, where, dep, arr, toGo, flown);
+        return new Placed(f, w, dep, arr, toGo, flown);
+    }
+
+    /// <summary>The fallback when the world map cannot be read: told from the nearest airport with a runway long
+    /// enough to be a landmark, searched 80, 250 then 800 miles out.</summary>
+    public static string WhereFromAirports(double lat, double lon, Func<double, double, double, Airport?> nearestSizeable)
+    {
+        foreach (double radius in new[] { 80.0, 250.0, 800.0 })
+            if (nearestSizeable(lat, lon, radius) is { } near) return Where(lat, lon, near);
+        return Where(lat, lon, null, 800);
     }
 
     private static string City(string city, Airport? a) => a == null ? city : $"{city} ({a.ICAO})";
 
     /// <summary>"Robin Kipp, BVI3480, Boston to Hong Kong, A350-900, cruise, 46 nautical miles north of Irkutsk
     /// (UIII), Russia, 1,897 nautical miles to go" — one line of the Live flights list.</summary>
-    public static string ListLine(Placed p, bool mine, Func<string, string> typeName)
+    public static string ListLine(Placed p, bool mine, Func<string, string> typeName, (double lat, double lon)? me = null)
     {
         var f = p.Flight;
         var parts = new List<string> { mine ? "You" : (string.IsNullOrWhiteSpace(f.Pilot) ? "Unnamed pilot" : f.Pilot) };
@@ -390,7 +389,39 @@ public static class FsaLiveFlights
         if (PhaseWord(f.Phase) is { Length: > 0 } ph) parts.Add(ph);
         parts.Add(p.Where);
         if (p.ToGoNm is double t && t >= 5) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{t:N0} nautical miles to go"));
+        if (!mine && me is { } m) parts.Add(FromYou(p.Flight, m.lat, m.lon));
         return string.Join(", ", parts);
+    }
+
+    /// <summary>"1,240 nautical miles north-east of you": another flight from the pilot's aircraft in the sim.</summary>
+    public static string FromYou(FsaLiveFlight f, double myLat, double myLon)
+    {
+        double nm = DistanceNm(myLat, myLon, f.Lat, f.Lon);
+        if (nm < 1) return "right beside you";
+        return string.Create(CultureInfo.InvariantCulture, $"{nm:N0} nautical miles {CompassWord(BearingDeg(myLat, myLon, f.Lat, f.Lon))} of you");
+    }
+
+    /// <summary>How many other pilots the In flight list names before pointing to the Live flights tab.</summary>
+    public const int OthersInFlightList = 5;
+
+    /// <summary>
+    /// The In flight list's lines about the airline's other pilots in the air, nearest first: "Also flying: Robin
+    /// Kipp, BVI3480, Boston to Hong Kong, 1,240 nautical miles north-east of you" — from the pilot's aircraft in
+    /// the sim when its position is known, else where the flight is. At most five, then how many more.
+    /// </summary>
+    public static List<string> OthersLines(IReadOnlyList<Placed> others, (double lat, double lon)? me)
+    {
+        var ordered = me is { } m ? others.OrderBy(p => DistanceNm(m.lat, m.lon, p.Flight.Lat, p.Flight.Lon)).ToList() : others.ToList();
+        var lines = ordered.Take(OthersInFlightList).Select(p =>
+        {
+            var f = p.Flight;
+            string who = string.IsNullOrWhiteSpace(f.Pilot) ? f.Number : $"{f.Pilot}, {f.Number}";
+            string where = me is { } at ? FromYou(f, at.lat, at.lon) : p.Where;
+            return $"Also flying: {who}, {f.From} to {f.To}, {where}";
+        }).ToList();
+        int more = ordered.Count - lines.Count;
+        if (more > 0) lines.Add(more == 1 ? "Also flying: 1 more pilot (Live flights tab)" : $"Also flying: {more} more pilots (Live flights tab)");
+        return lines;
     }
 
     /// <summary>The details shown when a flight in the list is opened.</summary>

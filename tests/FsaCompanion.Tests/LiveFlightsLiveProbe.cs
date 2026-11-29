@@ -27,8 +27,9 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
         var merged = FsaLiveFlights.WithTable(flights, FsaLiveFlights.ParseTable(table));
         var booked = FsaLiveFlights.ParseBooked(table, va) ?? new();
         var db = NavDatabase.Find(null);
+        var world = WorldPlaces.Default!;
         var placed = merged.Select(f => FsaLiveFlights.Place(f,
-            (lat, lon, r) => db?.NearestAirport(lat, lon, r, FsaLiveTracker.LandmarkRunwayFt),
+            (lat, lon) => world.Describe(lat, lon, db?.NearestAirport(lat, lon, 5, FsaLiveTracker.LandmarkRunwayFt)),
             (lat, lon) => db?.NearestAirport(lat, lon, 3, 0))).ToList();
 
         List<FsaRecentFlight>? recent = null;
