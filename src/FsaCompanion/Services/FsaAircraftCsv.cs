@@ -1,0 +1,94 @@
+using System.Globalization;
+using System.Net.Http;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// The airline's aircraft from the website's own export (the Fleets page's "Export Aircraft CSV",
+/// /api/va/{va}/aircraft_csv, read with the pilot's website sign-in — not the API key, so it costs none of the
+/// shared allowance). Read 2026-11-29: 274 aircraft with id, manufacturer, type, acdb_id, icao, registration, name,
+/// fleet (its name), location, value, status ("Free For Booking", "Mothballed", "Being Sold",
+/// "Transfer In Progress", "Booked"), fuel, state (the condition), last flight ("2025-04-22 19:33:47", UTC),
+/// total flights, total hours, last maintenance, leased from, lease expire.
+/// </summary>
+public sealed partial class FsaWebsite
+{
+    public async Task<(List<FsaAircraft>? aircraft, string? error)> GetAircraftCsvAsync(int vaId, Func<Task<bool>> signIn)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, "FS Airlines did not accept the username or password");
+            try
+            {
+                string text = await _http.GetStringAsync($"{Base}/api/va/{vaId.ToString(CultureInfo.InvariantCulture)}/aircraft_csv").ConfigureAwait(false);
+                if (!text.StartsWith("id,", StringComparison.Ordinal) && !text.TrimStart('\uFEFF').StartsWith("id,", StringComparison.Ordinal))
+                {
+                    _signedIn = false;   // a sign-in page instead of the export
+                    continue;
+                }
+                return (FsaAircraftCsv.Parse(text), null);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                Log.Warn("fsairlines", $"aircraft export: {ex.Message}");
+                return (null, "The FS Airlines website could not be reached");
+            }
+        }
+        return (null, "The FS Airlines website kept asking to sign in");
+    }
+}
+
+/// <summary>Pure: the export's rows as aircraft.</summary>
+public static class FsaAircraftCsv
+{
+    public static List<FsaAircraft> Parse(string text)
+    {
+        var lines = text.TrimStart('\uFEFF').Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
+        if (lines.Count == 0) return new List<FsaAircraft>();
+        var head = Split(lines[0]);
+        int Col(string name) => head.FindIndex(h => h.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+        int id = Col("id"), man = Col("manufacturer"), type = Col("type"), acdb = Col("acdb_id"), icao = Col("icao"), reg = Col("registration"),
+            name = Col("name"), fleet = Col("fleet"), loc = Col("location"), status = Col("status"), fuel = Col("fuel"), state = Col("state"),
+            last = Col("last flight"), maint = Col("last maintenance");
+        var list = new List<FsaAircraft>();
+        foreach (var line in lines.Skip(1))
+        {
+            var c = Split(line);
+            string S(int i) => i >= 0 && i < c.Count ? c[i].Trim() : "";
+            double D(int i) => double.TryParse(S(i), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 0;
+            int I(int i) => int.TryParse(S(i), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
+            DateTime? T(int i) => DateTime.TryParse(S(i), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+            if (I(id) == 0) continue;
+            list.Add(new FsaAircraft(I(id), S(icao), S(reg), S(name), S(loc).ToUpperInvariant(), D(state), 0, D(fuel),
+                S(status).Equals("Free For Booking", StringComparison.OrdinalIgnoreCase) ? 0 : 1, T(maint), I(acdb))
+            {
+                FleetName = S(fleet), StatusText = S(status), LastFlightUtc = T(last), Manufacturer = S(man), TypeName = S(type),
+            });
+        }
+        return list;
+    }
+
+    /// <summary>One CSV line, honouring double quotes (a name or fleet may hold a comma).</summary>
+    private static List<string> Split(string line)
+    {
+        var cells = new List<string>();
+        var cur = new System.Text.StringBuilder();
+        bool quoted = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char ch = line[i];
+            if (quoted)
+            {
+                if (ch == '"' && i + 1 < line.Length && line[i + 1] == '"') { cur.Append('"'); i++; }
+                else if (ch == '"') quoted = false;
+                else cur.Append(ch);
+            }
+            else if (ch == '"') quoted = true;
+            else if (ch == ',') { cells.Add(cur.ToString()); cur.Clear(); }
+            else cur.Append(ch);
+        }
+        cells.Add(cur.ToString());
+        return cells;
+    }
+}

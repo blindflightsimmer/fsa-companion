@@ -59,6 +59,7 @@ internal sealed class CompanionApp
         if (SettingsManager.Current.SpeakWelcome && _service.HasLogin) _ = AnnounceWelcomeAsync();
         if (_service.HasLogin) _ = AnnounceActivityReminderAsync();
         if (_service.HasLogin) _ = AnnounceCompetitionAsync();
+        if (_service.HasLogin && !SettingsManager.Current.TrainingWelcomeDismissed) _ = OfferTrainingIfNewAsync();
 
         // the first start after an update says so (the update closed the app and started the new one by itself)
         string last = SettingsManager.Current.LastRunVersion;
@@ -111,6 +112,22 @@ internal sealed class CompanionApp
     /// At start-up, the airline's 3-month activity rule (FsaPolicy.ActivityReminder): silent until the deadline is a
     /// month away. Spoken whatever the welcome setting, because it is a warning, not a greeting. Queued after it.
     /// </summary>
+    /// <summary>
+    /// A pilot with no flights on record with the airline gets the training welcome (FsAirlinesForm.OfferTrainingAsync):
+    /// what training is, and the training flights to start with. Only when the record is known to be empty — an error
+    /// reading it shows nothing — and until the pilot flies, or ticks "Do not show this again".
+    /// </summary>
+    private async Task OfferTrainingIfNewAsync()
+    {
+        try
+        {
+            await Task.Delay(3500);   // after the start-up speech
+            if (await _service.IsNewPilotAsync() != true || _form.IsDisposed) return;
+            await _form.OfferTrainingAsync();
+        }
+        catch (Exception ex) { Log.Warn("Training", ex.Message); }
+    }
+
     private async Task AnnounceActivityReminderAsync()
     {
         try

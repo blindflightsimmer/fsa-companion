@@ -4,7 +4,7 @@ namespace FsaCompanion.Services;
 
 /// <summary>Why a flight is suggested.</summary>
 public enum FlyNextKind { MoneyMaker, SomewhereNew, LonelyAircraft, HomesickAircraft, Favourite, LongHaulChallenge, LandingChallenge, RaceChallenge,
-    LandingPractice, KeepStreak, FlyTogether }
+    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training }
 
 /// <summary>One reason: its kind, a light first line, then the facts behind it.</summary>
 public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
@@ -22,6 +22,8 @@ public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
         FlyNextKind.LandingPractice => "Landing practice",
         FlyNextKind.KeepStreak => "Keep your streak",
         FlyNextKind.FlyTogether => "Fly together",
+        FlyNextKind.ChangeOfScenery => "Change of scenery",
+        FlyNextKind.Training => "Training flight",
         _ => "",
     };
 
@@ -80,6 +82,10 @@ public sealed record FlyNextInput(
 /// <item><b>Fly together</b>: another of the airline's pilots is flying right now to an airport this pilot can fly
 /// to from here (FS Airlines' public Flight Monitor, no API).</item>
 /// </list>
+/// Then, at the end, a few from other airports, each after a move: <b>Homesick aircraft</b> above, and <b>Change of
+/// scenery</b> — the best flight for each hour flown from the airline's busiest airports (the most departures in its
+/// log), at most <see cref="SceneryMax"/>. A pilot with no flights on record is offered the airline's <b>Training
+/// flights</b> (the schedule's flight type 1, wherever they leave from, in FsaTraining's order) and nothing else.
 /// Only routes that operate today and are free for booking are offered, each with an aircraft at its departure of a
 /// type the route allows, that can fly that far (<see cref="FsaAircraftRange"/>) and is in at least
 /// <see cref="MinCondition"/> percent condition — the sim's loaded type first, then the best condition. Lengths come
@@ -88,7 +94,7 @@ public sealed record FlyNextInput(
 /// </summary>
 public static class FsaFlyNext
 {
-    public const int MaxOptions = 9, MinRouteFlights = 2, LonelyDays = 7, AwayDays = 3, BaseMinFlights = 3, FavouriteMin = 4,
+    public const int MaxOptions = 8, MaxElsewhere = 4, SceneryMax = 2, HubsConsidered = 6, MinRouteFlights = 2, LonelyDays = 7, AwayDays = 3, BaseMinFlights = 3, FavouriteMin = 4,
         FavouriteOf = 10, LongHaulMinMinutes = 360, HardLandingFpm = 250, LandingMinFlights = 5, RaceMinFlights = 3, MinCondition = 60,
         PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5;
     public const double BaseMinShare = 0.4;
@@ -126,7 +132,9 @@ public static class FsaFlyNext
 
         var routes = x.Routes.Where(r => r.State == 0 && (r.Days.Length == 0 || r.Days.Contains(today)) && !booked.Contains(r.Number)
                                          && !r.Dep.Equals(r.Arr, StringComparison.OrdinalIgnoreCase)).ToList();
-        var byAirport = x.Fleet.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
+        // only aircraft free to book (the website's export says; the API's list does not, and counts as free)
+        var fleet = x.Fleet.Where(a => a.FreeForBooking).ToList();
+        var byAirport = fleet.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
             .ToDictionary(g => g.Key, g => g.ToList());
 
         // ---- what the logs say ----
@@ -138,8 +146,10 @@ public static class FsaFlyNext
         // what each type earns per mile: a small jet is not credited an airliner's money
         var typePerMile = paid.Where(f => f.Distance > 50).GroupBy(f => f.AircraftType.ToUpperInvariant()).Where(g => g.Count() >= TypePayMinFlights)
             .ToDictionary(g => g.Key, g => { var v = g.Select(f => f.Earned / f.Distance).OrderBy(e => e).ToList(); return v[v.Count / 2]; });
+        // when each aircraft last flew: the export's own date where there is one, else the log's latest flight
         var lastFlown = x.AirlineLog.Where(f => f.AircraftId > 0 && f.When != null).GroupBy(f => f.AircraftId)
             .ToDictionary(g => g.Key, g => g.Max(f => f.When!.Value));
+        foreach (var a in fleet.Where(a => a.LastFlightUtc != null)) lastFlown[a.Id] = a.LastFlightUtc!.Value;
         var baseOf = new Dictionary<int, (string icao, int n, int of)>();
         foreach (var g in x.AirlineLog.Where(f => f.AircraftId > 0).GroupBy(f => f.AircraftId))
         {
@@ -186,6 +196,16 @@ public static class FsaFlyNext
 
         var fromHere = routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && Fits(r))
             .Select(r => (r, a: AircraftFor(r))).Where(p => p.a != null).Select(p => (p.r, a: p.a!)).ToList();
+
+        // ---- a new pilot: the training flights and nothing else (training comes first), in the welcome's order ----
+        if (x.MyHistory.Count == 0)
+        {
+            foreach (var c in FsaTraining.Choices(routes, fleet, here).Where(c => c.Aircraft != null))
+                Offer(c.Route, c.Aircraft!, new(FlyNextKind.Training, "everyone starts here.",
+                    "New pilots fly the airline's training flights and need a 100 percent rating on two of them to be promoted." +
+                    (FsaFlyNext.TrainingJet(c.Aircraft!) ? $" {c.Aircraft!.Registration} is from the training fleet." : "")));
+            return options.Values.ToList();
+        }
 
         // ---- money makers: best earnings for the time it takes (a pilot's evening is the limit, not the map) ----
         double PerHour(FsaRoute r, FsaAircraft a) => Minutes(r) > 0 ? Estimate(r, a) / (Minutes(r) / 60.0) : 0;
@@ -293,7 +313,7 @@ public static class FsaFlyNext
 
         // ---- homesick aircraft elsewhere: the flight home, after a move ----
         int home = 0;
-        foreach (var a in x.Fleet.Where(a => a.Condition >= MinCondition && a.Location.Length > 0 && !a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)
+        foreach (var a in fleet.Where(a => a.Condition >= MinCondition && a.Location.Length > 0 && !a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)
                                              && baseOf.TryGetValue(a.Id, out var b) && !b.icao.Equals(a.Location, StringComparison.OrdinalIgnoreCase)
                                              && (!lastFlown.TryGetValue(a.Id, out var w) || (x.NowUtc - w).TotalDays >= AwayDays))
                      .OrderBy(a => lastFlown.TryGetValue(a.Id, out var w) ? w : DateTime.MinValue))
@@ -310,8 +330,26 @@ public static class FsaFlyNext
             if (++home >= 2) break;
         }
 
-        return options.Values.OrderBy(o => o.NeedsMove).ThenByDescending(o => o.Reasons.Count).ThenByDescending(o => o.EstimatedEarned)
-            .Take(MaxOptions).ToList();
+        // ---- a change of scenery: the best flight from the airline's busiest airports (after a move) ----
+        var hubs = x.AirlineLog.GroupBy(f => f.Dep.ToUpperInvariant()).Select(g => (icao: g.Key, n: g.Count()))
+            .OrderByDescending(h => h.n).Take(HubsConsidered).Where(h => h.icao != here).ToList();
+        int scenery = 0;
+        foreach (var (hub, n) in hubs)
+        {
+            var best = routes.Where(rt => rt.Dep.Equals(hub, StringComparison.OrdinalIgnoreCase) && !options.ContainsKey(rt.Id) && Fits(rt))
+                .Select(rt => (r: rt, a: AircraftFor(rt))).Where(p => p.a != null)
+                .OrderByDescending(p => PerHour(p.r, p.a!)).FirstOrDefault();
+            if (best.r == null) continue;
+            Offer(best.r, best.a!, new(FlyNextKind.ChangeOfScenery, "fancy somewhere else for a change?",
+                $"{Name(hub)} is one of the airline's busiest airports: {n} of the {x.AirlineLog.Count} flights in its log started there. This is its best earner for the time, about {Money(PerHour(best.r, best.a!))} an hour."));
+            if (++scenery >= SceneryMax) break;
+        }
+
+        // the pilot's own airport first, then a few from elsewhere at the end; training always leads
+        var ordered = options.Values.OrderByDescending(o => o.Reasons.Any(r => r.Kind == FlyNextKind.Training))
+            .ThenByDescending(o => o.Reasons.Count).ThenByDescending(o => o.EstimatedEarned).ToList();
+        return ordered.Where(o => !o.NeedsMove || o.Reasons.Any(r => r.Kind == FlyNextKind.Training)).Take(MaxOptions)
+            .Concat(ordered.Where(o => o.NeedsMove && o.Reasons.All(r => r.Kind != FlyNextKind.Training)).Take(MaxElsewhere)).ToList();
     }
 
     /// <summary>The option as one list line: the flight, then each reason (its light line, then the facts).</summary>
@@ -335,6 +373,10 @@ public static class FsaFlyNext
         return list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Contains(a.TypeId.ToString(CultureInfo.InvariantCulture));
     }
+
+    /// <summary>An aircraft of the airline's training fleet that is a jet (a type of airliner range; the Mooneys are not).</summary>
+    public static bool TrainingJet(FsaAircraft a) =>
+        a.FleetName.Contains("training", StringComparison.OrdinalIgnoreCase) && FsaAircraftRange.Of(a.Icao) is >= 1300;
 
     /// <summary>One of the phrasings, the same one every time for the same aircraft.</summary>
     private static string Pick(int seed, params string[] choices) => choices[Math.Abs(seed) % choices.Length];

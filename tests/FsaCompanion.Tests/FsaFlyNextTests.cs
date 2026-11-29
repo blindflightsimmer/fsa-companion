@@ -38,7 +38,7 @@ public class FsaFlyNextTests
         R(1, "BVI0001", "EKCH", "EGLL"), R(2, "BVI0002", "EKCH", "LEBL"), R(3, "BVI0003", "EKCH", "LFPO"),
         R(4, "BVI0004", "EKCH", "OTHH"), R(5, "BVI0005", "EKCH", "VTBS"), R(6, "BVI0006", "EKCH", "EGKK"),
         R(7, "BVI0007", "EKCH", "ESSA"), R(8, "BVI0008", "KDTW", "KBOS"), R(9, "BVI0009", "EKCH", "EDDF"),
-        R(10, "BVI0010", "EKCH", "KJFK"),
+        R(10, "BVI0010", "EKCH", "KJFK"), R(11, "BVI0011", "EDDF", "LFPO"),
     };
 
     private static readonly List<FsaAircraft> Fleet = new()
@@ -48,6 +48,8 @@ public class FsaFlyNextTests
         A(102, "B738", "N738LO", "EKCH"),                 // lonely: last flew 30 days ago
         A(103, "B752", "N752HM", "KDTW"),                 // homesick: base KBOS
         A(104, "B752", "N752OLD", "EKCH", condition: 50), // too worn to suggest
+        A(105, "A320", "D-AIFR", "EDDF"),                 // at the airline's busiest airport
+        A(106, "B752", "N752BK", "EKCH") with { StatusText = "Booked" },   // someone else's: never suggested
     };
 
     private static readonly List<FsaAirlineFlight> Log = BuildLog();
@@ -96,7 +98,14 @@ public class FsaFlyNextTests
         var k = ByKind(opts);
         string dump = string.Join(" | ", opts.Select(o => FsaFlyNext.Describe(o)));
         // every kind but Keep your streak (this pilot flew yesterday, so the week is already counted)
-        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v != FlyNextKind.KeepStreak)) Assert.True(k.ContainsKey(kind), $"{kind} missing: {dump}");
+        // every kind but Keep your streak (this pilot flew yesterday) and Training (this pilot has flown)
+        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training)))
+            Assert.True(k.ContainsKey(kind), $"{kind} missing: {dump}");
+        Assert.Equal("EDDF", k[FlyNextKind.ChangeOfScenery].Route.Dep);
+        Assert.DoesNotContain(opts, o => o.Aircraft.Registration == "N752BK");
+        // the pilot's own airport first, then the ones after a move
+        int firstAway = opts.FindIndex(o => o.NeedsMove);
+        Assert.True(firstAway > 0 && opts.Skip(firstAway).All(o => o.NeedsMove), dump);
         Assert.Contains(opts, o => o.Route.Arr == "EGLL" && o.Reasons.Any(r => r.Kind == FlyNextKind.MoneyMaker));
         Assert.Contains(k[FlyNextKind.SomewhereNew].Route.Arr, new[] { "LFPO", "LEBL", "OTHH", "KJFK", "VTBS" });
         Assert.Equal("N738LO", k[FlyNextKind.LonelyAircraft].Aircraft.Registration);
@@ -108,7 +117,7 @@ public class FsaFlyNextTests
         Assert.Equal("ESSA", k[FlyNextKind.RaceChallenge].Route.Arr);
         Assert.Contains(k, p => p.Key == FlyNextKind.LandingPractice);
         Assert.Equal("LFPO", k[FlyNextKind.FlyTogether].Route.Arr);
-        Assert.True(opts.Count <= FsaFlyNext.MaxOptions);
+        Assert.True(opts.Count <= FsaFlyNext.MaxOptions + FsaFlyNext.MaxElsewhere);
     }
 
     [Fact]

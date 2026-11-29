@@ -11,6 +11,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [Download and install](#download-and-install)
 - [First start](#first-start)
 - [The keys](#the-keys)
+- [Training for new pilots](#training-for-new-pilots)
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
 - [Stand suggestions](#stand-suggestions)
@@ -40,6 +41,10 @@ The first time it runs, FSA Companion opens Settings so you can sign in:
 4. Press OK.
 
 FSA Companion comes set up for the BVI virtual airline. To use it with another airline, see [Settings](#settings).
+
+### Training for new pilots
+
+If you sign in and have never flown a flight with the airline, FSA Companion opens a welcome window once it has started. It explains that new pilots fly two training flights and need a 100 percent rating on both to be promoted, and that finishing them means you have read the airline's policy (**Read the policy** opens it). Below that are the airline's training flights, read from its schedule, each saying which aircraft is waiting at its departure, preferring the training fleet's jets, and whether you would need to move there first. Pick one and press **Start training with this flight** (or Enter): FSA Companion offers to move you to its departure airport and tells you the cost, opens the aircraft list with that aircraft chosen, books the flight, and asks whether to plan it in SimBrief. **Later** closes it; it comes back at the next start until you have flown, unless you tick **Do not show this again**. **Help, Training flights** opens it at any time. If FSA Companion is not the window in front, it is spoken instead and the window waits until you bring FSA Companion up.
 
 ### The FS Airlines client starts and hides by itself
 
@@ -150,7 +155,7 @@ When **Book scheduled flight** books a flight from your plan and your account ma
 
 Every button that uses your plan reads it again from SimBrief first, so a plan you have just made is always the one used. If your new plan is for different airports, the buttons change to match it and you are told; press again.
 
-**Where to fly next** suggests up to nine scheduled flights worth flying now, each with an aircraft to fly it with and the reasons. Each reason starts with a light line and then gives the facts, for example *"Lonely aircraft: N738LO is feeling lonely in Kastrup. It last flew 30 days ago, the longest of the aircraft parked here."* The kinds of suggestion, and when each appears:
+**Where to fly next** suggests up to eight scheduled flights from where you are, and then up to four from other airports, worth flying now, each with an aircraft to fly it with and the reasons. Each reason starts with a light line and then gives the facts, for example *"Lonely aircraft: N738LO is feeling lonely in Kastrup. It last flew 30 days ago, the longest of the aircraft parked here."* The kinds of suggestion, and when each appears:
 
 - **Money maker**: the two flights from where you are that earn the airline most for each hour flown. The figure is the route's average in the airline's log when it has been flown at least twice, otherwise an estimate from the distance and what that aircraft type earns per mile.
 - **Somewhere new**: an airport you have never landed at.
@@ -164,7 +169,14 @@ Every button that uses your plan reads it again from SimBrief first, so a plan y
 - **Keep your streak**: when you have flown two or more weeks in a row and not yet this week, the quickest flight from here.
 - **Fly together**: another of the airline's pilots is flying right now somewhere you can fly to from here.
 
-Only flights that operate today and are free to book are suggested, each with an aircraft at the departure airport that the route allows, that can fly that far, and that is in at least 60 percent condition. The aircraft in your simulator comes first when its type fits, then the one in best condition. The lengths are worked out from the distance, because the schedule's own times are often out of date. **How long** narrows the list: any length, up to 2 hours, 2 to 5 hours or over 5 hours. Pick a flight and press **Fly this one** (or Enter): if it leaves from another airport, FSA Companion offers to move you first and tells you the cost; then the aircraft list opens with the suggested aircraft chosen; once it is booked, you are asked whether to plan it in SimBrief now. **New suggestions** works them out again. The suggestions come from what FSA Companion already keeps (the schedule, the airline's log, your flights and the live flights); only the fleet list may be read again, at most every few minutes, the same read the Fleet tab uses.
+The ones from other airports come last, and each says you would move there first:
+
+- **Homesick aircraft**, above.
+- **Change of scenery**: the best flight for the time from two of the airline's busiest airports (the ones most flights in its log start from).
+
+If you have no flights with the airline yet, Where to fly next shows only the training flights, the ones described under [Training for new pilots](#training-for-new-pilots).
+
+Only flights that operate today and are free to book are suggested, each with an aircraft at the departure airport that is free to book, that the route allows, that can fly that far, and that is in at least 60 percent condition. The aircraft in your simulator comes first when its type fits, then the one in best condition. The lengths are worked out from the distance, because the schedule's own times are often out of date. **How long** narrows the list: any length, up to 2 hours, 2 to 5 hours or over 5 hours. Pick a flight and press **Fly this one** (or Enter): if it leaves from another airport, FSA Companion offers to move you first and tells you the cost; then the aircraft list opens with the suggested aircraft chosen; once it is booked, you are asked whether to plan it in SimBrief now. **New suggestions** works them out again. The suggestions come from what FSA Companion already keeps (the schedule, the airline's log, your flights and the live flights) and the website's own list of the airline's aircraft, read with your sign-in at most every 10 minutes. None of it uses the airline's shared API allowance.
 
 An aircraft below 95 percent condition says so in the aircraft lists, for example *"condition 93 percent, below 95 percent"*, and when you book it.
 

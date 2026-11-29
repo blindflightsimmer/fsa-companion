@@ -23,16 +23,20 @@ public class FlyNextLiveProbe(ITestOutputHelper output)
         // the airline's log when it is on disk, else the pilot's own history standing in for it
         var log = api.ParseKeptAirlineLog() ?? ParseKept(cache, "getFlightReports_*.json").Select(FsaApiClient.ParseAirlineFlight).ToList();
         var routes = ParseKept(cache, "getRouteList_*.json").Select(FsaApiClient.ParseRoute).ToList();
-        var fleet = log.Where(f => f.AircraftId > 0).GroupBy(f => f.AircraftId)
-            .Select(g => g.OrderByDescending(f => f.When).First())
-            .Select(f => new FsaAircraft(f.AircraftId, f.AircraftType, $"AC{f.AircraftId}", "", f.Arr, 100, 0, 0, 0, null)).ToList();
+        // the website's aircraft export when given (FSA_FLEET_CSV), else each aircraft placed at its latest arrival in the log
+        var fleet = Environment.GetEnvironmentVariable("FSA_FLEET_CSV") is { Length: > 0 } csv
+            ? FsaAircraftCsv.Parse(File.ReadAllText(csv))
+            : log.Where(f => f.AircraftId > 0).GroupBy(f => f.AircraftId)
+                .Select(g => g.OrderByDescending(f => f.When).First())
+                .Select(f => new FsaAircraft(f.AircraftId, f.AircraftType, $"AC{f.AircraftId}", "", f.Arr, 100, 0, 0, 0, null)).ToList();
         string here = Environment.GetEnvironmentVariable("FSA_HERE") ?? "EKCH";
         int me = pilot;
         var db = NavDatabase.Find(null);
         output.WriteLine($"{routes.Count} routes, {log.Count} logged flights, {fleet.Count} aircraft placed from the log; nav db {(db?.DatabaseExists == true ? db.DatabasePath : "none")}");
         foreach (var (min, max, label) in new[] { (0, 0, "Any length"), (0, 120, "Up to 2 hours"), (120, 300, "2 to 5 hours"), (300, 0, "Over 5 hours") })
         {
-            var opts = FsaFlyNext.Suggest(new FlyNextInput(here, routes, fleet, log, log.Where(f => f.PilotId == me).ToList(), DateTime.UtcNow,
+            var history = Environment.GetEnvironmentVariable("FSA_NEW_PILOT") == "1" ? new List<FsaAirlineFlight>() : log.Where(f => f.PilotId == me).ToList();
+            var opts = FsaFlyNext.Suggest(new FlyNextInput(here, routes, fleet, log, history, DateTime.UtcNow,
                 icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
                 icao => db?.GetAirport(icao)?.Name ?? icao, "B752", max, min));
             output.WriteLine($"--- {label} from {here}: {opts.Count}");

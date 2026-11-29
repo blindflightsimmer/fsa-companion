@@ -51,7 +51,21 @@ public static class FsaRouteDetails
 
 /// <summary>An aircraft of the airline (<c>getAircraftList</c> / <c>getBookableAircraft</c>).</summary>
 public sealed record FsaAircraft(int Id, string Icao, string Registration, string Name, string Location,
-    double Condition, int FleetId, double FuelKg, int Status, DateTime? LastMaintenance, int TypeId = 0);
+    double Condition, int FleetId, double FuelKg, int Status, DateTime? LastMaintenance, int TypeId = 0)
+{
+    // from the website's aircraft export (FsaAircraftCsv), which says more than the API's list
+    /// <summary>The fleet's name ("training fleet"); empty when not known.</summary>
+    public string FleetName { get; init; } = "";
+    /// <summary>"Free For Booking", "Booked", "Mothballed", "Being Sold", "Transfer In Progress"; empty when not known.</summary>
+    public string StatusText { get; init; } = "";
+    /// <summary>When it last flew (UTC); null when never or not known.</summary>
+    public DateTime? LastFlightUtc { get; init; }
+    public string Manufacturer { get; init; } = "";
+    public string TypeName { get; init; } = "";
+
+    /// <summary>Free to book, as far as is known (the API's list carries no status text, and counts as free).</summary>
+    public bool FreeForBooking => StatusText.Length == 0 || StatusText.Equals("Free For Booking", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>An FS Airlines aircraft TYPE (its "acdb" database entry): the exact variant, e.g. "A350-900ULR" for
 /// the A359s BVI flies — the ICAO code alone cannot tell a 747-400 from a 747-400F.</summary>

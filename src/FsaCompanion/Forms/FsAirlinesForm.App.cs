@@ -40,6 +40,8 @@ public sealed partial class FsAirlinesForm
         guide.Click += (_, _) => OpenGuide();
         var policy = new ToolStripMenuItem("BVI virtual &policy");
         policy.Click += (_, _) => OpenPolicy();
+        var training = new ToolStripMenuItem("&Training flights");
+        training.Click += async (_, _) => await OfferTrainingAsync();
         var updates = new ToolStripMenuItem("Check for &updates");
         updates.Click += async (_, _) => await CheckForUpdatesAsync();
         var about = new ToolStripMenuItem("&About");
@@ -47,7 +49,7 @@ public sealed partial class FsAirlinesForm
             $"{AppPaths.AppName} {AppPaths.Version}\n\nA screen-reader companion for the FS Airlines client and website.\n" +
             "Includes code from MSFS Blind Assist.\n\nLicensed under the GNU GPL version 3.\n" + ProjectUrl,
             "About " + AppPaths.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, updates, about });
+        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, training, updates, about });
 
         menu.Items.AddRange(new ToolStripItem[] { file, help });
         return menu;

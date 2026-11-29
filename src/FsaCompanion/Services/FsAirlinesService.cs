@@ -1560,6 +1560,37 @@ public sealed class FsAirlinesService : IDisposable
 
     /// <summary>The signed-in pilot's whole flight history with the airline (personal bests, streaks, firsts,
     /// milestones), kept ten minutes. Null without a sign-in or when FS Airlines cannot be reached.</summary>
+    private List<FsaAircraft>? _fleetCsv;
+    private DateTime _fleetCsvAt = DateTime.MinValue;
+
+    /// <summary>
+    /// The airline's aircraft from the website's export (FsaAircraftCsv: status, fleet name and last flight included),
+    /// with the website sign-in — none of the shared API allowance. Kept 10 minutes; null when the website cannot be read.
+    /// </summary>
+    public async Task<List<FsaAircraft>?> FleetFromWebsiteAsync(bool refresh = false)
+    {
+        if (!refresh && _fleetCsv != null && (DateTime.UtcNow - _fleetCsvAt).TotalMinutes < 10) return _fleetCsv;
+        if (!HasLogin) return null;
+        var (list, error) = await Web.GetAircraftCsvAsync(Credentials().vaId, WebSignIn);
+        if (list == null) { Log.Info("fsairlines", $"aircraft export: {error}"); return _fleetCsv; }
+        Log.Info("fsairlines", $"aircraft export: {list.Count} aircraft (website, no API)");
+        _fleetCsv = list;
+        _fleetCsvAt = DateTime.UtcNow;
+        return list;
+    }
+
+    /// <summary>True when the pilot has no flight on record with the airline (a new pilot), false when they have,
+    /// null when it could not be told. One report is asked for, through the call gate (usually already kept).</summary>
+    public async Task<bool?> IsNewPilotAsync()
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        var r = await Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
+        if (r.Status == "NOT FOUND") return true;
+        if (!r.Ok || r.Data == null) return null;
+        return r.Data.Count == 0;
+    }
+
     public async Task<List<FsaAirlineFlight>?> MyFlightsAsync(bool refresh = false)
     {
         if (!refresh && _myFlights != null && (DateTime.UtcNow - _myFlightsAt).TotalMinutes < 10) return _myFlights;

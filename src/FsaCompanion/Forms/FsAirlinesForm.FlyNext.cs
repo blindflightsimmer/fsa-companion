@@ -68,7 +68,8 @@ public sealed partial class FsAirlinesForm
             if (!login.Ok) { _flyNextStatus.Text = login.Explain() + "."; return; }
             string here = login.Data!.Location;
             var routes = await _svc.RoutesAsync();
-            var fleet = await _svc.AircraftAsync();
+            // the website's export first (says which aircraft are free, and when each last flew; no API), else the API's list
+            var fleet = await _svc.FleetFromWebsiteAsync() ?? await _svc.AircraftAsync();
             var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
             var log = _airlineFlights ?? _svc.Api.ParseKeptAirlineLog();
             if (log == null)
@@ -130,13 +131,61 @@ public sealed partial class FsAirlinesForm
     {
         int i = _flyNextList.SelectedIndex;
         if (i < 0 || i >= _flyNext.Count) return;
-        if (!BookingOpen()) return;
         var o = _flyNext[i];
-        if (o.NeedsMove && await MoveToAsync(o.Route.Dep, $"{o.Route.Number} leaves from {o.Route.Dep}.") != true) return;
-        if (!await BookRouteAsync(o.Route, o.Aircraft.Icao, o.Aircraft.Id)) return;
-        Log.Info("flynext", $"booked {o.Route.Number} {o.Route.Dep}-{o.Route.Arr} for {string.Join(", ", o.Reasons.Select(r => r.Kind))}");
-        if (MessageBox.Show(this, $"{o.Route.Number} is booked. Plan it in SimBrief now?", "Where to fly next",
+        if (await FlyRouteAsync(o.Route, o.Aircraft, "Where to fly next"))
+            Log.Info("flynext", $"booked {o.Route.Number} {o.Route.Dep}-{o.Route.Arr} for {string.Join(", ", o.Reasons.Select(r => r.Kind))}");
+    }
+
+    /// <summary>
+    /// A route from start to dispatch: the move when it leaves from somewhere else than the pilot (the move asks and
+    /// gives its cost), the booking with this aircraft chosen in the aircraft list (any that can fly it is still
+    /// offered), then the offer to plan it in SimBrief. Shared by Where to fly next and the training welcome.
+    /// </summary>
+    private async Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title)
+    {
+        if (!BookingOpen()) return false;
+        if (await MoveToAsync(route.Dep, $"{route.Number} leaves from {route.Dep}.") != true) return false;
+        if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id)) return false;
+        if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             await PlanInSimBriefAsync();
+        return true;
+    }
+
+    /// <summary>
+    /// The welcome for a pilot with no flights on record (CompanionApp asks, once the sign-in says so): training
+    /// explained and the training flights to start with. Shown when this window is in front, else as soon as it is
+    /// next brought up — never over the simulator. Start training goes on to move, book and SimBrief.
+    /// </summary>
+    public async Task OfferTrainingAsync()
+    {
+        try
+        {
+            var login = await _svc.EnsureLoginAsync();
+            if (!login.Ok || IsDisposed) return;
+            var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
+            var fleet = await _svc.FleetFromWebsiteAsync() ?? await _svc.AircraftAsync() ?? new List<FsaAircraft>();
+            if (IsDisposed) return;
+            var db = _svc.Airports;
+            var choices = FsaTraining.Choices(routes, fleet, login.Data!.Location);
+            var intro = FsaTraining.Intro(login.Data.Name, _svc.Live.AirlineName ?? "the airline", choices.Count,
+                FsAirlinesService.AirportName(db, login.Data.Location));
+            var lines = choices.Select(c => FsaTraining.Describe(c, icao => db?.GetAirport(icao)?.Name ?? icao)).ToList();
+            Log.Info("training", $"new pilot welcome: {choices.Count} training flights ({string.Join(", ", choices.Select(c => c.Route.Number + (c.Aircraft != null ? " " + c.Aircraft.Registration : "")))})");
+            bool shown = PostWindow(() =>
+            {
+                var dlg = new FsaTrainingDialog(intro, lines, OpenPolicy);
+                dlg.Started += i => BeginInvoke(new Action(async () => await FlyRouteAsync(choices[i].Route, choices[i].Aircraft, "Training")));
+                dlg.FormClosed += (_, _) =>
+                {
+                    if (!dlg.DontShowAgain) return;
+                    Settings.TrainingWelcomeDismissed = true;
+                    SettingsManager.Save();
+                };
+                return dlg;
+            });
+            if (!shown) _announcer.AnnounceWithQueue("Welcome. You have no flights yet, so you start with training. Bring FSA Companion to the front to see your training flights.");
+        }
+        catch (Exception ex) { Log.Warn("training", ex.ToString()); }
     }
 }
