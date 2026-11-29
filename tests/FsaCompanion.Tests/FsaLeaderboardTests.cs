@@ -31,6 +31,14 @@ public class FsaLeaderboardTests
     }
 
     [Fact]
+    public void Latest_flights_say_what_each_flight_earned_the_airline()
+    {
+        var v = FsaLeaderboard.Build(new[] { F(2, "Robin", 15.4, 10360850, vs: -150), F(1, "Gus", 1, 0) }, Monday, DateTime.MaxValue, 0, "this week");
+        Assert.Contains(v.Recent, l => l.Contains("Robin, KBOS to CYHZ") && l.Contains(", rating 100, earned the airline 10,360,850 v$, landed at 150 feet per minute"));
+        Assert.DoesNotContain(v.Recent, l => l.Contains("Gus") && l.Contains("earned"));   // nothing earned: nothing said
+    }
+
+    [Fact]
     public void Flights_outside_the_period_do_not_count()
     {
         var flights = new[] { F(1, "Gus", 10, 5000, day: -2), F(2, "Robin", 1, 100) };

@@ -241,7 +241,7 @@ The Airline tab shows the airline's big hitters, from every pilot's flights. Cho
 - **The airline**: for this week, it starts with the weekly goal: how much more time in the air the airline needs to beat last week, or that it already has. Then the period's totals: flights, pilots, time in the air, distance, passengers, cargo, earned for the airline, paid to pilots, average rating and airports visited. "Earned for the airline" is the same flight revenue the airline's Finances page shows for each flight.
 - **The bank**: for airline managers, what the airline's bank did over the period, from its Finances page: how much it gained or lost, money in and out, then each kind (flight revenue, aircraft sold, A-checks, seat changes and so on). Pilots who cannot open the airline's finances do not see this part.
 - **Standings**: every pilot, by time in the air.
-- **Latest flights**: the airline's most recent flights, with the pilot, route, time, rating and landing rate.
+- **Latest flights**: the airline's most recent flights, with the pilot, route, time, rating, what the flight earned the airline and landing rate.
 
 ### The friendly competition
 

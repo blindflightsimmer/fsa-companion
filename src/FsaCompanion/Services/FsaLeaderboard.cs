@@ -164,7 +164,7 @@ public static class FsaLeaderboard
         all.OrderByDescending(f => f.When).Take(15).Select(f =>
             (f.When is { } w ? w.ToString("ddd d MMM", CultureInfo.InvariantCulture) + ": " : "") +
             $"{f.Pilot}, {f.Dep} to {f.Arr}" + (f.AircraftType.Length > 0 ? $", {f.AircraftType}" : "") + $", {Hours(f.Hours)}" +
-            Inv($", rating {f.Rating:0.#}") + (f.LandingVs != 0 ? $", landed at {Math.Abs(f.LandingVs)} feet per minute" : "")).ToList();
+            Inv($", rating {f.Rating:0.#}") + (f.Earned > 0 ? Inv($", earned the airline {f.Earned:N0} v$") : "") + (f.LandingVs != 0 ? $", landed at {Math.Abs(f.LandingVs)} feet per minute" : "")).ToList();
 
     /// <summary>"48 hours 48 minutes", "1 hour 6 minutes", "35 minutes".</summary>
     public static string Hours(double hours)

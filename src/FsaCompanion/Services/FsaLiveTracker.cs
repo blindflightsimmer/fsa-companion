@@ -190,7 +190,10 @@ public sealed class FsaLiveTracker : IDisposable
             foreach (var f in result.flights) if (f.Airline.Length > 0) AirlineName = f.Airline;
             if (_speakNotices())
                 foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, Booked)))
+                {
+                    Log.Info("live", "said: " + line);
                     _say(line);
+                }
 
             Flights = placed;
             FlightsAtUtc = DateTime.UtcNow;
