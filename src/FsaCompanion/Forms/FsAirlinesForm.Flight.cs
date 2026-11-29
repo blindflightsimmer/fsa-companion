@@ -172,6 +172,7 @@ public sealed partial class FsAirlinesForm
         _debriefPanel.Visible = !_hasFlight && _debriefShown;
         _bookedPanel.Visible = _hasFlight;
         _clientPanel.Visible = ClientPanelWanted();
+        _startClientButton.Visible = !_svc.ClientRunning;
         // flying: the client's page first (its controls are what the pilot needs then); otherwise the flight first
         int booked = _flightCol.Controls.GetChildIndex(_bookedPanel), client = _flightCol.Controls.GetChildIndex(_clientPanel);
         if (flying && client > booked) _flightCol.Controls.SetChildIndex(_clientPanel, booked);
@@ -194,11 +195,18 @@ public sealed partial class FsAirlinesForm
     {
         string what = $"{(b.IsCharter ? "charter" : b.Number)}, {b.Dep} to {b.Arr}";
         if (IsFlying()) return FsaInFlight.Status(_svc.InFlight(b, null));
-        if (_svc.PolicyExitNote is { } note) return note;   // the client was exited under the policy: say so until the next flight
+        if (_svc.PolicyExitNote is { } note) return note;
+        if (_svc.AbortedPending) return AbortedStatus(what);   // the client was exited under the policy: say so until the next flight
         return $"Booked: {what}. " + (_svc.ClientRunning
             ? "When the ready list is clear, press Fly! in the client below."
             : "Start the FS Airlines client when you are ready to fly.");
     }
+
+    /// <summary>The client aborted the flight; FS Airlines still has it in progress until the client is told.</summary>
+    private string AbortedStatus(string what) =>
+        $"Aborted: {what}. FS Airlines still lists it as in progress until the client is told. " + (_svc.ClientRunning
+            ? "Press Delete Flight in the client below to end it and put it back in the hangar, or Continue Flight to carry on from the FSA Autosave."
+            : "Press Start the FS Airlines client: it offers Delete Flight, to end it and put it back in the hangar, or Continue Flight, to carry on from the FSA Autosave.");
 
     /// <summary>One booking at a time: false (and says so) while a flight is booked or under way.</summary>
     private bool BookingOpen()
@@ -224,6 +232,12 @@ public sealed partial class FsAirlinesForm
     {
         if (_svc.Booked is not { } b) return;
         _lastBookedAircraftId = b.AircraftId > 0 ? b.AircraftId : _lastBookedAircraftId;
+        if (_svc.AbortedPending && !IsFlying())
+        {
+            _readyList.SetLines(new[] { "The flight was aborted. Delete Flight or Continue Flight in the FS Airlines client settles it." });
+            _readyList.AccessibleName = "Ready list";
+            return;
+        }
         if (b.InProgressState != null)
         {
             _readyList.SetLines(new[] { "The flight is under way." });

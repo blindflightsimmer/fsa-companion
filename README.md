@@ -115,7 +115,7 @@ FSA Companion applies BVI virtual's policy for you (read it in full under **Help
 2. Once you are on the ground below 40 knots, FSA Companion presses the client's Exit and answers Yes to its question. It waits for that however long it takes, so after a touch-and-go, or a penalty in the air, the client is never closed while you fly.
 3. You hear *"FSA Companion exited the FS Airlines client because FS Airlines gave a wrong airport penalty. The flight was not submitted. Your booking is kept, back in the hangar at KBOS."* The same message appears in a box the next time you bring up FSA Companion (never over the simulator, so it cannot take the keyboard away while you taxi), and the Flight tab's Status says it until your next flight starts.
 
-Exiting the client keeps your booking: the flight goes back to the hangar at the departure airport, ready to fly again or cancel.
+Exiting the client keeps your booking. FS Airlines still lists the flight as in progress until the client is started again and its **Delete Flight** is pressed, which puts it back in the hangar at the departure airport: see [Abandoning a flight](#abandoning-a-flight).
 
 Until the client has closed, the End flight button in FSA Companion refuses, and you are not told that End flight is available. If FSA Companion cannot exit the client, it says why and asks you to press Exit in the client and answer Yes yourself. Do not end the flight.
 
@@ -204,6 +204,17 @@ Below it:
 - **Booked flight** and **Briefing**, with their buttons, so the frequencies and runways are still to hand.
 
 The client's own Flying page is not shown: its speeds, altitudes and gear are what your aircraft already tells you. The ready list and your pilot details are hidden until the flight is over. If the client moves to another page during the flight, such as Divert or the report, that page appears in full, because you work it: see [The client's page](#the-clients-page).
+
+#### Abandoning a flight
+
+To stop a flight and put it back in the hangar, press **Exit** in Flight actions and answer **Yes** when the client asks *"Abort flight?"*. The client closes and you hear *"FS Airlines aborted the flight."*
+
+FS Airlines still lists an aborted flight as in progress until the client is started again, so the Flight tab's Status says *"Aborted"* and offers a **Start the FS Airlines client** button (also **File, Start the FS Airlines client**). When the client opens it shows its aborted-flight page:
+
+- **Delete Flight** ends the flight, so it goes back to the hangar at the departure airport, ready to fly again or cancel.
+- **Continue Flight** carries on from where you stopped: load the scenario *FSA Autosave* in the simulator first, as the client's page says.
+
+A few seconds after either, FSA Companion reads your booking again.
 
 #### After the flight
 

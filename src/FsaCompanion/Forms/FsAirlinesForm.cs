@@ -229,7 +229,8 @@ public sealed partial class FsAirlinesForm : Form
 
     /// <summary>A flight is under way: the client is on its Flying page (it shows it only after Fly!, a second or
     /// so before its log says so), its log said so (the guard is active), or the website does.</summary>
-    private bool IsFlying() => _hasFlight && (_svc.Guard.FlightActive || _svc.Booked?.InProgressState != null
+    private bool IsFlying() => _hasFlight && (_svc.Guard.FlightActive
+                                              || (_svc.Booked?.InProgressState != null && !_svc.AbortedPending)
                                               || (_svc.ClientRunning && _lastTitle == "Flying"));
 
     /// <summary>Refreshes the In flight list and the Flight status from the service.</summary>
@@ -345,6 +346,10 @@ public sealed partial class FsAirlinesForm : Form
         bool focusInClientTab = _tabs.SelectedIndex == FlightTab && _clientPanel.ContainsFocus;
         bool titleChanged = page.Title != _lastTitle;
         _lastTitle = page.Title;
+        // the client's aborted-flight page (Continue Flight / Delete Flight) means an abort is pending, even one made
+        // while FSA Companion was closed; its Flying page means the flight is under way again
+        if (page.Title == "Flying") _svc.ClearAborted();
+        else if (page.Controls.Any(c => c.Name.Trim().Equals("Continue Flight", StringComparison.OrdinalIgnoreCase))) _svc.MarkAborted();
         if (IsFlying() != _stagedFlying) ApplyStage();   // the Flying page can be the first sign of the flight
         bool inFlight = WantsInFlightView(page.Title);
         bool focusLost = SetInFlightView(inFlight);
@@ -565,6 +570,8 @@ public sealed partial class FsAirlinesForm : Form
                     _clientValues[tp.Control.Id] = tb.Text;
                 }
         int id = pc.Control.Id;
+        if (pc.Name.Trim() is var n && (n.Equals("Delete Flight", StringComparison.OrdinalIgnoreCase) || n.Equals("Continue Flight", StringComparison.OrdinalIgnoreCase)))
+            RereadBookingSoon();
         _ = Task.Run(() =>
         {
             foreach (var (eid, text) in edits) FsaClientWindow.SetText(w, eid, text);
@@ -612,9 +619,39 @@ public sealed partial class FsAirlinesForm : Form
             if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
             await OfferUnloadAsync(b, beforeCancel: false);
         }));
+        buttons.Controls.Add(_startClientButton);
+        _startClientButton.Click += (_, _) => StartClient();
         buttons.Controls.Add(B("&Refresh", RefreshFlightAsync));
         buttons.Controls.Add(B("&Cancel booking", CancelAsync));
         col.Controls.Add(buttons);
+    }
+
+    /// <summary>Shown while the client is closed (an aborted flight needs it back to be continued or deleted).</summary>
+    private readonly Button _startClientButton = new()
+    {
+        Text = "Start the FS Airlines c&lient", AutoSize = true,
+        AccessibleDescription = "Starts the FS Airlines client. After an aborted flight it offers Continue Flight or Delete Flight.",
+    };
+
+    /// <summary>Starts the FS Airlines client (the pilot asked: the Flight tab's button or the File menu).</summary>
+    private void StartClient()
+    {
+        if (_svc.ClientRunning) { SayResult("The FS Airlines client is already running."); return; }
+        var s = SettingsManager.Current;
+        var (started, note) = FsaClientLauncher.Start(s.FsAirlinesClientAutoLogin, s.FsAirlinesClientReadOnlyFuel);
+        if (started) SayResult("Starting the FS Airlines client." + (note != null ? " " + note : ""));
+        else SayResult(note ?? "The FS Airlines client is already running.");
+    }
+
+    /// <summary>Continue Flight or Delete Flight was pressed: the booking changes on FS Airlines, so it is read
+    /// again (never a kept answer) a few seconds later, once the client has told the server.</summary>
+    private void RereadBookingSoon()
+    {
+        _ = Task.Delay(8000).ContinueWith(_ => OnUi(async () =>
+        {
+            _svc.Api.Gate.Forget(FsaApiClient.BookingState);
+            await RefreshFlightAsync();
+        }), TaskScheduler.Default);
     }
 
     /// <summary>Reads the booked flight and moves the Flight tab to its stage. One at a time.</summary>
@@ -656,7 +693,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             // never the website's state word: it is read once, at Fly! ("Boarding"), and would stay for the whole
             // flight; the live phase is in the In flight view
-            b.Title + (b.InProgressState != null || IsFlying() ? ", under way" : ""),
+            b.Title + (_svc.AbortedPending && !IsFlying() ? ", aborted" : b.InProgressState != null || IsFlying() ? ", under way" : ""),
             $"From {FsAirlinesService.AirportName(db, b.Dep)}",
             $"To {FsAirlinesService.AirportName(db, b.Arr)}",
         };

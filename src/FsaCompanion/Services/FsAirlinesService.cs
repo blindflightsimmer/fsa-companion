@@ -167,6 +167,34 @@ public sealed class FsAirlinesService : IDisposable
     private static UserSettings S => SettingsManager.Current;
     public static bool Enabled => S.FsAirlinesEnabled;
     public bool ClientRunning => FsaClientWindow.IsAlive(_client);
+
+    /// <summary>
+    /// The client aborted the flight (its Exit answered Yes, or one of its own rules), or shows its aborted-flight
+    /// page. FS Airlines keeps such a flight IN PROGRESS until the client is started again and its Continue Flight
+    /// or Delete Flight is pressed (seen 2026-11-29: BVI0948 still listed "Boarding" on the website and the live
+    /// map minutes after the abort), so the booking's in-progress state is not believed while this is set. Cleared
+    /// by a new flight, a filed report, the client's Flying page, or a booking read with nothing in progress.
+    /// </summary>
+    public bool AbortedPending { get; private set; }
+
+    /// <summary>The client's aborted-flight page is showing (Continue Flight / Delete Flight): an abort is pending,
+    /// also when FSA Companion was not running when it happened.</summary>
+    public void MarkAborted()
+    {
+        if (AbortedPending) return;
+        AbortedPending = true;
+        Log.Info("fsairlines", "aborted flight pending");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The aborted flight is over (continued, deleted, or no longer in progress on FS Airlines).</summary>
+    public void ClearAborted()
+    {
+        if (!AbortedPending) return;
+        AbortedPending = false;
+        Log.Info("fsairlines", "aborted flight cleared");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
     public IntPtr ClientWindow => _client;
 
     public static (int vaId, string key) Credentials()
@@ -219,7 +247,10 @@ public sealed class FsAirlinesService : IDisposable
             var snap = await Task.Run(() =>
             {
                 IntPtr w = FsaClientWindow.IsAlive(known) ? known : FsaClientWindow.Find();
-                if (w == IntPtr.Zero) return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, (List<string>?)null, (int?)null);
+                // the client writes its last lines ("Aborting flight in progress!") as it closes: read them once more,
+                // or the abort is never seen and the flight stays "under way" here
+                if (w == IntPtr.Zero)
+                    return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, known != IntPtr.Zero ? _log.ReadNewLines() : null, (int?)null);
                 var controls = FsaClientWindow.Controls(w);
                 var ids = controls.Select(c => c.Id).ToHashSet();
                 int? exitId = controls.FirstOrDefault(c => c.Kind == FsaControlKind.Button && c.Text.Trim().Equals("Exit", StringComparison.OrdinalIgnoreCase))?.Id;
@@ -232,6 +263,7 @@ public sealed class FsAirlinesService : IDisposable
             {
                 if (_client != IntPtr.Zero)
                 {
+                    if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
                     bool ours = StepPolicyExit(clientAlive: false, exitId: null);   // the client closed: was it our Exit?
                     Detach(silent: ours || PolicyExit.Current == FsaPolicyExit.Stage.Closed);
                 }
@@ -403,6 +435,7 @@ public sealed class FsAirlinesService : IDisposable
                 Guard.ResetFuelBaseline();   // the client loaded fuel itself (Fuel Up!): not a refuel
                 break;
             case FsaLogEventKind.FlightStarted:
+                ClearAborted();
                 Guard.StartFlight();
                 _penaltiesSpoken.Clear();
                 ResetFlightRecord();
@@ -436,6 +469,7 @@ public sealed class FsAirlinesService : IDisposable
                 break;
             }
             case FsaLogEventKind.ReportUploaded:
+                ClearAborted();
                 Guard.EndFlight();
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
                 _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
@@ -464,6 +498,7 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.FlightAborted:
                 Guard.EndFlight();
                 Api.Gate.Forget(FsaApiClient.BookingState);
+                MarkAborted();
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
                 {
                     // the abort our Exit asked for: done, whether or not the client also closes (it speaks for itself)
@@ -1025,7 +1060,8 @@ public sealed class FsAirlinesService : IDisposable
                 inProgress = a.state.Length > 0 ? a.state : "in progress";
             }
         }
-        if (mine.number == null) { Booked = null; return new("NOT FOUND", null, "You have no FS Airlines flight booked or in progress"); }
+        if (mine.number == null) { Booked = null; ClearAborted(); return new("NOT FOUND", null, "You have no FS Airlines flight booked or in progress"); }
+        if (inProgress == null) ClearAborted();   // back in the hangar: the aborted flight is over
         var routes = await RoutesAsync();
         bool charter = mine.number.Equals("CHARTER", StringComparison.OrdinalIgnoreCase);
         FsaRoute? Find(List<FsaRoute>? list) => charter ? null : list?.FirstOrDefault(x => x.Number == mine.number && x.Dep == mine.dep && x.Arr == mine.arr)
