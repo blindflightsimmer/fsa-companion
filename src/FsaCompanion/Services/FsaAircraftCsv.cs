@@ -9,8 +9,11 @@ namespace FsaCompanion.Services;
 /// /api/va/{va}/aircraft_csv, read with the pilot's website sign-in — not the API key, so it costs none of the
 /// shared allowance). Read 2026-11-29: 274 aircraft with id, manufacturer, type, acdb_id, icao, registration, name,
 /// fleet (its name), location, value, status ("Free For Booking", "Mothballed", "Being Sold",
-/// "Transfer In Progress", "Booked"), fuel, state (the condition), last flight ("2025-04-22 19:33:47", UTC),
-/// total flights, total hours, last maintenance, leased from, lease expire.
+/// "Transfer In Progress", "Booked"), fuel, state (the condition), last flight ("2025-04-22 19:33:47", the website's
+/// Central European time),
+/// total flights, total hours, last maintenance, leased from, lease expire. It is built when asked for: two downloads
+/// an hour apart matched, and one taken after a flight already showed the aircraft at its arrival with the flight's
+/// wear on its condition.
 /// </summary>
 public sealed partial class FsaWebsite
 {
@@ -58,7 +61,7 @@ public static class FsaAircraftCsv
             string S(int i) => i >= 0 && i < c.Count ? c[i].Trim() : "";
             double D(int i) => double.TryParse(S(i), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 0;
             int I(int i) => int.TryParse(S(i), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
-            DateTime? T(int i) => DateTime.TryParse(S(i), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+            DateTime? T(int i) => DateTime.TryParse(S(i), CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? FromWebsiteTime(t) : null;
             if (I(id) == 0) continue;
             list.Add(new FsaAircraft(I(id), S(icao), S(reg), S(name), S(loc).ToUpperInvariant(), D(state), 0, D(fuel),
                 S(status).Equals("Free For Booking", StringComparison.OrdinalIgnoreCase) ? 0 : 1, T(maint), I(acdb))
@@ -67,6 +70,19 @@ public static class FsaAircraftCsv
             });
         }
         return list;
+    }
+
+    /// <summary>
+    /// The export's times are the website's own clock, Central European time, not UTC: measured 2026-11-29, a flight
+    /// that blocked in at 19:10 UTC read "2026-11-29 20:10:40" as its last flight. Converted to UTC here.
+    /// </summary>
+    public static DateTime FromWebsiteTime(DateTime local)
+    {
+        var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        foreach (string id in new[] { "Central European Standard Time", "Europe/Berlin" })
+            try { return TimeZoneInfo.ConvertTimeToUtc(unspecified, TimeZoneInfo.FindSystemTimeZoneById(id)); }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException) { }
+        return DateTime.SpecifyKind(local.AddHours(-1), DateTimeKind.Utc);   // no zone data: winter offset
     }
 
     /// <summary>One CSV line, honouring double quotes (a name or fleet may hold a comma).</summary>

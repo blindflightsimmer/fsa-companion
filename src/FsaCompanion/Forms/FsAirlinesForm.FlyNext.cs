@@ -132,7 +132,7 @@ public sealed partial class FsAirlinesForm
         int i = _flyNextList.SelectedIndex;
         if (i < 0 || i >= _flyNext.Count) return;
         var o = _flyNext[i];
-        if (await FlyRouteAsync(o.Route, o.Aircraft, "Where to fly next"))
+        if (await FlyRouteAsync(o.Route, o.Aircraft, "Where to fly next", training: o.Route.FlightType == 1))
             Log.Info("flynext", $"booked {o.Route.Number} {o.Route.Dep}-{o.Route.Arr} for {string.Join(", ", o.Reasons.Select(r => r.Kind))}");
     }
 
@@ -141,11 +141,11 @@ public sealed partial class FsAirlinesForm
     /// gives its cost), the booking with this aircraft chosen in the aircraft list (any that can fly it is still
     /// offered), then the offer to plan it in SimBrief. Shared by Where to fly next and the training welcome.
     /// </summary>
-    private async Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title)
+    private async Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false)
     {
         if (!BookingOpen()) return false;
         if (await MoveToAsync(route.Dep, $"{route.Number} leaves from {route.Dep}.") != true) return false;
-        if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id)) return false;
+        if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id, trainingAircraftOnly: training)) return false;
         if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             await PlanInSimBriefAsync();
@@ -163,7 +163,10 @@ public sealed partial class FsAirlinesForm
         {
             var login = await _svc.EnsureLoginAsync();
             if (!login.Ok || IsDisposed) return;
-            var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
+            // the training flights are set on the website and can change: the schedule is read fresh for this
+            // (one read, for a window a pilot sees only before their first flight)
+            List<FsaRoute> routes;
+            using (FsaCallGate.Fresh()) routes = await _svc.RoutesAsync(refresh: true) ?? await _svc.RoutesAsync() ?? new List<FsaRoute>();
             var fleet = await _svc.FleetForPlanningAsync() ?? new List<FsaAircraft>();
             if (IsDisposed) return;
             var db = _svc.Airports;
@@ -171,11 +174,11 @@ public sealed partial class FsAirlinesForm
             var intro = FsaTraining.Intro(login.Data.Name, _svc.Live.AirlineName ?? "the airline", choices.Count,
                 FsAirlinesService.AirportName(db, login.Data.Location));
             var lines = choices.Select(c => FsaTraining.Describe(c, icao => db?.GetAirport(icao)?.Name ?? icao)).ToList();
-            Log.Info("training", $"new pilot welcome: {choices.Count} training flights ({string.Join(", ", choices.Select(c => c.Route.Number + (c.Aircraft != null ? " " + c.Aircraft.Registration : "")))})");
+            Log.Info("training", $"new pilot welcome: {choices.Count} training flights ({string.Join(", ", choices.Select(c => c.Route.Number + ":" + string.Join("/", c.Waiting.Select(a => a.Registration))))})");
             bool shown = PostWindow(() =>
             {
                 var dlg = new FsaTrainingDialog(intro, lines, OpenPolicy);
-                dlg.Started += i => BeginInvoke(new Action(async () => await FlyRouteAsync(choices[i].Route, choices[i].Aircraft, "Training")));
+                dlg.Started += i => BeginInvoke(new Action(async () => await FlyRouteAsync(choices[i].Route, choices[i].Aircraft, "Training", training: true)));
                 dlg.FormClosed += (_, _) =>
                 {
                     if (!dlg.DontShowAgain) return;

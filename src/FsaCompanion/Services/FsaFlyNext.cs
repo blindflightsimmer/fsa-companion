@@ -202,8 +202,7 @@ public static class FsaFlyNext
         {
             foreach (var c in FsaTraining.Choices(routes, fleet, here).Where(c => c.Aircraft != null))
                 Offer(c.Route, c.Aircraft!, new(FlyNextKind.Training, "everyone starts here.",
-                    "New pilots fly the airline's training flights and need a 100 percent rating on two of them to be promoted." +
-                    (FsaFlyNext.TrainingJet(c.Aircraft!) ? $" {c.Aircraft!.Registration} is from the training fleet." : "")));
+                    "New pilots fly the airline's training flights, in its training aircraft, and need a 100 percent rating on two of them to be promoted."));
             return options.Values.ToList();
         }
 

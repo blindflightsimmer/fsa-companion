@@ -86,6 +86,40 @@ public sealed partial class FsaWebsite
     }
 }
 
+public sealed partial class FsaWebsite
+{
+    /// <summary>
+    /// Sets named fields of a route's Edit Route form (for example "flighttype" 1 = training, 0 = scheduled) and
+    /// sends everything else back as read, then reads the form again: Updated only when every field now holds its new
+    /// value. The same guards as the route update: the form must be this route's, and its text plain ASCII.
+    /// </summary>
+    public async Task<(FsaRouteEditOutcome outcome, string detail)> UpdateRouteFieldsAsync(int vaId, int pilotId,
+        FsaRoute route, IReadOnlyDictionary<string, string> changes, Func<Task<bool>> signIn)
+    {
+        string query = "status=route_edit&id=" + route.Id.ToString(CultureInfo.InvariantCulture);
+        var (form, error) = await GetRouteEditFormAsync(vaId, pilotId, route.Id, signIn).ConfigureAwait(false);
+        if (error != null) return (FsaRouteEditOutcome.Failed, error);
+        if (form == null) return (FsaRouteEditOutcome.NoForm, "no edit form");
+        if (!form.IsRoute(route)) return (FsaRouteEditOutcome.Refused, $"the form is for {form.Value("number")} {form.Value("dep")}-{form.Value("arr")}");
+        if (changes.Keys.Any(k => form.Fields.All(f => f.Key != k))) return (FsaRouteEditOutcome.Refused, "a field to change is not on the form");
+        if (changes.All(c => form.Value(c.Key) == c.Value)) return (FsaRouteEditOutcome.AlreadyCurrent, "");
+        if (!form.SafeToResend) return (FsaRouteEditOutcome.Refused, "a field holds text that may not survive being sent back");
+        try
+        {
+            await PostPairsAsync(CrewUrl(vaId, pilotId, query), form.WithFields(changes)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Warn("fsairlines", $"route edit: {ex.Message}");
+            return (FsaRouteEditOutcome.Failed, "the website could not be reached");
+        }
+        var (check, _) = await GetRouteEditFormAsync(vaId, pilotId, route.Id, signIn).ConfigureAwait(false);
+        return check != null && changes.All(c => check.Value(c.Key) == c.Value)
+            ? (FsaRouteEditOutcome.Updated, string.Join(", ", changes.Select(c => $"{c.Key} {form.Value(c.Key)} -> {c.Value}")))
+            : (FsaRouteEditOutcome.Failed, "the read-back does not show the new values");
+    }
+}
+
 /// <summary>The Edit Route form as a browser would submit it: name/value pairs in page order.</summary>
 public sealed class FsaRouteEditForm
 {
@@ -125,6 +159,10 @@ public sealed class FsaRouteEditForm
         "arrtime" when e.ArrTime != null => new KeyValuePair<string, string>("arrtime", Hhmm(e.ArrTime.Value)),
         _ => f,
     }).ToList();
+
+    /// <summary>The same fields with the named ones set and everything else as read.</summary>
+    public List<KeyValuePair<string, string>> WithFields(IReadOnlyDictionary<string, string> changes) =>
+        _fields.Select(f => changes.TryGetValue(f.Key, out var v) ? new KeyValuePair<string, string>(f.Key, v) : f).ToList();
 
     private static string Hhmm(int t) => t.ToString("0000", CultureInfo.InvariantCulture);
 
@@ -210,7 +248,12 @@ public static class FsaRouteEditParser
         return WebUtility.HtmlDecode(v);
     }
 
-    /// <summary>A boolean attribute ("checked", "selected", "disabled", or disabled="disabled"/'true').</summary>
+    /// <summary>
+    /// A boolean attribute ("checked", "selected", "disabled", or disabled="disabled"/'true'). The website writes the
+    /// chosen option of its flight-type list as value="1"selected, with NO space after the quote (measured
+    /// 2026-11-29): a flag may follow a closing quote too, or the first option is taken as chosen and a training
+    /// route sent back as "scheduled".
+    /// </summary>
     private static bool HasFlag(string attrs, string flag) =>
-        Regex.IsMatch(attrs, $@"(?:^|[\s,]){flag}(?:\s*=|[\s>/]|$)", RegexOptions.IgnoreCase);
+        Regex.IsMatch(attrs, $@"(?:^|[\s,""']){flag}(?:\s*=|[\s>/]|$)", RegexOptions.IgnoreCase);
 }

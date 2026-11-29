@@ -1225,13 +1225,25 @@ public sealed partial class FsAirlinesForm : Form
     /// the aircraft asked for (from the Fleet tab), else one of the plan's or the simulator's type — never silently.
     /// <paramref name="lead"/> is said before the booking's own result ("Added BVI3480 to the schedule.").
     /// </summary>
-    private async Task<bool> BookRouteAsync(FsaRoute route, string? preferIcao = null, int? preferAircraftId = null, string lead = "")
+    private async Task<bool> BookRouteAsync(FsaRoute route, string? preferIcao = null, int? preferAircraftId = null, string lead = "",
+        bool trainingAircraftOnly = false)
     {
         var acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
         if (!acs.Ok || acs.Data is not { Count: > 0 } aircraft)
         {
             SayResult(lead + (acs.Ok || acs.Status == "NOT FOUND" ? $"No aircraft is available for {route.Number}." : acs.Explain()));
             return false;
+        }
+        if (trainingAircraftOnly)
+        {
+            // a training flight is flown in the training fleet (the airline's rule): only those are offered
+            var names = (await _svc.FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
+            aircraft = aircraft.Where(a => names.TryGetValue(a.FleetId, out var n) && n.Contains("training", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (aircraft.Count == 0)
+            {
+                SayResult(lead + $"No training aircraft is free at {route.Dep} for {route.Number} right now.");
+                return false;
+            }
         }
         var fleetById = (await _svc.AircraftAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
         if (_svc.HasLogin) await _svc.TypesAsync();

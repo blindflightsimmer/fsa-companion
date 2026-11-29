@@ -115,4 +115,25 @@ public class FsaRouteEditTests
     [InlineData("", "  ", true)]
     public void Routes_compare_by_words_ignoring_case_and_spacing(string a, string b, bool same) =>
         Assert.Equal(same, FsaRouteEditParser.SameRoute(a, b));
+
+    [Fact]
+    public void A_chosen_option_written_without_a_space_is_read_as_chosen()
+    {
+        // the live flight-type list of a training route (BVI0123, 2026-11-29): value="1"selected, no space, and a
+        // broken third option the website prints after it
+        var html = Html().Replace("<option value=\"0\"selected>scheduled</option>", "<option value=\"0\">scheduled</option>")
+                         .Replace("<option value=\"1\">training</option>", "<option value=\"1\"selected>training</option>");
+        Assert.Contains("value=\"1\"selected>training", html);
+        var form = FsaRouteEditParser.Parse(html)!;
+        Assert.Equal("1", form.Value("flighttype"));
+        // and a route-and-times update sends it back as training, not scheduled
+        Assert.Equal("1", form.With(FsaPlanEdit.FromPlan("SSOXS7", 905, 1020)).First(f => f.Key == "flighttype").Value);
+    }
+
+    [Fact]
+    public void The_scheduled_route_reads_its_own_flight_type()
+    {
+        Assert.Equal("0", FsaRouteEditParser.Parse(Html())!.Value("flighttype"));
+        Assert.Equal("1", FsaRouteEditParser.Parse(Html())!.WithFields(new Dictionary<string, string> { ["flighttype"] = "1" }).First(f => f.Key == "flighttype").Value);
+    }
 }
