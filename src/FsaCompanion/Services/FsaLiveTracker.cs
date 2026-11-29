@@ -56,8 +56,6 @@ public sealed class FsaLiveTracker : IDisposable
     public IReadOnlyList<FsaRecentFlight>? Recent { get; private set; }
     /// <summary>The airline's name ("BVI virtual"), from a flight or the airline's page; null until known.</summary>
     public string? AirlineName { get; private set; }
-    /// <summary>The airline's pilots and where they are (same page).</summary>
-    public IReadOnlyList<FsaVaPilot>? Pilots { get; private set; }
 
     /// <summary>The Live flights tab is shown: read every minute, with the table for phases and times.</summary>
     public bool TabShown { get; set; }
@@ -143,7 +141,6 @@ public sealed class FsaLiveTracker : IDisposable
                     if (await Task.Run(_airlinePage).ConfigureAwait(true) is { } page)
                     {
                         if (FsaLiveFlights.ParseRecent(page) is { } recent) Recent = recent;
-                        if (FsaLiveFlights.ParsePilots(page) is { } pilots) Pilots = pilots;
                         if (FsaLiveFlights.ParseAirlineName(page, va) is { } name) AirlineName = name;
                     }
                     else _airlinePageAt = DateTime.MinValue;   // not signed in yet: try again on the next read
@@ -171,7 +168,7 @@ public sealed class FsaLiveTracker : IDisposable
             }
             foreach (var f in result.flights) if (f.Airline.Length > 0) AirlineName = f.Airline;
             if (_speakNotices())
-                foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, AircraftTypeName, f => FsaLiveFlights.IsBookedAgain(f, Booked)))
+                foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, Booked)))
                     _say(line);
 
             Flights = placed;
@@ -225,6 +222,15 @@ public sealed class FsaLiveTracker : IDisposable
     {
         string name = Forms.AircraftTypes.Name(icao);
         return name.Equals($"{icao} ({icao})", StringComparison.OrdinalIgnoreCase) ? icao : name;
+    }
+
+    /// <summary>"A350-900" alone, for the lists and the spoken notices (one name, not name and code); an unknown
+    /// code is said as it is.</summary>
+    public static string ShortTypeName(string icao)
+    {
+        string name = Forms.AircraftTypes.Name(icao);
+        string suffix = $" ({icao})";
+        return name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name[..^suffix.Length] : name;
     }
 
     public void Dispose()

@@ -25,9 +25,6 @@ public sealed record FsaBookedLive(string Number, string From, string To, string
 /// <summary>One of the airline's last flights (crew-centre airline page): ICAO codes, "Nov 29, 00:08", "752nm", "100%".</summary>
 public sealed record FsaRecentFlight(string Dep, string Arr, string Arrival, string AircraftType, string Distance, string Pilot, string Rating);
 
-/// <summary>A pilot of the airline and where FS Airlines has them ("Memphis Intl").</summary>
-public sealed record FsaVaPilot(string Name, string Location);
-
 /// <summary>A row of the Flight Monitor's table: every airline's flights, with the phase and scheduled times.</summary>
 public sealed record FsaLiveRow(string Number, string From, string To, string DepTime, string ArrTime, string Phase);
 
@@ -242,55 +239,12 @@ public static class FsaLiveFlights
         return null;
     }
 
-    /// <summary>The airline's pilots and where FS Airlines has each of them (the crew-centre airline page).</summary>
-    public static List<FsaVaPilot>? ParsePilots(string html)
-    {
-        foreach (Match t in TableBlock.Matches(html ?? ""))
-        {
-            var rows = RowBlock.Matches(t.Groups[1].Value);
-            if (rows.Count == 0) continue;
-            var head = Cells(rows[0].Groups[1].Value, "t[dh]");
-            int name = head.FindIndex(h => h.Equals("Name", StringComparison.OrdinalIgnoreCase));
-            int loc = head.FindIndex(h => h.Equals("Location", StringComparison.OrdinalIgnoreCase));
-            if (name < 0 || loc < 0) continue;
-            var list = new List<FsaVaPilot>();
-            foreach (Match r in rows.Cast<Match>().Skip(1))
-            {
-                var c = Cells(r.Groups[1].Value);
-                if (c.Count > Math.Max(name, loc) && c[name].Length > 0) list.Add(new FsaVaPilot(c[name], c[loc]));
-            }
-            return list;
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// The pilots FS Airlines has at a booked flight's departure city ("Memphis" matches "Memphis Intl"). The booked
-    /// list does not say who booked a flight, so this is only ever shown as where pilots ARE ("At Memphis: Gus
-    /// Pacleb"), never as a certainty about who booked it — and not at all when no pilot, or more than two, are there.
-    /// </summary>
-    public static List<string> PilotsAt(string city, IReadOnlyList<FsaVaPilot>? pilots)
-    {
-        if (pilots == null || string.IsNullOrWhiteSpace(city)) return new();
-        var here = pilots.Where(p => Regex.IsMatch(p.Location, $@"\b{Regex.Escape(city.Trim())}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-            .Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return here.Count is >= 1 and <= 2 ? here : new();
-    }
-
-    /// <summary>"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). Probably booked by Gus
-    /// Pacleb, the only pilot at Memphis." With two pilots there: "Pilots at Memphis: …", never that both booked it.</summary>
-    public static string BookedLine(FsaBookedLive b, IReadOnlyList<FsaVaPilot>? pilots)
+    /// <summary>"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)". FS Airlines does
+    /// not say who booked a flight, and where pilots happen to be does not say it either, so no pilot is named.</summary>
+    public static string BookedLine(FsaBookedLive b)
     {
         string when = Clock(b.DepTime) is { } dep ? $", scheduled {dep} UTC" : "";
-        string line = $"{b.Number}, {b.From} to {b.To}{when}, in the hangar (not started yet)";
-        // one booking is one pilot: a lone pilot there probably made it; two there are only where pilots ARE
-        var at = PilotsAt(b.From, pilots);
-        return at.Count switch
-        {
-            1 => $"{line}. Probably booked by {at[0]}, the only pilot at {b.From}",
-            2 => $"{line}. Pilots at {b.From}: {at[0]} and {at[1]}",
-            _ => line,
-        };
+        return $"{b.Number}, {b.From} to {b.To}{when}, in the hangar (not started yet)";
     }
 
     /// <summary>"Declan Webster, Logan Intl (KBOS) to Chicago O'Hare International (KORD), 737-900 (B739), arrived Nov

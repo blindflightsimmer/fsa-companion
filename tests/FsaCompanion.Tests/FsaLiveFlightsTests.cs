@@ -121,18 +121,11 @@ public class FsaLiveFlightsTests
     }
 
     [Fact]
-    public void A_booked_flight_is_in_the_hangar_and_names_who_is_at_its_departure_city()
+    public void A_booked_flight_is_in_the_hangar_and_names_no_pilot()
     {
-        var pilots = FsaLiveFlights.ParsePilots(AirlinePage);
-        string line = FsaLiveFlights.BookedLine(FsaLiveFlights.ParseBooked(TablePage, 47011)![0], pilots);
-        Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). Probably booked by Gus Pacleb, the only pilot at Memphis", line);
-        // two pilots there: where they are, never that both booked it
-        var two = pilots!.Append(new FsaVaPilot("Rodrigo Santos", "Memphis Intl")).ToList();
-        Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). Pilots at Memphis: Gus Pacleb and Rodrigo Santos",
-            FsaLiveFlights.BookedLine(FsaLiveFlights.ParseBooked(TablePage, 47011)![0], two));
-        // nobody known there: no name is guessed
+        // who booked it is not on the page, and a pilot who is merely at the airport did not book it (Gus at Memphis)
         Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)",
-            FsaLiveFlights.BookedLine(new FsaBookedLive("BVI0805", "Memphis", "Toronto", "0930", "1020"), null));
+            FsaLiveFlights.BookedLine(FsaLiveFlights.ParseBooked(TablePage, 47011)![0]));
     }
 
     [Fact]
@@ -243,6 +236,16 @@ public class FsaLiveFlightsTests
         Assert.Equal("BVI3480", FsaLiveFlights.Mine(flights, "robin kipp", null)!.Number);
         Assert.Equal("BVI3480", FsaLiveFlights.Mine(flights, "Someone Else", "BVI3480")!.Number);
         Assert.Null(FsaLiveFlights.Mine(flights, "Someone Else", "CHARTER"));
+    }
+
+    [Fact]
+    public void Lists_name_the_aircraft_once_and_the_details_keep_the_code()
+    {
+        Assert.Equal("A350-900", FsaLiveTracker.ShortTypeName("A359"));
+        Assert.Equal("A320", FsaLiveTracker.ShortTypeName("A320"));
+        Assert.Equal("ZZZZ", FsaLiveTracker.ShortTypeName("ZZZZ"));
+        Assert.Equal("A350-900 (A359)", FsaLiveTracker.AircraftTypeName("A359"));
+        Assert.Equal("A320", FsaLiveTracker.AircraftTypeName("A320"));
     }
 
     [Fact]

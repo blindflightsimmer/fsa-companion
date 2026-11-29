@@ -82,7 +82,7 @@ public sealed partial class FsAirlinesForm
         var mine = live.Mine;
         var ordered = flights.OrderBy(p => ReferenceEquals(p, mine) ? 0 : 1)
             .ThenBy(p => p.Flight.Pilot, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Flight.Number, StringComparer.OrdinalIgnoreCase).ToList();
-        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.AircraftTypeName)).ToList();
+        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName)).ToList();
         // the line the pilot is on is not rewritten while it is still the same flight (the screen reader would read
         // it again every minute); it shows the new position when they move off it or press Enter
         int sel = _liveList.SelectedIndex;
@@ -107,14 +107,14 @@ public sealed partial class FsAirlinesForm
     {
         var live = _svc.Live;
         var booked = live.Booked is { } b
-            ? b.Select(x => FsaLiveFlights.BookedLine(x, live.Pilots)).ToList()
+            ? b.Select(FsaLiveFlights.BookedLine).ToList()
             : new List<string> { "Not read yet." };
         if (booked.Count == 0) booked.Add("No flights booked and waiting.");
         _bookedLiveList.SetLines(booked);
         _bookedLiveList.AccessibleName = $"Booked, in the hangar, {live.Booked?.Count ?? 0}";
         var db = _svc.Airports;
         var recent = live.Recent is { } r
-            ? r.Select(x => FsaLiveFlights.RecentLine(x, icao => FsaLiveFlights.Speakable(FsAirlinesService.AirportName(db, icao)), FsaLiveTracker.AircraftTypeName)).ToList()
+            ? r.Select(x => FsaLiveFlights.RecentLine(x, icao => FsaLiveFlights.Speakable(FsAirlinesService.AirportName(db, icao)), FsaLiveTracker.ShortTypeName)).ToList()
             : new List<string> { _svc.HasLogin ? "Not read yet." : "Sign in to FS Airlines in Settings to see the airline's last flights." };
         if (recent.Count == 0) recent.Add("No flights yet.");
         _recentLiveList.SetLines(recent);

@@ -32,7 +32,6 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
             (lat, lon) => db?.NearestAirport(lat, lon, 3, 0))).ToList();
 
         List<FsaRecentFlight>? recent = null;
-        List<FsaVaPilot>? pilots = null;
         if (int.TryParse(Environment.GetEnvironmentVariable("FSA_PILOT_ID"), out int pilotId))
         {
             var s = JsonDocument.Parse(File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FSACompanion", "settings.json"))).RootElement;
@@ -40,7 +39,7 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
             string pw = FsaSecret.Unprotect(s.GetProperty("FsAirlinesPasswordProtected").GetString() ?? "");
             var web = new FsaWebsite();
             var (page, error) = await web.GetAirlinePageAsync(va, pilotId, () => web.SignInAsync(user, pw));
-            if (page != null) { recent = FsaLiveFlights.ParseRecent(page); pilots = FsaLiveFlights.ParsePilots(page); }
+            if (page != null) recent = FsaLiveFlights.ParseRecent(page);
             else output.WriteLine("airline page: " + error);
         }
 
@@ -53,7 +52,7 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
             : $"{(placed.Count == 1 ? "1 pilot flying" : $"{placed.Count} pilots flying")} for {airline}. Updated at {now:HH:mm} UTC.{bookedNote}");
         lines.Add("");
         lines.Add("LIVE FLIGHTS LIST");
-        foreach (var p in placed) lines.Add(FsaLiveFlights.ListLine(p, false, FsaLiveTracker.AircraftTypeName));
+        foreach (var p in placed) lines.Add(FsaLiveFlights.ListLine(p, false, FsaLiveTracker.ShortTypeName));
         if (placed.Count == 0) lines.Add("Nobody from the airline is flying right now.");
         foreach (var p in placed)
         {
@@ -63,17 +62,17 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
         }
         lines.Add("");
         lines.Add("BOOKED, IN THE HANGAR");
-        lines.AddRange(booked.Select(b => FsaLiveFlights.BookedLine(b, pilots)));
+        lines.AddRange(booked.Select(FsaLiveFlights.BookedLine));
         if (booked.Count == 0) lines.Add("No flights booked and waiting.");
         lines.Add("");
         lines.Add("LAST 5 FLIGHTS");
         if (recent == null) lines.Add("(not read: set FSA_PILOT_ID)");
-        else lines.AddRange(recent.Select(r => FsaLiveFlights.RecentLine(r, icao => FsaLiveFlights.Speakable(FsAirlinesService.AirportName(db, icao)), FsaLiveTracker.AircraftTypeName)));
+        else lines.AddRange(recent.Select(r => FsaLiveFlights.RecentLine(r, icao => FsaLiveFlights.Speakable(FsAirlinesService.AirportName(db, icao)), FsaLiveTracker.ShortTypeName)));
         lines.Add("");
         lines.Add("SPOKEN NOTICES (when each happens)");
-        lines.AddRange(FsaLiveFlights.Notices(merged, Array.Empty<FsaLiveFlight>(), _ => false, FsaLiveTracker.AircraftTypeName).Select(n => "When it starts: " + n));
+        lines.AddRange(FsaLiveFlights.Notices(merged, Array.Empty<FsaLiveFlight>(), _ => false, FsaLiveTracker.ShortTypeName).Select(n => "When it starts: " + n));
         lines.AddRange(merged.Where(f => f.ArrLat != null).Select(f => f with { Lat = f.ArrLat!.Value, Lon = f.ArrLon!.Value })
-            .SelectMany(f => FsaLiveFlights.Notices(Array.Empty<FsaLiveFlight>(), new[] { f }, _ => false, FsaLiveTracker.AircraftTypeName)).Select(n => "When it lands: " + n));
+            .SelectMany(f => FsaLiveFlights.Notices(Array.Empty<FsaLiveFlight>(), new[] { f }, _ => false, FsaLiveTracker.ShortTypeName)).Select(n => "When it lands: " + n));
         if (placed.Count > 0)
         {
             lines.Add("");
