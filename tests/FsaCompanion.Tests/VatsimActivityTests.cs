@@ -1,0 +1,115 @@
+using System.Text.Json;
+using FsaCompanion.Services;
+using Xunit.Abstractions;
+
+namespace FsaCompanion.Tests;
+
+public class VatsimActivityTests(ITestOutputHelper output)
+{
+    private static readonly DateTime Now = new(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);   // a Monday
+
+    private const string EventsJson = """
+    {"data":[
+     {"id":1,"type":"Event","name":"Spilled Milk Run Monday","link":"https://my.vatsim.net/events/1","airports":[{"icao":"YBCG"},{"icao":"YSSY"}],
+      "routes":[{"departure":"YBCG","arrival":"YSSY","route":"DCT"},{"departure":"YSSY","arrival":"YBCG","route":"DCT"}],
+      "start_time":"2026-11-30T08:00:00.000000Z","end_time":"2026-11-30T11:00:00.000000Z","short_description":"Fly the milk run!"},
+     {"id":2,"type":"Event","name":"Zurich Night","airports":[{"icao":"LSZH"}],"routes":[],
+      "start_time":"2026-12-01T18:00:00.000000Z","end_time":"2026-12-01T21:00:00.000000Z","short_description":""},
+     {"id":3,"type":"Controller Examination","name":"[ENBR_TWR] | S2 Exam","airports":[{"icao":"ENBR"}],"routes":[],
+      "start_time":"2026-11-30T09:00:00.000000Z","end_time":"2026-11-30T12:00:00.000000Z"},
+     {"id":4,"type":"Event","name":"Over","airports":[{"icao":"EGLL"}],"routes":[],
+      "start_time":"2026-11-29T08:00:00.000000Z","end_time":"2026-11-29T11:00:00.000000Z"},
+     {"id":5,"type":"Event","name":"Next week","airports":[{"icao":"KBOS"}],"routes":[],
+      "start_time":"2026-12-09T18:00:00.000000Z","end_time":"2026-12-09T21:00:00.000000Z"}
+    ]}
+    """;
+
+    [Fact]
+    public void Events_are_read_and_filtered_by_time_and_airport()
+    {
+        var all = VatsimEvents.Parse(EventsJson);
+        Assert.Equal(5, all.Count);
+        var milk = all.First(e => e.Id == 1);
+        Assert.Equal(new[] { "YBCG", "YSSY" }, milk.Airports);
+        Assert.Equal(2, milk.Routes.Count);
+        Assert.Equal(new[] { 1 }, VatsimEvents.Filter(all, Now, VatsimEventWhen.OnNow).Select(e => e.Id));   // the exam and the past event are left out
+        Assert.Equal(new[] { 1 }, VatsimEvents.Filter(all, Now, VatsimEventWhen.Next24Hours).Select(e => e.Id));
+        Assert.Equal(new[] { 1, 2 }, VatsimEvents.Filter(all, Now, VatsimEventWhen.Next7Days).Select(e => e.Id));
+        Assert.Equal(new[] { 1, 2, 5 }, VatsimEvents.Filter(all, Now, VatsimEventWhen.AllUpcoming).Select(e => e.Id));
+        var served = new HashSet<string>(new[] { "LSZH", "EGLL" }, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(new[] { 2 }, VatsimEvents.Filter(all, Now, VatsimEventWhen.AllUpcoming, served).Select(e => e.Id));
+    }
+
+    [Fact]
+    public void An_event_is_described_and_offers_its_routes_then_in_and_out_of_each_airport()
+    {
+        var milk = VatsimEvents.Parse(EventsJson).First(e => e.Id == 1);
+        Assert.Equal("Spilled Milk Run Monday: YBCG and YSSY. On now until 1100 UTC. Routes: YBCG to YSSY, YSSY to YBCG.", VatsimEvents.Describe(milk, Now, i => i));
+        var zurich = VatsimEvents.Parse(EventsJson).First(e => e.Id == 2);
+        Assert.Equal("Zurich Night: LSZH. tomorrow 1800 UTC to 2100 UTC, in 32 hours.", VatsimEvents.Describe(zurich, Now, i => i));
+        var legs = VatsimEvents.Legs(milk, i => i, here: "YSSY");
+        Assert.Equal(new[]
+        {
+            "Fly the event route YBCG to YSSY", "Fly the event route YSSY to YBCG",
+            "Fly into YBCG", "Fly out of YBCG", "Fly out of YSSY",    // already at YSSY: not offered "into" it
+        }, legs.Select(l => l.Label));
+        Assert.Equal((null, "YBCG"), (legs[2].Dep, legs[2].Arr));
+        Assert.Equal(("YSSY", (string?)null), (legs[4].Dep, legs[4].Arr));
+    }
+
+    [Fact]
+    public void Busiest_airports_count_waiting_and_inbound_pilots()
+    {
+        const string feed = """
+        {"pilots":[
+          {"callsign":"A","groundspeed":0,"flight_plan":{"departure":"EGLL","arrival":"KJFK"}},
+          {"callsign":"B","groundspeed":12,"flight_plan":{"departure":"EGLL","arrival":"EDDF"}},
+          {"callsign":"C","groundspeed":450,"flight_plan":{"departure":"KJFK","arrival":"EGLL"}},
+          {"callsign":"D","groundspeed":300,"flight_plan":{"departure":"EDDF","arrival":"KJFK"}},
+          {"callsign":"E","groundspeed":0,"flight_plan":null}
+        ],"prefiles":[{"callsign":"F","flight_plan":{"departure":"EDDF","arrival":"EGLL"}}]}
+        """;
+        using var doc = JsonDocument.Parse(feed);
+        var busy = VatsimTraffic.Busiest(doc.RootElement);
+        Assert.Equal(("EGLL", 2, 1), (busy[0].Icao, busy[0].Departing, busy[0].Arriving));
+        Assert.Contains(busy, b => b.Icao == "EDDF" && b.Departing == 1 && b.Arriving == 0);
+        Assert.Contains(busy, b => b.Icao == "KJFK" && b.Departing == 0 && b.Arriving == 1);
+        Assert.Equal("EGLL: 2 departing, 1 arriving", VatsimTraffic.Describe(busy[0], i => i));
+    }
+
+    [Fact]
+    public void Scheduled_flights_for_a_way_put_the_pilots_airport_and_today_first_and_skip_training()
+    {
+        FsaRoute R(int id, string n, string dep, string arr, string days = "1234567", int type = 0) =>
+            new(id, n, dep, "", arr, "", 900, 1100, 16, days, 100, type, 0, "");
+        var routes = new[]
+        {
+            R(1, "BVI1", "EGLL", "YSSY"), R(2, "BVI2", "YBBN", "YSSY", "6"), R(3, "BVI3", "YBBN", "YSSY"),
+            R(4, "BVI4", "YSSY", "YBCG"), R(5, "BVI5", "EGLL", "YSSY", type: 1),
+        };
+        Assert.Equal(new[] { "BVI1", "BVI3", "BVI2" }, VatsimFlights.Scheduled(routes, null, "YSSY", "EGLL", Now).Select(r => r.Number));
+        Assert.Equal(new[] { "BVI4" }, VatsimFlights.Scheduled(routes, "YSSY", null, "EGLL", Now).Select(r => r.Number));
+        Assert.Empty(VatsimFlights.Scheduled(routes, "YSSY", "EGLL", "EGLL", Now));
+        Assert.Empty(VatsimFlights.Scheduled(routes, null, null, "EGLL", Now));
+    }
+
+    /// <summary>Manual: FSA_LIVE=1 reads VATSIM's real events and traffic (public, no key) and prints what the tab shows.</summary>
+    [Fact]
+    public async Task Live_vatsim_lists()
+    {
+        if (Environment.GetEnvironmentVariable("FSA_LIVE") != "1") return;
+        var v = new VatsimActivity();
+        var events = await v.EventsAsync();
+        Assert.NotNull(events);
+        var now = DateTime.UtcNow;
+        foreach (var e in VatsimEvents.Filter(events!, now, VatsimEventWhen.Next24Hours).Take(12))
+        {
+            output.WriteLine(VatsimEvents.Describe(e, now, i => i));
+            output.WriteLine("   " + string.Join(" | ", VatsimEvents.Legs(e, i => i, "EGLL").Select(l => l.Label)));
+        }
+        var busy = await v.BusyAirportsAsync();
+        Assert.NotNull(busy);
+        Assert.NotEmpty(busy!);
+        foreach (var b in busy!.Take(12)) output.WriteLine(VatsimTraffic.Describe(b, i => i));
+    }
+}

@@ -1,0 +1,221 @@
+using System.Globalization;
+using System.Net.Http;
+using System.Text.Json;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>A VATSIM event: its airports, and the routes it names (an event at one airport names none).</summary>
+public sealed record VatsimEvent(int Id, string Name, string Type, DateTime StartUtc, DateTime EndUtc,
+    IReadOnlyList<string> Airports, IReadOnlyList<(string Dep, string Arr)> Routes, string Summary, string Link);
+
+/// <summary>An airport busy on VATSIM now: pilots waiting to leave it, and pilots on their way in.</summary>
+public sealed record VatsimBusyAirport(string Icao, int Departing, int Arriving)
+{
+    public int Total => Departing + Arriving;
+}
+
+/// <summary>One way of flying to an event: from one airport to another, into an airport, or out of one.</summary>
+public sealed record VatsimEventLeg(string? Dep, string? Arr, string Label);
+
+/// <summary>Which events to show by time.</summary>
+public enum VatsimEventWhen { OnNow, Next24Hours, Next7Days, AllUpcoming }
+
+/// <summary>
+/// VATSIM's own public data, with no sign-in and no key, and none of the FS Airlines allowance: the events calendar
+/// (my.vatsim.net, read 2026-11-29: 243 events with name, type, start and end, airports and routes) and the live feed
+/// (every connected pilot and prefiled plan). Each answer is kept a few minutes; a failure answers null and is logged.
+/// </summary>
+public sealed class VatsimActivity
+{
+    public const string EventsUrl = "https://my.vatsim.net/api/v2/events/latest";
+    private static readonly TimeSpan EventsTtl = TimeSpan.FromMinutes(15), TrafficTtl = TimeSpan.FromMinutes(2);
+
+    private readonly HttpClient _http;
+    private (DateTime at, List<VatsimEvent>? events) _events;
+    private (DateTime at, List<VatsimBusyAirport>? busy) _busy;
+
+    public VatsimActivity(HttpClient? http = null)
+    {
+        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        if (http == null) _http.DefaultRequestHeaders.UserAgent.ParseAdd($"FSACompanion/{AppPaths.Version}");
+    }
+
+    public async Task<List<VatsimEvent>?> EventsAsync(bool refresh = false)
+    {
+        if (!refresh && _events.events != null && DateTime.UtcNow - _events.at < EventsTtl) return _events.events;
+        try
+        {
+            string json = await _http.GetStringAsync(EventsUrl);
+            var list = VatsimEvents.Parse(json);
+            _events = (DateTime.UtcNow, list);
+            return list;
+        }
+        catch (Exception ex) { Log.Info("vatsim", $"events: {ex.Message}"); return refresh ? null : _events.events; }
+    }
+
+    public async Task<List<VatsimBusyAirport>?> BusyAirportsAsync(bool refresh = false)
+    {
+        if (!refresh && _busy.busy != null && DateTime.UtcNow - _busy.at < TrafficTtl) return _busy.busy;
+        try
+        {
+            await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl);
+            using var doc = await JsonDocument.ParseAsync(stream);
+            var list = VatsimTraffic.Busiest(doc.RootElement);
+            _busy = (DateTime.UtcNow, list);
+            return list;
+        }
+        catch (Exception ex) { Log.Info("vatsim", $"traffic: {ex.Message}"); return refresh ? null : _busy.busy; }
+    }
+}
+
+/// <summary>Pure: the events calendar.</summary>
+public static class VatsimEvents
+{
+    public static List<VatsimEvent> Parse(string json)
+    {
+        var list = new List<VatsimEvent>();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return list;
+        foreach (var e in data.EnumerateArray())
+        {
+            if (!TryTime(e, "start_time", out var start) || !TryTime(e, "end_time", out var end)) continue;
+            var airports = new List<string>();
+            if (e.TryGetProperty("airports", out var aps) && aps.ValueKind == JsonValueKind.Array)
+                foreach (var a in aps.EnumerateArray())
+                    if (Str(a, "icao") is { Length: >= 3 } icao && !airports.Contains(icao.ToUpperInvariant())) airports.Add(icao.ToUpperInvariant());
+            var routes = new List<(string, string)>();
+            if (e.TryGetProperty("routes", out var rs) && rs.ValueKind == JsonValueKind.Array)
+                foreach (var r in rs.EnumerateArray())
+                    if (Str(r, "departure") is { Length: >= 3 } d && Str(r, "arrival") is { Length: >= 3 } a2)
+                    {
+                        var leg = (d.ToUpperInvariant(), a2.ToUpperInvariant());
+                        if (!routes.Contains(leg)) routes.Add(leg);
+                    }
+            list.Add(new VatsimEvent(e.TryGetProperty("id", out var id) && id.TryGetInt32(out int n) ? n : 0,
+                Clean(Str(e, "name") ?? ""), Str(e, "type") ?? "", start, end, airports, routes,
+                Clean(Str(e, "short_description") ?? ""), Str(e, "link") ?? ""));
+        }
+        return list.OrderBy(x => x.StartUtc).ToList();
+    }
+
+    /// <summary>The events shown for a time choice: still running or starting within it; with <paramref name="served"/>,
+    /// only those touching an airport in it (the airline's schedule). Controller exams are left out: a pilot's event
+    /// is about traffic, an exam about one controller.</summary>
+    public static List<VatsimEvent> Filter(IEnumerable<VatsimEvent> events, DateTime nowUtc, VatsimEventWhen when, ISet<string>? served = null) =>
+        events.Where(e => e.EndUtc > nowUtc)
+            .Where(e => !e.Type.Contains("Exam", StringComparison.OrdinalIgnoreCase) && !e.Name.Contains("Exam]", StringComparison.OrdinalIgnoreCase))
+            .Where(e => e.Airports.Count > 0 || e.Routes.Count > 0)
+            .Where(e => when switch
+            {
+                VatsimEventWhen.OnNow => e.StartUtc <= nowUtc,
+                VatsimEventWhen.Next24Hours => e.StartUtc <= nowUtc.AddHours(24),
+                VatsimEventWhen.Next7Days => e.StartUtc <= nowUtc.AddDays(7),
+                _ => true,
+            })
+            .Where(e => served == null || AirportsOf(e).Any(served.Contains))
+            .ToList();
+
+    public static IEnumerable<string> AirportsOf(VatsimEvent e) =>
+        e.Airports.Concat(e.Routes.SelectMany(r => new[] { r.Dep, r.Arr })).Distinct();
+
+    /// <summary>"Spilled Milk Run Monday: Gold Coast and Sydney. On now until 1100 UTC. Routes: YBCG to YSSY, YSSY to YBCG."</summary>
+    public static string Describe(VatsimEvent e, DateTime nowUtc, Func<string, string> nameOf)
+    {
+        var airports = e.Airports.Count > 0 ? e.Airports : AirportsOf(e).ToList();
+        string where = airports.Count == 0 ? "" : ": " + JoinAnd(airports.Take(4).Select(nameOf).ToList()) + (airports.Count > 4 ? $" and {airports.Count - 4} more" : "");
+        string when = e.StartUtc <= nowUtc
+            ? $"On now until {Time(e.EndUtc, nowUtc)}"
+            : $"{Time(e.StartUtc, nowUtc)} to {e.EndUtc:HHmm} UTC, {Until(e.StartUtc - nowUtc)}";
+        string routes = e.Routes.Count == 0 ? "" : " Routes: " + string.Join(", ", e.Routes.Take(4).Select(r => $"{r.Dep} to {r.Arr}")) + (e.Routes.Count > 4 ? $" and {e.Routes.Count - 4} more" : "") + ".";
+        return $"{e.Name}{where}. {when}.{routes}";
+    }
+
+    /// <summary>The ways to fly to an event: each route it names, then into and out of each of its airports. A pilot
+    /// already at one of its airports is not offered "into" that one.</summary>
+    public static List<VatsimEventLeg> Legs(VatsimEvent e, Func<string, string> nameOf, string? here = null)
+    {
+        var legs = new List<VatsimEventLeg>();
+        foreach (var (dep, arr) in e.Routes) legs.Add(new(dep, arr, $"Fly the event route {nameOf(dep)} to {nameOf(arr)}"));
+        foreach (var ap in e.Airports)
+        {
+            if (!string.Equals(ap, here, StringComparison.OrdinalIgnoreCase)) legs.Add(new(null, ap, $"Fly into {nameOf(ap)}"));
+            legs.Add(new(ap, null, $"Fly out of {nameOf(ap)}"));
+        }
+        return legs;
+    }
+
+    private static string Time(DateTime t, DateTime now) =>
+        t.Date == now.Date ? $"{t:HHmm} UTC" : t.Date == now.Date.AddDays(1) ? $"tomorrow {t:HHmm} UTC" : $"{t.ToString("dddd d MMMM", CultureInfo.InvariantCulture)} {t:HHmm} UTC";
+
+    private static string Until(TimeSpan span) =>
+        span.TotalMinutes < 60 ? $"in {Math.Max(1, (int)span.TotalMinutes)} minutes"
+        : span.TotalHours < 48 ? $"in {(int)Math.Round(span.TotalHours)} hours" : $"in {(int)Math.Round(span.TotalDays)} days";
+
+    private static string JoinAnd(List<string> items) =>
+        items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
+
+    private static string Clean(string s) => System.Text.RegularExpressions.Regex.Replace(s.Replace('�', ' '), @"\s+", " ").Trim();
+
+    private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static bool TryTime(JsonElement e, string name, out DateTime t)
+    {
+        t = default;
+        return Str(e, name) is { } s && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t);
+    }
+}
+
+/// <summary>Pure: the busiest airports in VATSIM's live feed.</summary>
+public static class VatsimTraffic
+{
+    /// <summary>Under this ground speed a pilot with a plan from an airport is still there, waiting to leave.</summary>
+    public const int OnGroundKts = 40;
+
+    /// <summary>Each airport's pilots waiting to leave (connected and slow, or prefiled) and pilots on their way in
+    /// (connected, moving, planned to it), busiest first.</summary>
+    public static List<VatsimBusyAirport> Busiest(JsonElement root, int max = 30)
+    {
+        var dep = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var arr = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        void Add(Dictionary<string, int> d, string? icao) { if (icao is { Length: 4 }) d[icao.ToUpperInvariant()] = d.GetValueOrDefault(icao.ToUpperInvariant()) + 1; }
+        if (root.TryGetProperty("pilots", out var pilots) && pilots.ValueKind == JsonValueKind.Array)
+            foreach (var p in pilots.EnumerateArray())
+            {
+                if (!p.TryGetProperty("flight_plan", out var fp) || fp.ValueKind != JsonValueKind.Object) continue;
+                int gs = p.TryGetProperty("groundspeed", out var g) && g.TryGetInt32(out int v) ? v : 0;
+                if (gs < OnGroundKts) Add(dep, Str(fp, "departure"));
+                else Add(arr, Str(fp, "arrival"));
+            }
+        if (root.TryGetProperty("prefiles", out var pre) && pre.ValueKind == JsonValueKind.Array)
+            foreach (var p in pre.EnumerateArray())
+                if (p.TryGetProperty("flight_plan", out var fp) && fp.ValueKind == JsonValueKind.Object) Add(dep, Str(fp, "departure"));
+        return dep.Keys.Concat(arr.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(k => new VatsimBusyAirport(k, dep.GetValueOrDefault(k), arr.GetValueOrDefault(k)))
+            .OrderByDescending(b => b.Total).ThenBy(b => b.Icao, StringComparer.Ordinal)
+            .Take(max).ToList();
+    }
+
+    public static string Describe(VatsimBusyAirport b, Func<string, string> nameOf) =>
+        $"{nameOf(b.Icao)}: {b.Departing} departing, {b.Arriving} arriving";
+
+    private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}
+
+/// <summary>Pure: which scheduled flights fly a chosen way, the ones from where the pilot is first.</summary>
+public static class VatsimFlights
+{
+    public static List<FsaRoute> Scheduled(IEnumerable<FsaRoute> routes, string? dep, string? arr, string here, DateTime nowUtc)
+    {
+        string today = ((int)nowUtc.DayOfWeek == 0 ? 7 : (int)nowUtc.DayOfWeek).ToString(CultureInfo.InvariantCulture);
+        bool Same(string a, string? b) => b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        return routes
+            .Where(r => r.FlightType != 1)   // training flights are for training, offered in Where to fly next
+            .Where(r => (dep == null || Same(r.Dep, dep)) && (arr == null || Same(r.Arr, arr)))
+            .Where(r => dep != null || arr != null)
+            .OrderByDescending(r => Same(r.Dep, here))
+            .ThenByDescending(r => r.Days.Contains(today, StringComparison.Ordinal))
+            .ThenBy(r => r.Number, StringComparer.Ordinal)
+            .ToList();
+    }
+}

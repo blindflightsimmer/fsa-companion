@@ -1692,6 +1692,14 @@ public sealed class FsAirlinesService : IDisposable
 
     private readonly HashSet<string> _fleetNamesAskedAbout = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>VATSIM's events and live traffic (VATSIM's public data, none of the FS Airlines allowance).</summary>
+    public VatsimActivity Vatsim { get; } = new();
+
+    /// <summary>The crew centre's Transfer Aircraft page for one of the airline's aircraft (the pilot's website
+    /// sign-in in their browser), or null before the sign-in is known.</summary>
+    public string? AircraftTransferPageUrl(int aircraftId) =>
+        Pilot is { } p ? $"https://www.fsairlines.net/crewcenter/index.php?status=aircraft_transfer&id={aircraftId}&status2=logged&va={Credentials().vaId}&p={p.PilotId}" : null;
+
     /// <summary>Fleet name to fleet number; a name two fleets share is left out (its aircraft keep no number rather
     /// than the wrong one).</summary>
     private static Dictionary<string, int> FleetIdsByName(List<FsaFleet>? fleets) =>

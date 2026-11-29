@@ -58,6 +58,7 @@ When FSA Companion starts, it also starts the FSAirlines client, logs it in, set
 
 - **Logging in**: FSA Companion turns on the client's own *Automatic login at startup*. That needs the client to have saved your login, which it does after you have logged in to it once. If the client is still waiting at its login page 20 seconds after starting, FSA Companion shows it and tells you, so you can log in there.
 - **Fuel**: FSA Companion sets the client's *Aircraft fueling method* to *Read Only*, so you load fuel with the aircraft itself (its tablet or fuel menu) and the client reads what is in the tanks. On *Standard* the client tries to put the fuel in for you, and airliner add-ons such as the Fenix A320 ignore it: the fuel never changes, and nothing tells you. This only happens when FSA Companion starts the client; if you start the client yourself, set Read Only in its Options page.
+- **Autosave off**: FSA Companion switches off the client's own autosave. The client has been seen freezing inside its autosave for 10 to 30 minutes in the air; when it wakes up it sees the aircraft far from where it was, flags the jump, and the flight is lost. Pilots with autosave off have not had it. The cost: without autosave, *Continue Flight* after an abort has nothing to continue from. This only happens when FSA Companion starts the client; turn it off in [Settings](#fs-airlines-tab) if you want autosave back.
 - **Hidden, not closed**: the client keeps running, off the screen and off the taskbar, and FSA Companion reads it and presses its buttons exactly as before: its pages, its penalties, Fly!, End flight, and the automatic exit after a hard landing.
 - **Getting it back**: **File, Show the FS Airlines client** in FSA Companion, or the client's icon in the system tray: press Windows+B, arrow to *FS Airlines client, hidden by FSA Companion*, press Enter or the Applications key to open its menu, and choose **Show the FS Airlines client**. **File, Hide the FS Airlines client** hides it again.
 - When FSA Companion closes, the client stays hidden, ready for next time. Every time FSA Companion starts, it checks for the client: it starts it if it is not running, or picks up the hidden one and keeps it in the tray. While FSA Companion is closed, start it again to show the client.
@@ -138,7 +139,7 @@ The limit and the penalty exit can be changed or switched off in [Settings](#fs-
 
 ## The window
 
-The window has six tabs: **Flight**, **Airline**, **Live flights**, **Packages**, **Fleet** and **Logbook**. Move between them with Ctrl+Tab. The window opens on Flight.
+The window has seven tabs: **Flight**, **Airline**, **Live flights**, **Packages**, **Fleet**, **Logbook** and **VATSIM**. Move between them with Ctrl+Tab. The window opens on Flight.
 
 Every copy of FSA Companion shares the airline's one FS Airlines key, and FS Airlines allows that key only a few hundred requests a day between all of you. So FSA Companion keeps what it fetches for a while, even across restarts, and fetches again only when something has changed: you book, cancel, move, press Fly! or file a report. If something changed elsewhere, for example you booked on the FS Airlines website, press F5 or a tab's Refresh button to fetch it now.
 
@@ -187,6 +188,8 @@ Only flights that operate today and are free to book are suggested, each with an
 An aircraft below 95 percent condition says so in the aircraft lists, for example *"condition 93 percent, below 95 percent"*, and when you book it.
 
 **Airline schedule** lists the airline's flights you can book from where you are. Filter them by departure, destination, destination country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost; it appears only when the selected flight leaves from somewhere else.
+
+**No aircraft at the departure**: when the airline has no aircraft free where your flight leaves, FSA Companion offers to move one there. It lists the airline's free aircraft that can fly the trip, nearest first, and opens the one you choose on its **Transfer Aircraft** page on the FS Airlines website, where you type the departure's ICAO code and choose the transfer or the instant transfer. Then book again in FSA Companion. Not every rank may transfer aircraft; the website says so if yours may not.
 
 **Charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes.
 
@@ -345,6 +348,16 @@ The Fleet tab lists the airline's aircraft by exact type, for example Airbus A35
 - **Charter with this aircraft** opens the Charter choice on the Flight tab with that aircraft selected.
 - **Move me to this aircraft** moves you to where it is parked, after telling you the cost. It appears only when the aircraft is somewhere else.
 
+### VATSIM
+
+The VATSIM tab shows VATSIM's events and the airports busiest on VATSIM right now, from VATSIM's own public data. None of it uses the airline's shared allowance.
+
+- **Events**: **Show** picks on now, the next 24 hours (the default), the next 7 days or all upcoming; **Airports** picks any airport or only airports in our schedule. Controller exams are left out. Each line gives the event, its airports, when it runs and the routes it names, for example *"Spilled Milk Run Monday: Gold Coast (YBCG) and Sydney (YSSY). On now until 1100 UTC. Routes: YBCG to YSSY, YSSY to YBCG."* **Event details** shows its description and its page on VATSIM's website.
+- **Fly to this event** (or Enter): when an event can be flown more than one way, you choose: one of its routes, or into or out of one of its airports (not "into" the airport you are already at).
+- **Busiest airports on VATSIM now**: the airports with the most pilots waiting to leave and on their way in, for example *"Boston (KBOS): 59 departing, 59 arriving"*. **Fly from this airport** (or Enter) looks for flights leaving it.
+
+Then the usual steps. FSA Companion lists the airline's scheduled flights that fly it, the ones from your airport first and those operating today next, with **Book a charter instead** and, when you may add routes and both airports are known, **Add it to the airline schedule** at the end. With no scheduled flight, those two are the choices. A scheduled flight goes through the move (with its cost), the aircraft list, the booking and SimBrief, as in Where to fly next, including moving an aircraft there when none is free. A charter moves you to the departure, asks for the destination if the way you chose leaves it open, and opens the Charter booking with the destination filled in, for you to choose the aircraft and press **Book charter**. A new schedule route opens the usual Add to schedule window with the two airports and times worked out from the distance. If you are still in training, FSA Companion points you to your training flights first. F5 reads VATSIM again.
+
 ### Logbook
 
 The Logbook tab shows your career (rank, rating, flights, hours, average rating, and the distance, passengers, cargo and packages you have carried), then your recent flights. Press Enter on a flight to open its report, with its rating, penalties, touchdown, fuel and pay.
@@ -373,7 +386,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Warn before FS Airlines penalties**.
 - **Speak the flight report after it is uploaded**.
 - **Fix the FS Airlines client's screen reader labels**.
-- **Start the FS Airlines client when FSA Companion starts**, **Log the FS Airlines client in automatically**, **Set the FS Airlines client's fueling method to Read Only**, and **Hide the FS Airlines client in the system tray**. All on by default: see [The FS Airlines client starts and hides by itself](#the-fs-airlines-client-starts-and-hides-by-itself).
+- **Start the FS Airlines client when FSA Companion starts**, **Log the FS Airlines client in automatically**, **Set the FS Airlines client's fueling method to Read Only**, **Switch off the FS Airlines client's autosave**, and **Hide the FS Airlines client in the system tray**. All on by default: see [The FS Airlines client starts and hides by itself](#the-fs-airlines-client-starts-and-hides-by-itself).
 - **Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted**, and the **Hard landing limit, feet per minute** (800). On by default: see [The airline's policy](#the-airlines-policy).
 - **Exit the FS Airlines client after a penalty the airline's policy says must not be submitted**: wrong airport, crash and the others listed there. On by default.
 - **Airline ID** and **Airline API key**. Leave both blank for BVI virtual. To use another airline, type its ID and an API key from that airline. An airline's administrator creates keys in the airline's settings on the FS Airlines website, under Api Key Management. Ask for a developer key. A key only works for the airline that created it.

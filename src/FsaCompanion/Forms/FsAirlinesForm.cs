@@ -56,6 +56,7 @@ public sealed partial class FsAirlinesForm : Form
         _tabs.TabPages.Add(BuildPackagesTab());
         _tabs.TabPages.Add(BuildFleetTab());
         _tabs.TabPages.Add(BuildLogbookTab());
+        _tabs.TabPages.Add(BuildVatsimTab());
         Controls.Add(_tabs);
         var menu = BuildMenu();
         Controls.Add(menu);
@@ -79,7 +80,7 @@ public sealed partial class FsAirlinesForm : Form
     public void ShowTab(int index) { if (index >= 0 && index < _tabs.TabCount) _tabs.SelectedIndex = index; }
 
     /// <summary>The tabs: Flight (home, follows the flight), then the browsing tabs.</summary>
-    private const int FlightTab = 0, AirlineTab = 1, LiveTab = 2, PackagesTab = 3, FleetTab = 4, LogbookTab = 5;
+    private const int FlightTab = 0, AirlineTab = 1, LiveTab = 2, PackagesTab = 3, FleetTab = 4, LogbookTab = 5, VatsimTab = 6;
 
     /// <summary>How long a tab must stay selected before it reads anything from FS Airlines: Ctrl+Tab passes through
     /// tabs on the way to another, and each one passed used to spend some of the shared allowance.</summary>
@@ -88,7 +89,7 @@ public sealed partial class FsAirlinesForm : Form
     private async Task OnTabShownAsync()
     {
         int shown = _tabs.SelectedIndex;
-        if (shown is AirlineTab or PackagesTab or FleetTab or LogbookTab)
+        if (shown is AirlineTab or PackagesTab or FleetTab or LogbookTab or VatsimTab)
         {
             await Task.Delay(TabSettleMs);
             if (IsDisposed || _tabs.SelectedIndex != shown) return;   // passed through: the tab stopped on loads
@@ -127,6 +128,7 @@ public sealed partial class FsAirlinesForm : Form
                 if (_reports == null) await LoadReportsAsync();
                 break;
             case AirlineTab: await LoadAirlineAsync(); break;
+            case VatsimTab: await LoadVatsimAsync(); break;
             case LiveTab:
                 RenderLive();
                 // opened on a list older than a minute, or without the phases yet: read now (off the UI thread)
@@ -156,6 +158,7 @@ public sealed partial class FsAirlinesForm : Form
             case FleetTab: await LoadFleetAsync(refresh: true); break;
             case AirlineTab: await LoadAirlineAsync(refresh: true); break;
             case LiveTab: await RefreshLiveAsync(force: true); break;
+            case VatsimTab: await LoadVatsimAsync(refresh: true); break;
             default: await LoadCareerAsync(); await LoadReportsAsync(); break;
         }
     }
@@ -1231,7 +1234,10 @@ public sealed partial class FsAirlinesForm : Form
         var acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
         if (!acs.Ok || acs.Data is not { Count: > 0 } aircraft)
         {
-            SayResult(lead + (acs.Ok || acs.Status == "NOT FOUND" ? $"No aircraft is available for {route.Number}." : acs.Explain()));
+            bool none = acs.Ok || acs.Status == "NOT FOUND";
+            if (none && !trainingAircraftOnly && await OfferAircraftMoveAsync(route.Dep, route.Arr, $"No aircraft is available at {route.Dep} for {route.Number}."))
+                return false;
+            SayResult(lead + (none ? $"No aircraft is available for {route.Number}." : acs.Explain()));
             return false;
         }
         if (trainingAircraftOnly)
