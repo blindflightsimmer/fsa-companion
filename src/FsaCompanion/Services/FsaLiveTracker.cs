@@ -1,0 +1,237 @@
+using System.Net.Http;
+using FsaCompanion.Infrastructure;
+using FsaCompanion.NavData;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// Keeps the airline's flights on FS Airlines' public Flight Monitor up to date — the website's own pages, never
+/// the API, so it costs none of the key's allowance. One small page (the airline's map, a few kilobytes) every two
+/// minutes in the background, every minute while someone is looking (the Live flights tab, or the pilot's own
+/// flight); the bigger table page (every airline's flights, for the phase and times) only while the Live flights
+/// tab is shown. The network and the database work run off the UI thread; <see cref="Updated"/> is raised on it.
+/// </summary>
+public sealed class FsaLiveTracker : IDisposable
+{
+    public static readonly TimeSpan BackgroundEvery = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan WatchedEvery = TimeSpan.FromMinutes(1);
+    /// <summary>A Refresh press reads again only when the last read is older than this.</summary>
+    public static readonly TimeSpan RefreshNoSoonerThan = TimeSpan.FromSeconds(15);
+    /// <summary>A sizeable airport, the kind a listener knows: what positions are told from.</summary>
+    public const int LandmarkRunwayFt = 5000;
+
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 5000 };
+    private readonly Func<int> _vaId;
+    private readonly Func<IAirportDataProvider?> _airports;
+    private readonly Func<string?> _myName;
+    private readonly Func<string?> _myBookedNumber;
+    private readonly Action<string> _say;
+    private readonly Func<bool> _speakNotices;
+    private readonly Func<Task<string?>> _airlinePage;
+    private readonly FsaLiveChanges _changes = new();
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+    private readonly Dictionary<(int, int), Airport?> _airportAt = new();
+    private List<FsaLiveRow>? _rows;
+    private DateTime _rowsAt = DateTime.MinValue;
+    private DateTime _airlinePageAt = DateTime.MinValue;
+    /// <summary>The airline's page (last flights, pilots) is read at most this often, and only while the tab is shown.</summary>
+    public static readonly TimeSpan AirlinePageEvery = TimeSpan.FromMinutes(5);
+    private DateTime _lastRead = DateTime.MinValue;
+    private bool _busy;
+    private bool _disposed;
+
+    /// <summary>The flights as last read, each with where it is; null until the first read succeeds.</summary>
+    public IReadOnlyList<FsaLiveFlights.Placed>? Flights { get; private set; }
+    /// <summary>When <see cref="Flights"/> was read (UTC).</summary>
+    public DateTime FlightsAtUtc { get; private set; }
+    /// <summary>Why the last read failed; null after a good read.</summary>
+    public string? LastError { get; private set; }
+    /// <summary>The pilot's own flight on the map, or null.</summary>
+    public FsaLiveFlights.Placed? Mine { get; private set; }
+
+    /// <summary>The airline's booked flights that have not started ("in the hangar"); null until the tab first reads them.</summary>
+    public IReadOnlyList<FsaBookedLive>? Booked { get; private set; }
+    /// <summary>The airline's last flights (its crew-centre page, signed in); null until read or without a sign-in.</summary>
+    public IReadOnlyList<FsaRecentFlight>? Recent { get; private set; }
+    /// <summary>The airline's name ("BVI virtual"), from a flight or the airline's page; null until known.</summary>
+    public string? AirlineName { get; private set; }
+    /// <summary>The airline's pilots and where they are (same page).</summary>
+    public IReadOnlyList<FsaVaPilot>? Pilots { get; private set; }
+
+    /// <summary>The Live flights tab is shown: read every minute, with the table for phases and times.</summary>
+    public bool TabShown { get; set; }
+    /// <summary>The pilot is flying: read every minute so the In flight list's live-map line keeps up.</summary>
+    public bool OwnFlightWatched { get; set; }
+
+    public event Action? Updated;
+
+    public FsaLiveTracker(Func<int> vaId, Func<IAirportDataProvider?> airports, Func<string?> myName, Func<string?> myBookedNumber,
+        Action<string> say, Func<bool> speakNotices, Func<Task<string?>> airlinePage)
+    {
+        _vaId = vaId;
+        _airports = airports;
+        _myName = myName;
+        _myBookedNumber = myBookedNumber;
+        _say = say;
+        _speakNotices = speakNotices;
+        _airlinePage = airlinePage;
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("FSACompanion");
+        _timer.Tick += async (_, _) => await TickAsync();
+    }
+
+    public void Start()
+    {
+        _timer.Start();
+        _ = ReadAsync();   // the first read only sets the baseline for notices
+    }
+
+    private async Task TickAsync()
+    {
+        var every = TabShown || OwnFlightWatched ? WatchedEvery : BackgroundEvery;
+        if (DateTime.UtcNow - _lastRead >= every) await ReadAsync();
+    }
+
+    /// <summary>Reads now (the Refresh button, F5, or the tab being opened on stale data); returns at once when a
+    /// read is under way or the last one is only seconds old.</summary>
+    public Task RefreshAsync(bool force = false)
+    {
+        if (!force && DateTime.UtcNow - _lastRead < RefreshNoSoonerThan && (!TabShown || Booked != null)) return Task.CompletedTask;
+        return ReadAsync();
+    }
+
+    private async Task ReadAsync()
+    {
+        if (_busy || _disposed) return;
+        int va = _vaId();
+        if (va <= 0) return;
+        _busy = true;
+        _lastRead = DateTime.UtcNow;
+        try
+        {
+            bool wantTable = TabShown && DateTime.UtcNow - _rowsAt >= TimeSpan.FromSeconds(50);
+            bool wantAirline = TabShown && DateTime.UtcNow - _airlinePageAt >= AirlinePageEvery;
+            string? myName = _myName(), booked = _myBookedNumber();
+            var db = _airports();
+            var result = await Task.Run(async () =>
+            {
+                var flights = FsaLiveFlights.ParseMap(await _http.GetStringAsync(FsaLiveFlights.MapUrl(va)).ConfigureAwait(false));
+                List<FsaLiveRow>? rows = null;
+                List<FsaBookedLive>? booked = null;
+                if (flights != null && wantTable)
+                {
+                    // one page carries both the phases of the flights in the air and the booked flights
+                    try
+                    {
+                        string table = await _http.GetStringAsync(FsaLiveFlights.TableUrl(va)).ConfigureAwait(false);
+                        rows = FsaLiveFlights.ParseTable(table);
+                        booked = FsaLiveFlights.ParseBooked(table, va);
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Log.Info("live", $"table: {ex.Message}"); }
+                }
+                return (flights, rows, booked);
+            }).ConfigureAwait(true);
+
+            if (result.flights == null) { Fail("the Flight Monitor page did not have the expected map"); return; }
+            if (result.rows != null) { _rows = result.rows; _rowsAt = DateTime.UtcNow; }
+            if (result.booked != null) Booked = result.booked;
+            if (wantAirline)
+            {
+                _airlinePageAt = DateTime.UtcNow;
+                try
+                {
+                    if (await Task.Run(_airlinePage).ConfigureAwait(true) is { } page)
+                    {
+                        if (FsaLiveFlights.ParseRecent(page) is { } recent) Recent = recent;
+                        if (FsaLiveFlights.ParsePilots(page) is { } pilots) Pilots = pilots;
+                        if (FsaLiveFlights.ParseAirlineName(page, va) is { } name) AirlineName = name;
+                    }
+                    else _airlinePageAt = DateTime.MinValue;   // not signed in yet: try again on the next read
+                }
+                catch (Exception ex) { Log.Info("live", $"airline page: {ex.Message}"); }
+            }
+            var merged = FsaLiveFlights.WithTable(result.flights, _rows);
+            // positions are worked out off the UI thread: a few database look-ups per flight
+            Func<double, double, double, Airport?>? nearest = db is { DatabaseExists: true } ? (lat, lon, r) => db.NearestAirport(lat, lon, r, LandmarkRunwayFt) : null;
+            var placed = await Task.Run(() => merged.Select(f => FsaLiveFlights.Place(f, nearest,
+                (lat, lon) => AirportAt(db, lat, lon))).ToList()).ConfigureAwait(true);
+
+            bool IsMine(FsaLiveFlight f) => ReferenceEquals(FsaLiveFlights.Mine(new[] { f }, myName, booked), f);
+            var (started, ended) = _changes.Step(result.flights);
+            // a flight gone far from its destination: one look at the booked list says whether it is back in the hangar
+            if (ended.Any(f => !(f.ArrLat is double a && f.ArrLon is double b && FsaLiveFlights.DistanceNm(f.Lat, f.Lon, a, b) <= FsaLiveFlights.LandedWithinNm))
+                && result.booked == null)
+            {
+                try
+                {
+                    string table = await Task.Run(() => _http.GetStringAsync(FsaLiveFlights.TableUrl(va))).ConfigureAwait(true);
+                    if (FsaLiveFlights.ParseBooked(table, va) is { } again) Booked = again;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Log.Info("live", $"booked check: {ex.Message}"); }
+            }
+            foreach (var f in result.flights) if (f.Airline.Length > 0) AirlineName = f.Airline;
+            if (_speakNotices())
+                foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, AircraftTypeName, f => FsaLiveFlights.IsBookedAgain(f, Booked)))
+                    _say(line);
+
+            Flights = placed;
+            FlightsAtUtc = DateTime.UtcNow;
+            LastError = null;
+            var mine = FsaLiveFlights.Mine(merged, myName, booked);
+            Mine = mine == null ? null : placed.FirstOrDefault(p => p.Flight.Key == mine.Key);
+            if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
+            Raise();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Fail("FS Airlines' website did not answer");
+            Log.Info("live", $"read: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            Fail("the Flight Monitor could not be read");
+            Log.Warn("live", $"read: {ex.Message}");
+        }
+        finally { _busy = false; }
+    }
+
+    private void Fail(string why)
+    {
+        LastError = why;
+        Raise();
+    }
+
+    private void Raise()
+    {
+        if (_disposed) return;
+        if (_ui != null && SynchronizationContext.Current != _ui) _ui.Post(_ => { if (!_disposed) Updated?.Invoke(); }, null);
+        else Updated?.Invoke();
+    }
+
+    /// <summary>The airport at a departure or arrival point, remembered (the points do not move).</summary>
+    private Airport? AirportAt(IAirportDataProvider? db, double lat, double lon)
+    {
+        if (db == null) return null;
+        var key = ((int)Math.Round(lat * 100), (int)Math.Round(lon * 100));
+        lock (_airportAt)
+            if (_airportAt.TryGetValue(key, out var known)) return known;
+        var a = db.NearestAirport(lat, lon, 3, 0);
+        lock (_airportAt) _airportAt[key] = a;
+        return a;
+    }
+
+    /// <summary>"A350-900 (A359)"; a code that is its own name ("A320") is said once, not "A320 (A320)".</summary>
+    public static string AircraftTypeName(string icao)
+    {
+        string name = Forms.AircraftTypes.Name(icao);
+        return name.Equals($"{icao} ({icao})", StringComparison.OrdinalIgnoreCase) ? icao : name;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Stop();
+        _timer.Dispose();
+        _http.Dispose();
+    }
+}

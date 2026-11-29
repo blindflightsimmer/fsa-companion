@@ -163,6 +163,7 @@ public sealed partial class FsAirlinesForm
         Control? focused = DeepFocused();
         bool flying = IsFlying();
         _stagedFlying = flying;
+        _svc.Live.OwnFlightWatched = flying;   // the In flight list's live-map line keeps up while flying
         _flightCol.SuspendLayout();
         // the ready list is about getting ready; while flying it has nothing to say
         _readyHeading.Visible = _readyList.Visible = !flying;

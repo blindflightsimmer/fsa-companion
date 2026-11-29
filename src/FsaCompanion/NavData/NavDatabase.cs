@@ -11,6 +11,10 @@ public interface IAirportDataProvider
     Airport? GetAirport(string icao);
     List<Runway> GetRunways(string icao);
     List<string> GetNearbyAirportICAOs(double latitude, double longitude, double radiusNm);
+
+    /// <summary>The nearest open airport within the radius with a runway at least this long; null when none
+    /// (and for providers that cannot search by position).</summary>
+    Airport? NearestAirport(double latitude, double longitude, double radiusNm, int minRunwayFt) => null;
 }
 
 /// <summary>
@@ -153,6 +157,55 @@ public sealed class NavDatabase : IAirportDataProvider
             Log.Warn("NavData", $"GetNearbyAirportICAOs: {ex.Message}");
         }
         return list;
+    }
+
+    /// <summary>
+    /// The nearest open airport within <paramref name="radiusNm"/> whose longest runway is at least
+    /// <paramref name="minRunwayFt"/> long (0: any airport), or null. Used to say where a flight on the live map is:
+    /// a sizeable airport is a landmark a listener knows, a grass strip is not. The box search uses the indexed
+    /// laty/lonx columns and wraps across 180 degrees of longitude.
+    /// </summary>
+    public Airport? NearestAirport(double latitude, double longitude, double radiusNm, int minRunwayFt)
+    {
+        if (!DatabaseExists) return null;
+        try
+        {
+            double latDelta = radiusNm / 60.0;
+            double lonDelta = Math.Min(180, radiusNm / (60.0 * Math.Max(0.01, Math.Cos(latitude * Math.PI / 180.0))));
+            double west = longitude - lonDelta, east = longitude + lonDelta;
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = @"SELECT ident, icao, name, city, country, laty, lonx, altitude, mag_var FROM airport
+                                WHERE laty BETWEEN @a AND @b
+                                  AND (lonx BETWEEN @c AND @d OR lonx >= @c + 360 OR lonx <= @d - 360)
+                                  AND is_closed = 0 AND longest_runway_length >= @rwy";
+            cmd.Parameters.AddWithValue("@a", latitude - latDelta);
+            cmd.Parameters.AddWithValue("@b", latitude + latDelta);
+            cmd.Parameters.AddWithValue("@c", west);
+            cmd.Parameters.AddWithValue("@d", east);
+            cmd.Parameters.AddWithValue("@rwy", minRunwayFt);
+            using var r = cmd.ExecuteReader();
+            Airport? best = null;
+            double bestNm = double.MaxValue;
+            while (r.Read())
+            {
+                double lat = D(r["laty"]), lon = D(r["lonx"]);
+                double nm = FsaCompanion.Services.FsaLiveFlights.DistanceNm(latitude, longitude, lat, lon);
+                if (nm > radiusNm || nm >= bestNm) continue;
+                string code = r["icao"] is string s && s.Length > 0 ? s : r["ident"]?.ToString() ?? "";
+                if (code.Length == 0) continue;
+                bestNm = nm;
+                best = new Airport(code, r["name"]?.ToString() ?? "", r["city"]?.ToString() ?? "", r["country"]?.ToString() ?? "",
+                    lat, lon, D(r["altitude"]), D(r["mag_var"]));
+            }
+            return best;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"NearestAirport: {ex.Message}");
+            return null;
+        }
     }
 
     private static double D(object? o) => o == null || o is DBNull ? 0 : Convert.ToDouble(o, System.Globalization.CultureInfo.InvariantCulture);

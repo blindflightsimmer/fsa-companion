@@ -81,6 +81,11 @@ public sealed partial class FsaWebsite
         return (null, "The FS Airlines website kept asking to sign in");
     }
 
+    /// <summary>The airline's crew-centre page ("Last 5 flights", the pilots and where they are). A website page
+    /// with the pilot's own sign-in, not an API call.</summary>
+    public Task<(string? html, string? error)> GetAirlinePageAsync(int vaId, int pilotId, Func<Task<bool>> signIn) =>
+        GetPageAsync(vaId, pilotId, "status=va", signIn);
+
     /// <summary>Every FS Airlines aircraft type (the crew centre's type database, one page, ~1,100 rows).</summary>
     public async Task<List<FsaAircraftType>?> GetAircraftTypesAsync(int vaId, int pilotId, Func<Task<bool>> signIn)
     {

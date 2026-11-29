@@ -52,6 +52,7 @@ public sealed partial class FsAirlinesForm : Form
 
         _tabs.TabPages.Add(BuildFlightPage());
         _tabs.TabPages.Add(BuildAirlineTab());
+        _tabs.TabPages.Add(BuildLiveTab());
         _tabs.TabPages.Add(BuildPackagesTab());
         _tabs.TabPages.Add(BuildFleetTab());
         _tabs.TabPages.Add(BuildLogbookTab());
@@ -60,7 +61,7 @@ public sealed partial class FsAirlinesForm : Form
         Controls.Add(menu);
         MainMenuStrip = menu;
 
-        _tabs.SelectedIndexChanged += async (_, _) => await OnTabShownAsync();
+        _tabs.SelectedIndexChanged += async (_, _) => { UpdateLiveWatch(); await OnTabShownAsync(); };
         _poll.Tick += async (_, _) => await PollClientAsync();
         Shown += async (_, _) => { _poll.Start(); await OnTabShownAsync(); };
         Activated += async (_, _) => { if (_tabs.SelectedIndex == FlightTab && FlightIsStale) await RefreshFlightAsync(); };
@@ -78,7 +79,7 @@ public sealed partial class FsAirlinesForm : Form
     public void ShowTab(int index) { if (index >= 0 && index < _tabs.TabCount) _tabs.SelectedIndex = index; }
 
     /// <summary>The tabs: Flight (home, follows the flight), then the browsing tabs.</summary>
-    private const int FlightTab = 0, AirlineTab = 1, PackagesTab = 2, FleetTab = 3, LogbookTab = 4;
+    private const int FlightTab = 0, AirlineTab = 1, LiveTab = 2, PackagesTab = 3, FleetTab = 4, LogbookTab = 5;
 
     private async Task OnTabShownAsync()
     {
@@ -108,6 +109,12 @@ public sealed partial class FsAirlinesForm : Form
                 if (_reports == null) await LoadReportsAsync();
                 break;
             case AirlineTab: await LoadAirlineAsync(); break;
+            case LiveTab:
+                RenderLive();
+                // opened on a list older than a minute, or without the phases yet: read now (off the UI thread)
+                if (_svc.Live.Flights == null || DateTime.UtcNow - _svc.Live.FlightsAtUtc > FsaLiveTracker.WatchedEvery) await RefreshLiveAsync(force: false);
+                else _ = RefreshLiveAsync(force: false);
+                break;
         }
     }
 
@@ -130,6 +137,7 @@ public sealed partial class FsAirlinesForm : Form
             case PackagesTab: await LoadPackageDestinationsAsync(); break;
             case FleetTab: await LoadFleetAsync(refresh: true); break;
             case AirlineTab: await LoadAirlineAsync(refresh: true); break;
+            case LiveTab: await RefreshLiveAsync(force: true); break;
             default: await LoadCareerAsync(); await LoadReportsAsync(); break;
         }
     }

@@ -100,6 +100,8 @@ Before the client penalizes you, FSA Companion warns you about:
 
 The warnings need the simulator. FSA Companion connects to it by itself whenever it is running.
 
+When another pilot of the airline starts a flight or lands, FSA Companion says so, for example *"Robin Kipp has started BVI3480, Boston to Hong Kong, A350-900 (A359)."* and *"Robin Kipp has landed in Hong Kong."* If a flight stops part-way and FS Airlines books it again, you hear *"Robin Kipp's flight BVI3480 to Hong Kong stopped before landing and is back in the hangar."* Pilots already flying when FSA Companion starts are not announced, and your own flight never is. Turn this off in Settings, General tab.
+
 ### The airline's policy
 
 FSA Companion applies BVI virtual's policy for you (read it in full under **Help, BVI virtual policy**).
@@ -122,7 +124,7 @@ The limit and the penalty exit can be changed or switched off in [Settings](#fs-
 
 ## The window
 
-The window has five tabs: **Flight**, **Airline**, **Packages**, **Fleet** and **Logbook**. Move between them with Ctrl+Tab. The window opens on Flight.
+The window has six tabs: **Flight**, **Airline**, **Live flights**, **Packages**, **Fleet** and **Logbook**. Move between them with Ctrl+Tab. The window opens on Flight.
 
 Every copy of FSA Companion shares the airline's one FS Airlines key, and FS Airlines allows that key only a few hundred requests a day between all of you. So FSA Companion keeps what it fetches for a while, even across restarts, and fetches again only when something has changed: you book, cancel, move, press Fly! or file a report. If something changed elsewhere, for example you booked on the FS Airlines website, press F5 or a tab's Refresh button to fetch it now.
 
@@ -181,6 +183,7 @@ Below it:
 - **In flight**: a short list, one line each:
   - once you have landed, first of all, the policy check (see [The airline's policy](#the-airlines-policy));
   - your touchdown rate as FS Airlines recorded it, saying *"A hard landing"* above 600 feet per minute. If the flight must not be submitted, the next line says the client will be exited;
+  - where FS Airlines' live map shows you, for example *"Live map: FS Airlines shows you 44 nautical miles south-east of Irkutsk (UIII), Russia"*, and how many other pilots of the airline are flying (see [Live flights](#live-flights)). The map updates every minute or two, so it can be a little behind;
   - the phase the client has recorded, such as Climb or Cruise;
   - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
   - the last three warnings FSA Companion gave you, newest first, with how long ago;
@@ -236,6 +239,18 @@ When there is a recap or someone has passed you, the start-up news also comes up
 
 Personal bests and firsts wait until you have a few flights on record, so a new pilot's every flight is not a record. Turn the speech and the window off on the General tab of Settings; the tabs show it all either way.
 
+### Live flights
+
+The Live flights tab shows who from the airline is flying right now and where they are. It comes from FS Airlines' public Flight Monitor and the airline's page on the FS Airlines website, so it uses none of the airline's shared allowance of requests (see [The window](#the-window)).
+
+- **Status**: how many pilots are flying, how many flights are booked and waiting, and when the list was last updated, for example *"1 pilot flying for BVI virtual. Updated at 11:45 UTC. 1 flight booked, in the hangar."*
+- **Live flights**: one line per flight: the pilot, flight number, route, aircraft, phase, where it is, and how far there is to go, for example *"Robin Kipp, BVI3480, Boston to Hong Kong, A350-900 (A359), cruise, 44 nautical miles south-east of Irkutsk (UIII), Russia, 1,822 nautical miles to go"*. Your own flight comes first, as "You". Where a flight is, is told from the nearest sizeable airport, so this needs a navigation database; without one you hear its coordinates instead.
+- Press **Enter** on a flight (or the **Details** button) for its details: the route with both airport codes, aircraft, phase, position, heading, how far it has flown and has left as a percentage, and the scheduled departure and arrival in UTC, with how long until arrival. Escape closes the details.
+- **Booked, in the hangar**: flights pilots have booked but not started yet, for example *"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). At Memphis: Gus Pacleb"*. FS Airlines does not say who booked a flight, so the last part only says which pilots are at the departure airport.
+- **Last 5 flights**: the airline's five most recent flights, with the pilot, route, aircraft, arrival time, rating and distance. This needs your FS Airlines sign-in.
+
+The list updates every minute while the tab is open, and every two minutes otherwise (for the spoken notices and the In flight line). Press **Refresh** or F5 to update it now. The line you are on is not rewritten while you stay on it, so your screen reader does not read it again every minute; move off it or press Enter to hear the newest position.
+
 ### Packages
 
 FS Airlines has paid cargo packages waiting at airports. The Packages tab lists every destination with packages waiting at your airport, with the distance, bearing, number of packages and their weight. Sort by most weight, most packages or nearest, and limit the distance.
@@ -279,6 +294,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
 - **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).
+- **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
 - **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 

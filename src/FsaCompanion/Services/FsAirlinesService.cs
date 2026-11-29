@@ -96,7 +96,16 @@ public sealed class FsAirlinesService : IDisposable
         };
         _timer.Tick += (_, _) => Tick();
         _sim.FsaGuardDataReceived += OnGuardFrame;
+        Live = new FsaLiveTracker(() => Credentials().vaId, airports,
+            () => Pilot is { } p ? $"{p.Name} {p.Surname}".Trim() : null,
+            () => Booked is { IsCharter: false } b ? b.Number : null,
+            Say, () => Enabled && S.SpeakLiveFlightNotices,
+            // the airline's own page (signed in, never the API); only once the pilot is known, since the page needs their id
+            async () => HasLogin && Pilot is { } p ? (await Web.GetAirlinePageAsync(Credentials().vaId, p.PilotId, WebSignIn)).html : null);
     }
+
+    /// <summary>The airline's flights on FS Airlines' public Flight Monitor (the website, never the API).</summary>
+    public FsaLiveTracker Live { get; }
 
     private static UserSettings S => SettingsManager.Current;
     public static bool Enabled => S.FsAirlinesEnabled;
@@ -110,7 +119,11 @@ public sealed class FsAirlinesService : IDisposable
         return (va, key);
     }
 
-    public void Start() => _timer.Start();
+    public void Start()
+    {
+        _timer.Start();
+        Live.Start();
+    }
 
     /// <summary>Call after Settings change, and on a sim reconnect (the guard request must be re-issued).</summary>
     public void Refresh()
@@ -790,7 +803,9 @@ public sealed class FsAirlinesService : IDisposable
             dest, AirportName(db, dest), dist, brg,
             fresh ? f.FuelLbs * 0.45359237 : null, fresh ? f.SimRate : null, Guard.MaxSimRate,
             _touchdownFpm, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
-            FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding));
+            FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
+            Live.Mine is { } mine ? FsaLiveFlights.MineLine(mine) : null,
+            Live.Flights is { } all ? all.Count(p => !ReferenceEquals(p, Live.Mine)) : null);
     }
 
     private void RelabelStatic()
@@ -1405,6 +1420,7 @@ public sealed class FsAirlinesService : IDisposable
         // keeps it in the tray, or puts it back on the desktop if hiding has been switched off
         _timer.Stop();
         _timer.Dispose();
+        Live.Dispose();
         _sim.FsaGuardDataReceived -= OnGuardFrame;
         StopGuard();
         Ocr.Dispose();

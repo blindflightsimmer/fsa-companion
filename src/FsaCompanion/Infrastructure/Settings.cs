@@ -58,6 +58,10 @@ public class UserSettings
     /// who passed you at start (FsaCompetition). Shown on the Flight and Airline tabs either way.</summary>
     public bool SpeakCompetitionNews { get; set; } = true;
 
+    /// <summary>Say when another pilot of the airline starts a flight or lands (FS Airlines' public Flight Monitor;
+    /// no API calls). The Live flights tab lists them either way.</summary>
+    public bool SpeakLiveFlightNotices { get; set; } = true;
+
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 
