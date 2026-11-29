@@ -237,4 +237,12 @@ public class FsaInFlightTests
         Assert.Equal(" In progress.", FsaInFlight.BriefProgress(null));
         Assert.Equal(" In progress.", FsaInFlight.BriefProgress("in progress"));
     }
+
+    [Fact]
+    public void A_reset_with_no_report_ends_the_flight_and_the_real_abort_line_is_read()
+    {
+        Assert.Null(FsaLogParser.FlightSoFar(new[] { L + "Flight started!", L + "[CReport] Upload Tracker Data! (Cruise)", L + "[CFlightSimulatorInterfaceUsingSdk] FlightTimer reset" }));
+        var e = FsaLogParser.Parse("2026-10-30 - 18:39:24 Error: [CClient] Lost connection to Flight Simulator, flight aborted!");
+        Assert.Equal(FsaLogEventKind.FlightAborted, e.Kind);
+    }
 }

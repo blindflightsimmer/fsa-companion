@@ -66,7 +66,7 @@ public static class FlightDebrief
                 score -= lost;
                 if (lost > 0) reasons.Add(word + " landing");
             }
-            landing.Add($"Speed at touchdown {Kts(s[t - 1].IasKts)}" + (Math.Abs(s[t - 1].BankDeg) > 5 ? $", banked {Math.Abs(s[t - 1].BankDeg):0} degrees {(s[t - 1].BankDeg > 0 ? "right" : "left")}." : ", wings level."));
+            landing.Add($"Speed at touchdown {Kts(s[t - 1].IasKts)}" + (Math.Abs(s[t - 1].BankDeg) > 5 ? $", banked {Math.Abs(s[t - 1].BankDeg):0} degrees {(s[t - 1].BankDeg > 0 ? "left" : "right")}." : ", wings level."));
             if (rwy != null && frame != null)
             {
                 // the wheels met the runway between the last airborne second and the first on the ground
@@ -127,8 +127,9 @@ public static class FlightDebrief
             if (vapp > 0) approach.Add($"Final approach speed about {Kts(vapp)}.");
             foreach (int gate in new[] { 1000, 500 })
             {
-                int g = Enumerable.Range(a, t - a).FirstOrDefault(i => H(i) <= gate, -1);
-                if (g < 0 || H(Math.Max(a, g - 1)) < gate - 300) continue;   // the recording starts below the gate
+                // the LAST time down through the gate: after a go-around, the approach that landed
+                int g = Enumerable.Range(a + 1, Math.Max(0, t - a - 1)).LastOrDefault(i => H(i) <= gate && H(i - 1) > gate, -1);
+                if (g < 0) continue;   // the recording starts below the gate
                 var issues = GateIssues(s[g], vapp);
                 string config = $"{Fpm(-s[g].VsFpm)} down, {Kts(s[g].IasKts)}, " +
                                 (s[g].GearDown ? "gear down" : "gear up") + $", flaps {s[g].FlapsPercent:0} percent";
@@ -148,9 +149,16 @@ public static class FlightDebrief
             if (rwy != null && frame != null)
             {
                 double angle = rwy.GlideslopeAngleDeg > 0 ? rwy.GlideslopeAngleDeg : 3.0;
+                var f = frame.Value;
+                double Out(int i) => -f.Project(s[i]).along / 1852;
+                // lined up on final: before the threshold, within a mile of the extended centreline, heading within 30
+                // degrees of the runway's (a downwind leg abeam the field, or a pass to join, is not final)
+                bool OnFinal(int i) => Out(i) > 0 && Math.Abs(f.Project(s[i]).cross) <= 1852
+                    && Math.Abs(((s[i].HeadingTrue - f.HeadingDeg) % 360 + 540) % 360 - 180) <= 30;
                 foreach (double nm in new[] { 3.0, 1.0 })
                 {
-                    int g = Enumerable.Range(a, t - a).FirstOrDefault(i => -frame.Value.Project(s[i]).along / 1852 <= nm, -1);
+                    // the last time in through the distance, lined up: after a go-around or a circuit, the final that landed
+                    int g = Enumerable.Range(a + 1, Math.Max(0, t - a - 1)).LastOrDefault(i => Out(i) <= nm && Out(i - 1) > nm && OnFinal(i), -1);
                     if (g <= a) continue;
                     var (along, cross) = frame.Value.Project(s[g]);
                     double ideal = Math.Tan(angle * Math.PI / 180) * (1000 - along * FtPerM);
@@ -300,10 +308,13 @@ public static class FlightDebrief
     {
         var lines = new List<string>();
         if (s.Count < 60) return lines;
-        int lift = Enumerable.Range(1, s.Count - 1).FirstOrDefault(i => !s[i].OnGround && s[i - 1].OnGround, -1);
-        if (lift > 0)
+        // the take-off: the last liftoff BEFORE the touchdown (a bounce lifts off after it, and a recording resumed in
+        // the air may hold no take-off at all), else the first liftoff
+        bool Lifts(int i) => !s[i].OnGround && s[i - 1].OnGround;
+        int lift = t > 1 ? Enumerable.Range(1, t - 1).LastOrDefault(Lifts, -1) : Enumerable.Range(1, s.Count - 1).FirstOrDefault(Lifts, -1);
+        int last = t > 0 ? t : s.Count - 1;
+        if (lift > 0 && last > lift)
         {
-            int last = t > 0 ? t : s.Count - 1;
             var air = Enumerable.Range(lift, last - lift).ToList();
             double top = air.Max(i => s[i].AltFt);
             int toc = air.FirstOrDefault(i => s[i].AltFt >= top - 300, lift);

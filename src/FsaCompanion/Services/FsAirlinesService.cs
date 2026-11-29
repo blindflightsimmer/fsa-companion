@@ -29,6 +29,13 @@ public sealed class FsAirlinesService : IDisposable
     private IntPtr _client;
     private bool _guardRunning;
     private string? _lastPhase;
+    /// <summary>The flight ended without a report (an abort, or the client resetting): the client may go on logging
+    /// "Boarding" uploads afterwards (2026-10-30), which must not start a flight again. Cleared by "Flight started!"
+    /// or an airborne phase (Continue Flight).</summary>
+    private bool _endedWithoutReport;
+    /// <summary>The report failed to upload this flight: a reset after it is the pilot saving or leaving the report,
+    /// not a lost flight.</summary>
+    private bool _reportUploadFailed;
     private readonly FsaPhaseSpeech _phaseSpeech = new();
 
     /// <summary>The flight debrief's black box: the sim's figures once a second during a flight (FlightRecorder).</summary>
@@ -567,6 +574,8 @@ public sealed class FsAirlinesService : IDisposable
                 break;
             case FsaLogEventKind.FlightStarted:
                 ClearAborted();
+                _endedWithoutReport = false;
+                _reportUploadFailed = false;
                 Guard.StartFlight();
                 _penaltiesSpoken.Clear();
                 ResetFlightRecord();
@@ -584,6 +593,12 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.Phase:
                 if (e.Text == _lastPhase) break;
                 _lastPhase = e.Text;
+                if (_endedWithoutReport)
+                {
+                    // after an abort or a reset only an airborne phase (Continue Flight) means a flight again
+                    if (e.Text is not ("Take-off" or "Climb" or "Cruise" or "Descent")) break;
+                    _endedWithoutReport = false;
+                }
                 if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); Recorder.Resume(); }
                 // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
                 if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
@@ -604,6 +619,7 @@ public sealed class FsAirlinesService : IDisposable
             }
             case FsaLogEventKind.ReportUploaded:
                 ClearAborted();
+                _reportUploadFailed = false;
                 Guard.EndFlight();
                 Recorder.Stop();
                 FiledTouchdownFpm = _touchdownFpm;
@@ -628,6 +644,7 @@ public sealed class FsAirlinesService : IDisposable
                 FlightReportUploaded?.Invoke();
                 break;
             case FsaLogEventKind.ReportUploadFailed:
+                _reportUploadFailed = true;
                 Say("FS Airlines could not upload the report. Use Upload Report in the FS Airlines window.");
                 break;
             case FsaLogEventKind.Penalty:
@@ -641,6 +658,7 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.FlightAborted:
                 Guard.EndFlight();
                 Recorder.Stop();
+                EndedWithoutReport();
                 Api.Gate.Forget(FsaApiClient.BookingState);
                 MarkAborted();
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
@@ -657,10 +675,17 @@ public sealed class FsAirlinesService : IDisposable
                 Say($"The FS Airlines client stopped tracking for about {FlightDebrief.Duration(missed)} and has just caught up. FS Airlines may count the jump against the flight.");
                 Log.Warn("fsairlines", $"client tracking stalled {missed} s");
                 break;
+            case FsaLogEventKind.ClientReset when Guard.FlightActive && _reportUploadFailed:
+                // the report could not be uploaded and the pilot moved on (saved or left it): the flight is over, not lost
+                Guard.EndFlight();
+                Recorder.Stop();
+                _phaseSpeech.Reset();
+                break;
             case FsaLogEventKind.ClientReset when Guard.FlightActive:
                 // back at its start with no report since the flight began: the flight is no longer being tracked
                 Guard.EndFlight();
                 Recorder.Stop();
+                EndedWithoutReport();
                 Api.Gate.Forget(FsaApiClient.BookingState);
                 MarkAborted();
                 PolicyExit.Reset();
@@ -685,6 +710,12 @@ public sealed class FsAirlinesService : IDisposable
                 break;
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void EndedWithoutReport()
+    {
+        _endedWithoutReport = true;
+        _phaseSpeech.Reset();   // a Climb/Cruise still settling must not be spoken after the flight ended
     }
 
     /// <summary>The latest 1 Hz sim frame (the Flying page's figures come from it, not from OCR).</summary>
@@ -1461,8 +1492,18 @@ public sealed class FsAirlinesService : IDisposable
             var (va, _) = Credentials();
             var (outcome, detail) = await Web.UpdateFromPlanAsync(va, Pilot!.PilotId, route, edit, WebSignIn);
             Log.Info("fsairlines", $"schedule route {route.Number} {route.Dep}-{route.Arr} (id {route.Id}): {outcome} {detail}".TrimEnd());
+            if (outcome is FsaRouteEditOutcome.Updated or FsaRouteEditOutcome.ChangedOthers)
+            {
+                _routesAt = DateTime.MinValue;               // the kept schedule still shows the old route and times
+                Api.Gate.Forget("getRouteList");
+            }
             if (outcome == FsaRouteEditOutcome.Updated)
                 Say($"Updated {route.Number}'s {edit.What} in the airline schedule from your SimBrief plan.");
+            else if (outcome == FsaRouteEditOutcome.ChangedOthers)
+            {
+                Log.Warn("fsairlines", $"schedule route {route.Number}: the edit changed other fields: {detail}");
+                Say($"Updated {route.Number} in the airline schedule, but another of its settings changed too. Please check the route on the website.");
+            }
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"schedule route {route.Number}: {ex.Message}"); }
     }
@@ -1598,7 +1639,8 @@ public sealed class FsAirlinesService : IDisposable
         if (!refresh && _fleetCsv != null && (DateTime.UtcNow - _fleetCsvAt).TotalMinutes < 10) return _fleetCsv;
         if (!HasLogin) return null;
         var (list, error) = await Web.GetAircraftCsvAsync(Credentials().vaId, WebSignIn);
-        if (list == null) { Log.Info("fsairlines", $"aircraft export: {error}; the API's aircraft list is used"); return _fleetCsv; }
+        // a refresh that fails must not hand back an old export as fresh: the API's list (read fresh) is used instead
+        if (list == null) { Log.Info("fsairlines", $"aircraft export: {error}; the API's aircraft list is used"); return refresh ? null : _fleetCsv; }
         Log.Info("fsairlines", $"aircraft export: {list.Count} aircraft (website, no API)");
         _fleetCsv = list;
         _fleetCsvAt = DateTime.UtcNow;
@@ -1626,10 +1668,15 @@ public sealed class FsAirlinesService : IDisposable
         var fleets = await FleetsAsync();
         if (await FleetFromWebsiteAsync(refresh) is { } csv)
         {
-            var ids = (fleets ?? new List<FsaFleet>()).GroupBy(f => f.Name.Trim(), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
-            if (csv.Any(a => a.FleetName.Length > 0 && !ids.ContainsKey(a.FleetName)) && await FleetsAsync(refresh: true) is { } newer)
-                ids = newer.GroupBy(f => f.Name.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            var ids = FleetIdsByName(fleets);
+            // a fleet name the kept list lacks (a new fleet): the fleet list is read again ONCE per such name, never on
+            // every lookup (a renamed or differently spelled fleet would otherwise cost a call each time)
+            var unknown = csv.Select(a => a.FleetName).Where(n => n.Length > 0 && !ids.ContainsKey(n) && !_fleetNamesAskedAbout.Contains(n)).ToList();
+            if (unknown.Count > 0)
+            {
+                foreach (var n in unknown) _fleetNamesAskedAbout.Add(n);
+                if (await FleetsAsync(refresh: true) is { } newer) ids = FleetIdsByName(newer);
+            }
             AircraftReadAtUtc = _fleetCsvAt;
             return csv.Select(a => a.FleetId == 0 && ids.TryGetValue(a.FleetName, out int id) ? a with { FleetId = id } : a).ToList();
         }
@@ -1642,6 +1689,15 @@ public sealed class FsAirlinesService : IDisposable
             StatusText = a.StatusText.Length == 0 ? FsaAircraft.StatusWords(a.Status) : a.StatusText,
         }).ToList();
     }
+
+    private readonly HashSet<string> _fleetNamesAskedAbout = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Fleet name to fleet number; a name two fleets share is left out (its aircraft keep no number rather
+    /// than the wrong one).</summary>
+    private static Dictionary<string, int> FleetIdsByName(List<FsaFleet>? fleets) =>
+        (fleets ?? new List<FsaFleet>()).GroupBy(f => f.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(f => f.Id).Distinct().Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
 
     private (bool? trainee, DateTime at) _traineeRank = (null, DateTime.MinValue);
 

@@ -18,7 +18,7 @@ public sealed partial class FsAirlinesForm
     private readonly ComboBox _flyNextLength = Combo("How long", 160);
     private readonly DisplayListBox _flyNextList = List("Suggestions", 220);
     private List<FlyNextOption> _flyNext = new();
-    private bool _flyNextLoaded, _flyNextBusy;
+    private bool _flyNextLoaded, _flyNextBusy, _flyNextAgain;
 
     private bool FlyNextShown => _bookKind.SelectedIndex == WhereNextKind;
 
@@ -59,8 +59,11 @@ public sealed partial class FsAirlinesForm
     /// at most every few minutes and shared with the Fleet tab.</summary>
     private async Task LoadFlyNextAsync()
     {
-        if (_flyNextBusy) return;
+        // a change while working (arrowing through How long) is worked out once the current one is done, so the
+        // list always matches the length the box shows
+        if (_flyNextBusy) { _flyNextAgain = true; return; }
         _flyNextBusy = true;
+        _flyNextAgain = false;
         try
         {
             _flyNextStatus.Text = "Working out where to fly next...";
@@ -70,7 +73,9 @@ public sealed partial class FsAirlinesForm
             var routes = await _svc.RoutesAsync();
             // the website's export first (says which aircraft are free, and when each last flew; no API), else the API's list
             var fleet = await _svc.FleetForPlanningAsync();
-            var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
+            // no history read is not "no flights": a promoted pilot would be offered training flights only
+            var history = await _svc.MyFlightsAsync();
+            if (history == null) { _flyNextStatus.Text = "Your flights could not be read from FS Airlines. Try New suggestions in a moment."; return; }
             var log = _airlineFlights ?? _svc.Api.ParseKeptAirlineLog();
             if (log == null)
             {
@@ -100,7 +105,9 @@ public sealed partial class FsAirlinesForm
             if (IsDisposed) return;
             _flyNext = options;
             _flyNextLoaded = true;
-            if (lines.Count == 0) lines.Add("Nothing fits right now. Try another length, or the Airline schedule.");
+            if (lines.Count == 0) lines.Add(trainee == true
+                ? "No training flight can be offered right now: no training aircraft is free at a training departure."
+                : "Nothing fits right now. Try another length, or the Airline schedule.");
             _flyNextList.SetLines(lines);
             _flyNextList.AccessibleName = $"Suggestions, {_flyNext.Count}";
             if (_flyNext.Count > 0) _flyNextList.SelectedIndex = 0;
@@ -116,7 +123,11 @@ public sealed partial class FsAirlinesForm
             Log.Warn("flynext", ex.ToString());
             _flyNextStatus.Text = "Could not work out suggestions: " + ex.Message;
         }
-        finally { _flyNextBusy = false; }
+        finally
+        {
+            _flyNextBusy = false;
+            if (_flyNextAgain && !IsDisposed) BeginInvoke(new Action(async () => await LoadFlyNextAsync()));
+        }
     }
 
     private string LengthWords() => _flyNextLength.SelectedIndex switch
@@ -145,13 +156,22 @@ public sealed partial class FsAirlinesForm
     /// </summary>
     private async Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false)
     {
-        if (!BookingOpen()) return false;
-        if (await MoveToAsync(route.Dep, $"{route.Number} leaves from {route.Dep}.") != true) return false;
-        if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id, trainingAircraftOnly: training)) return false;
-        if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-            await PlanInSimBriefAsync();
-        return true;
+        try
+        {
+            if (!BookingOpen()) return false;
+            if (await MoveToAsync(route.Dep, $"{route.Number} leaves from {route.Dep}.") != true) return false;
+            if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id, trainingAircraftOnly: training)) return false;
+            if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                await PlanInSimBriefAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("flynext", ex.ToString());
+            SayResult("Something went wrong booking " + route.Number + ": " + ex.Message);
+            return false;
+        }
     }
 
     /// <summary>

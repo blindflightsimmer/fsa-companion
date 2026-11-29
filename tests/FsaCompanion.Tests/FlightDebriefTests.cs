@@ -227,6 +227,38 @@ public class FlightDebriefTests
         Assert.Contains("Bonus and landing fee together plus 5,418 v$.", money);   // the report page: bonus 6,370, landing fee 953
         Assert.Contains("Profit 36,312 v$, times 25: 907,800 v$ for the airline.", money);
     }
+    [Fact]
+    public void A_recording_resumed_in_the_air_with_a_bounce_does_not_crash()
+    {
+        // FSA Companion restarted in the cruise: no take-off on record, and the first liftoff is the bounce
+        var s = Flight(bounce: true).Skip(2000).ToList();
+        var r = Debrief(s);
+        Assert.Contains(Section(r, "Landing"), l => l.StartsWith("Touchdown at", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_left_bank_at_touchdown_is_called_left()
+    {
+        // SimConnect's PLANE BANK DEGREES is positive for a LEFT bank
+        var r = Debrief(Flight(onApproach: (h, x) => h < 10 ? x with { BankDeg = 8 } : x));
+        Assert.Contains(Section(r, "Landing"), l => l.Contains("banked 8 degrees left", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_go_around_is_judged_on_the_approach_that_landed()
+    {
+        // the first approach comes down through 1,000 feet with the gear up and goes around; the second is stable
+        var good = Flight();
+        int at1000 = good.FindIndex(x => x.AltFt - (Elev + 10) <= 1000 && !x.OnGround && x.AglFt < 1100 && x.AglFt > 0 && x.VsFpm < 0 && x.AltFt < 3000);
+        var first = good.Take(at1000 + 20).Select(x => x with { GearDown = false, IasKts = 190 }).ToList();
+        var t = first[^1].Utc;
+        var climb = Enumerable.Range(1, 60).Select(i => first[^1] with { Utc = t.AddSeconds(i), AltFt = first[^1].AltFt + i * 30, AglFt = first[^1].AglFt + i * 30, VsFpm = 1800 }).ToList();
+        var shift = climb[^1].Utc.AddSeconds(1) - good[at1000 - 120].Utc;
+        var again = good.Skip(at1000 - 120).Select(x => x with { Utc = x.Utc + shift }).ToList();
+        var r = Debrief(first.Concat(climb).Concat(again).ToList());
+        var approach = Section(r, "Approach");
+        Assert.Contains(approach, l => l.StartsWith("At 1,000 feet:", StringComparison.Ordinal) && l.EndsWith("Stable.", StringComparison.Ordinal));
+    }
 }
 
 /// <summary>Manual: DEBRIEF_PRINT=1 prints the made-up good flight's debrief, to read the wording.</summary>
@@ -242,4 +274,5 @@ public class FlightDebriefPrint(Xunit.Abstractions.ITestOutputHelper output)
         var r = (FlightDebriefResult)d.Invoke(null, new object?[] { s, 140, null, null, null })!;
         foreach (var line in Forms.FsaDebriefDialog.Lines(r.Sections)) output.WriteLine(line);
     }
+
 }

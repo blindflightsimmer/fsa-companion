@@ -21,7 +21,8 @@ public sealed record FlightSample(DateTime Utc, double Lat, double Lon, double A
     public static FlightSample? FromCsv(string line)
     {
         var p = line.Split(',');
-        if (p.Length < 16 || !long.TryParse(p[0], NumberStyles.Integer, Inv, out long ticks)) return null;
+        // exactly 16 fields: a line half-written before a crash and joined to the next has more, every field shifted
+        if (p.Length != 16 || !long.TryParse(p[0], NumberStyles.Integer, Inv, out long ticks)) return null;
         double D(int i) => double.TryParse(p[i], NumberStyles.Float, Inv, out double v) ? v : 0;
         return new FlightSample(new DateTime(ticks, DateTimeKind.Utc), D(1), D(2), D(3), D(4), D(5), D(6), D(7), D(8), D(9),
             D(10), p[11] == "1", p[12] == "1", D(13), D(14), D(15));
@@ -76,7 +77,11 @@ public sealed class FlightRecorder
         if (Recording) return;
         // what is on file is an earlier flight, not this one's start: begin again rather than join two flights
         if (_samples.Count > 0 && (DateTime.UtcNow - _samples[^1].Utc).TotalMinutes > 30) { Start(); return; }
-        try { _writer = new StreamWriter(_path, append: true, Encoding.ASCII) { AutoFlush = false }; }
+        try
+        {
+            _writer = new StreamWriter(_path, append: true, Encoding.ASCII) { AutoFlush = false };
+            if (EndsMidLine(_path)) _writer.WriteLine();   // a line cut short by a crash: never join the next sample to it
+        }
         catch (Exception ex) { Log.Warn("recorder", $"resume: {ex.Message}"); _writer = null; }
         Recording = true;
     }
@@ -100,6 +105,14 @@ public sealed class FlightRecorder
             if (_samples.Count % 30 == 0) _writer?.Flush();
         }
         catch (Exception ex) { Log.Warn("recorder", $"write: {ex.Message}"); Close(); }
+    }
+
+    private static bool EndsMidLine(string path)
+    {
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (f.Length == 0) return false;
+        f.Seek(-1, SeekOrigin.End);
+        return f.ReadByte() != '\n';
     }
 
     private void Close()

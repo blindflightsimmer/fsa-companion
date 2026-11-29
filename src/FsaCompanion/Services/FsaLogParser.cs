@@ -87,13 +87,14 @@ public static class FsaLogParser
 
         if (body.Contains("simrate has been exceeded too many times", StringComparison.OrdinalIgnoreCase))
             return new(FsaLogEventKind.FlightAborted, "the sim rate went over the route's limit too many times");
-        if (body.Contains("Lost Connection to Flight Simulator", StringComparison.Ordinal))
+        // the client writes "Lost connection to Flight Simulator, flight aborted!" (2026-10-30): any case
+        if (body.Contains("Lost Connection to Flight Simulator", StringComparison.OrdinalIgnoreCase))
             return new(FsaLogEventKind.FlightAborted, "the client lost the simulator");
         if (body.Contains("Flight is overweight", StringComparison.Ordinal))
             return new(FsaLogEventKind.FlightAborted, "the aircraft is overweight");
         if (body.Contains("ABORT ABORTED More than", StringComparison.Ordinal))
             return new(FsaLogEventKind.FlightAborted, "the fuel does not match what the client loaded");
-        if (body.Contains("Aborting flight in progress", StringComparison.Ordinal) || body.Contains("Flight Aborted", StringComparison.Ordinal))
+        if (body.Contains("Aborting flight in progress", StringComparison.Ordinal) || body.Contains("Flight Aborted", StringComparison.OrdinalIgnoreCase))
             return new(FsaLogEventKind.FlightAborted, "");
 
         if (body.Contains("Disconnected from FS!", StringComparison.Ordinal)) return new(FsaLogEventKind.SimConnectionLost);
@@ -129,7 +130,8 @@ public static class FsaLogParser
             switch (e.Kind)
             {
                 case FsaLogEventKind.FlightStarted: cur = new FsaFlightSoFar(null, null, new List<string>()); break;
-                case FsaLogEventKind.ReportUploaded or FsaLogEventKind.FlightAborted: cur = null; break;
+                // a reset with no report since the flight began ends it too (a normal end resets only after its report)
+                case FsaLogEventKind.ReportUploaded or FsaLogEventKind.FlightAborted or FsaLogEventKind.ClientReset: cur = null; break;
                 case FsaLogEventKind.Phase when cur != null: cur = cur with { Phase = e.Text }; break;
                 case FsaLogEventKind.Touchdown when cur != null && e.Value is int vs: cur = cur with { TouchdownFpm = vs }; break;
                 case FsaLogEventKind.OverweightLanding when cur != null: cur = cur with { OverweightLanding = true }; break;

@@ -136,4 +136,38 @@ public class FsaRouteEditTests
         Assert.Equal("0", FsaRouteEditParser.Parse(Html())!.Value("flighttype"));
         Assert.Equal("1", FsaRouteEditParser.Parse(Html())!.WithFields(new Dictionary<string, string> { ["flighttype"] = "1" }).First(f => f.Key == "flighttype").Value);
     }
+
+    [Fact]
+    public void A_flag_word_inside_a_value_is_not_the_flag()
+    {
+        string html = "<form><input type=\"text\" name=\"route\" value=\"\"><input type=\"text\" name=\"remarks\" value=\"Disabled pax\">" +
+                      "<input type=\"checkbox\" name=\"x\" value=\"1\" title=\"checked daily\"><select name=\"t\"><option value=\"0\">a<option value=\"1\"selected>b</select>" +
+                      "<textarea name=\"notes\">\nkeep</textarea><input type=\"submit\" name=\"valider\" value=\"Edit\"></form>";
+        var form = FsaRouteEditParser.Parse(html)!;
+        Assert.Equal("Disabled pax", form.Value("remarks"));       // sent back, not taken as disabled
+        Assert.DoesNotContain(form.Fields, f => f.Key == "x");      // not ticked: "checked" was only in its title
+        Assert.Equal("1", form.Value("t"));                        // value="1"selected still read as chosen
+        Assert.Equal("keep", form.Value("notes"));                 // the newline after <textarea> is not part of it
+    }
+
+    [Fact]
+    public void Times_go_together_or_not_at_all()
+    {
+        var e = FsaPlanEdit.FromPlan("SSOXS7", 905, -1);
+        Assert.Null(e.DepTime);
+        Assert.Null(e.ArrTime);
+        Assert.Equal("route", e.What);
+    }
+
+    [Fact]
+    public void Another_field_changing_is_found()
+    {
+        var before = FsaRouteEditParser.Parse(Html())!;
+        var sent = before.With(FsaPlanEdit.FromPlan("SSOXS7", 905, 1020));
+        var after = new FsaRouteEditForm(sent.Where(f => f.Key != "limit_pax_ch").ToList());
+        Assert.Empty(new FsaRouteEditForm(sent).ChangedFields(new FsaRouteEditForm(sent)));
+        var changed = before.ChangedFields(after, "route", "deptime", "arrtime");
+        Assert.Single(changed);
+        Assert.StartsWith("limit_pax_ch:", changed[0]);
+    }
 }

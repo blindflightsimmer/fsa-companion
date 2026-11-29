@@ -129,6 +129,8 @@ public sealed partial class FsAirlinesForm
     {
         if (IsDisposed) return false;
         _notices.Enqueue(make);
+        // a window of ours is open in front (the debrief): this one is queued behind it and shows when it closes
+        if (_showingNotice && Form.ActiveForm != null) return true;
         if (GetForegroundWindow() != Handle || NoticeBlocked) return false;
         BeginInvoke(new Action(ShowNextNotice));
         return true;
@@ -646,6 +648,20 @@ public sealed partial class FsAirlinesForm
     /// with the competition news as a section and Share my flight. Shown at once when this window is in front, else
     /// its verdict is spoken and it opens when the window is next shown; Show debrief opens it again.
     /// </summary>
+    /// <summary>
+    /// The recording, when it is this flight's: it must have run until a few minutes ago and ended near the arrival.
+    /// FSA Companion started after the landing (the file holds the flight before), or closed during the flight and
+    /// opened again after it, would otherwise debrief another flight. Empty: the debrief says it was not recorded.
+    /// </summary>
+    private IReadOnlyList<FlightSample> RecordingOf(string arr, NavData.IAirportDataProvider? db)
+    {
+        var s = _svc.Recorder.Samples;
+        if (s.Count == 0 || (DateTime.UtcNow - s[^1].Utc).TotalMinutes > 30) return Array.Empty<FlightSample>();
+        if (db?.GetAirport(arr) is { } ap && FlightDebrief.Metres(s[^1].Lat, s[^1].Lon, ap.Latitude, ap.Longitude) > 30 * 1852)
+            return Array.Empty<FlightSample>();
+        return s;
+    }
+
     private async Task PresentDebrief(FsaReportSummary last, List<string> news)
     {
         var compNews = _competitionNews;
@@ -661,13 +677,14 @@ public sealed partial class FsAirlinesForm
             var mine = _airlineFlights?.FirstOrDefault(f => f.Id == last.Id);
             string arr = mine?.Arr ?? last.Arr;
             var db = _svc.Airports;
-            var input = new FlightDebriefInput(_svc.Recorder.Samples, arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
+            var input = new FlightDebriefInput(RecordingOf(arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
                 db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
                 icao => FsAirlinesService.AirportName(db, icao));
             var result = FlightDebrief.Build(input);
             var sections = result.Sections.ToList();
             // training: how far this flight took the pilot, and what comes next (OfferTrainingAsync after the debrief)
             bool offerTraining = false;
+            string? congrats = null;   // spoken only when the debrief cannot open now (it leads the debrief otherwise)
             if (mine != null && await _svc.RoutesAsync() is { } allRoutes && allRoutes.Any(r => r.FlightType == 1 && Same(r.Dep, mine.Dep) && Same(r.Arr, mine.Arr)))
             {
                 var history = await _svc.HistoryOrEmptyAsync() ?? new List<FsaAirlineFlight>();
@@ -676,9 +693,8 @@ public sealed partial class FsAirlinesForm
                 string first = _svc.Pilot?.Name ?? "";
                 if (progress.JustCompleted)
                 {
-                    string congrats = FsaTraining.Congratulations(first, _svc.Live.AirlineName ?? "the airline");
+                    congrats = FsaTraining.Congratulations(first, _svc.Live.AirlineName ?? "the airline");
                     sections.Insert(1, new DebriefSection("Training", new List<string> { congrats }));
-                    _announcer.AnnounceWithQueue(congrats);
                     Log.Info("training", $"completed with {mine.Number}");
                 }
                 else if (progress.NeedsTraining)
@@ -694,7 +710,7 @@ public sealed partial class FsAirlinesForm
             _showDebrief.Visible = true;
             Log.Info("debrief", $"{last.Number} {last.Dep}-{last.Arr}: {result.Score} {result.Verdict}, {_svc.Recorder.Samples.Count} samples");
             if (!PostWindow(() => new FsaDebriefDialog(title, sections, share, SayResult)))
-                _announcer.AnnounceWithQueue($"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
+                _announcer.AnnounceWithQueue((congrats != null ? congrats + " " : "") + $"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
             if (offerTraining) await OfferTrainingAsync(onlyWhileTraining: true, justFiled: mine);
         }
         catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }

@@ -10,11 +10,14 @@ namespace FsaCompanion.Services;
 /// what the schedule has (a plan with no route, or with no times).</summary>
 public sealed record FsaPlanEdit(string? Route, int? DepTime, int? ArrTime)
 {
-    /// <summary>The parts of a plan worth writing: a non-empty route that fits the field, valid HHMM times.</summary>
+    /// <summary>The parts of a plan worth writing: a non-empty route that fits the field, and both times when BOTH are
+    /// valid HHMM (one alone would pair a new departure with the old arrival: a 0905 departure against a 1610 arrival
+    /// is a seven-hour block for a 70-minute flight).</summary>
     public static FsaPlanEdit FromPlan(string? route, int depTime, int arrTime)
     {
         string r = FsaRouteEditParser.Normalise(route);
-        return new(r.Length is > 0 and <= FsaPlanMatch.MaxRoute ? r : null, ValidTime(depTime) ? depTime : null, ValidTime(arrTime) ? arrTime : null);
+        bool times = ValidTime(depTime) && ValidTime(arrTime);
+        return new(r.Length is > 0 and <= FsaPlanMatch.MaxRoute ? r : null, times ? depTime : null, times ? arrTime : null);
     }
 
     public bool IsEmpty => Route == null && DepTime == null && ArrTime == null;
@@ -38,6 +41,9 @@ public enum FsaRouteEditOutcome
     Refused,
     /// <summary>The website could not be reached, or the read-back did not show the new values.</summary>
     Failed,
+    /// <summary>The edit went through, but the read-back shows another field changed too (one the website treats
+    /// differently from how the form was sent back). A manager should look at the route.</summary>
+    ChangedOthers,
 }
 
 /// <summary>
@@ -80,9 +86,12 @@ public sealed partial class FsaWebsite
         }
         var (after, _) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
         var check = after == null ? null : FsaRouteEditParser.Parse(after);
-        return check != null && check.Holds(edit)
-            ? (FsaRouteEditOutcome.Updated, $"was \"{form.Value("route")}\" {form.Value("deptime")}-{form.Value("arrtime")}")
-            : (FsaRouteEditOutcome.Failed, "the read-back does not show the new values");
+        if (check == null || !check.Holds(edit)) return (FsaRouteEditOutcome.Failed, "the read-back does not show the new values");
+        string was = $"was \"{form.Value("route")}\" {form.Value("deptime")}-{form.Value("arrtime")}";
+        var others = form.ChangedFields(check, "route", "deptime", "arrtime");
+        return others.Count == 0
+            ? (FsaRouteEditOutcome.Updated, was)
+            : (FsaRouteEditOutcome.ChangedOthers, $"{was}; also changed: {string.Join("; ", others)}");
     }
 }
 
@@ -114,9 +123,12 @@ public sealed partial class FsaWebsite
             return (FsaRouteEditOutcome.Failed, "the website could not be reached");
         }
         var (check, _) = await GetRouteEditFormAsync(vaId, pilotId, route.Id, signIn).ConfigureAwait(false);
-        return check != null && changes.All(c => check.Value(c.Key) == c.Value)
-            ? (FsaRouteEditOutcome.Updated, string.Join(", ", changes.Select(c => $"{c.Key} {form.Value(c.Key)} -> {c.Value}")))
-            : (FsaRouteEditOutcome.Failed, "the read-back does not show the new values");
+        if (check == null || !changes.All(c => check.Value(c.Key) == c.Value)) return (FsaRouteEditOutcome.Failed, "the read-back does not show the new values");
+        string what = string.Join(", ", changes.Select(c => $"{c.Key} {form.Value(c.Key)} -> {c.Value}"));
+        var others = form.ChangedFields(check, changes.Keys.ToArray());
+        return others.Count == 0
+            ? (FsaRouteEditOutcome.Updated, what)
+            : (FsaRouteEditOutcome.ChangedOthers, $"{what}; also changed: {string.Join("; ", others)}");
     }
 }
 
@@ -163,6 +175,24 @@ public sealed class FsaRouteEditForm
     /// <summary>The same fields with the named ones set and everything else as read.</summary>
     public List<KeyValuePair<string, string>> WithFields(IReadOnlyDictionary<string, string> changes) =>
         _fields.Select(f => changes.TryGetValue(f.Key, out var v) ? new KeyValuePair<string, string>(f.Key, v) : f).ToList();
+
+    /// <summary>
+    /// Every field (other than <paramref name="edited"/>) whose values differ between this form and <paramref name="after"/>,
+    /// as "name: before -> after". The post replaces the whole route, so this is the check that nothing else moved:
+    /// an aircraft list, a passenger limit or a remark the form did not carry back would show here.
+    /// </summary>
+    public List<string> ChangedFields(FsaRouteEditForm after, params string[] edited)
+    {
+        var skip = new HashSet<string>(edited, StringComparer.Ordinal);
+        static string Values(FsaRouteEditForm f, string name) =>
+            string.Join(",", f._fields.Where(x => x.Key == name).Select(x => x.Value.Trim()).OrderBy(v => v, StringComparer.Ordinal));
+        return _fields.Select(f => f.Key).Concat(after._fields.Select(f => f.Key)).Distinct()
+            .Where(n => !skip.Contains(n))
+            .Select(n => (n, a: Values(this, n), b: Values(after, n)))
+            .Where(x => x.a != x.b)
+            .Select(x => $"{x.n}: \"{x.a}\" -> \"{x.b}\"")
+            .ToList();
+    }
 
     private static string Hhmm(int t) => t.ToString("0000", CultureInfo.InvariantCulture);
 
@@ -233,7 +263,11 @@ public static class FsaRouteEditParser
             case "textarea":
             {
                 int end = body.IndexOf("</textarea>", at, StringComparison.OrdinalIgnoreCase);
-                fields.Add(new(name, end < 0 ? "" : WebUtility.HtmlDecode(body[at..end])));
+                // a browser drops ONE newline straight after the opening tag; keeping it would add one per resend
+                string text = end < 0 ? "" : body[at..end];
+                if (text.StartsWith("\r\n", StringComparison.Ordinal)) text = text[2..];
+                else if (text.StartsWith('\n')) text = text[1..];
+                fields.Add(new(name, WebUtility.HtmlDecode(text)));
                 break;
             }
         }
@@ -253,7 +287,9 @@ public static class FsaRouteEditParser
     /// chosen option of its flight-type list as value="1"selected, with NO space after the quote (measured
     /// 2026-11-29): a flag may follow a closing quote too, or the first option is taken as chosen and a training
     /// route sent back as "scheduled".
+    /// Quoted values are blanked first (each becomes one space), so a remark reading "Disabled pax" or a title
+    /// mentioning "checked" is never taken for the flag itself.
     /// </summary>
     private static bool HasFlag(string attrs, string flag) =>
-        Regex.IsMatch(attrs, $@"(?:^|[\s,""']){flag}(?:\s*=|[\s>/]|$)", RegexOptions.IgnoreCase);
+        Regex.IsMatch(Regex.Replace(attrs, @"""[^""]*""|'[^']*'", " "), $@"(?:^|[\s,]){flag}(?:\s*=|[\s>/]|$)", RegexOptions.IgnoreCase);
 }
