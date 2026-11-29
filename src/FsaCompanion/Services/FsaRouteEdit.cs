@@ -6,28 +6,48 @@ using FsaCompanion.Infrastructure;
 
 namespace FsaCompanion.Services;
 
-/// <summary>What happened when a scheduled route's route string was brought up to date from a SimBrief plan.</summary>
+/// <summary>What a SimBrief plan brings to a scheduled route: its route string and its UTC times (HHMM). Null keeps
+/// what the schedule has (a plan with no route, or with no times).</summary>
+public sealed record FsaPlanEdit(string? Route, int? DepTime, int? ArrTime)
+{
+    /// <summary>The parts of a plan worth writing: a non-empty route that fits the field, valid HHMM times.</summary>
+    public static FsaPlanEdit FromPlan(string? route, int depTime, int arrTime)
+    {
+        string r = FsaRouteEditParser.Normalise(route);
+        return new(r.Length is > 0 and <= FsaPlanMatch.MaxRoute ? r : null, ValidTime(depTime) ? depTime : null, ValidTime(arrTime) ? arrTime : null);
+    }
+
+    public bool IsEmpty => Route == null && DepTime == null && ArrTime == null;
+
+    /// <summary>"route and times", "route", "times": what this edit sets, for the spoken line.</summary>
+    public string What => Route != null && (DepTime != null || ArrTime != null) ? "route and times" : Route != null ? "route" : "times";
+
+    private static bool ValidTime(int t) => t >= 0 && t / 100 < 24 && t % 100 < 60;
+}
+
+/// <summary>What happened when a scheduled route was brought up to date from a SimBrief plan.</summary>
 public enum FsaRouteEditOutcome
 {
-    /// <summary>The website now holds the plan's route (read back after the edit).</summary>
+    /// <summary>The website now holds the plan's route and times (read back after the edit).</summary>
     Updated,
-    /// <summary>The schedule already had that route; nothing was sent.</summary>
+    /// <summary>The schedule already had them; nothing was sent.</summary>
     AlreadyCurrent,
     /// <summary>No edit form on the page: this pilot may not edit the schedule.</summary>
     NoForm,
     /// <summary>The form was not the route asked for, or held text that could not be sent back unchanged; nothing was sent.</summary>
     Refused,
-    /// <summary>The website could not be reached, or the read-back did not show the new route.</summary>
+    /// <summary>The website could not be reached, or the read-back did not show the new values.</summary>
     Failed,
 }
 
 /// <summary>
-/// Bringing a scheduled route's route string up to date: the crew centre's Edit Route form (status=route_edit&amp;id=N,
+/// Bringing a scheduled route's route string and times up to date: the crew centre's Edit Route form (status=route_edit&amp;id=N,
 /// linked from every row of the airline's Flight plan page; an airline admin page like Insert Route). The form holds
 /// the WHOLE route (number, airports, times, days, aircraft, fleets, sim rate, type, price, limits), and the post
-/// replaces it all, so the form is sent back exactly as a browser would send it untouched, with only "route" changed.
+/// replaces it all, so the form is sent back exactly as a browser would send it untouched, with only "route",
+/// "deptime" and "arrtime" changed.
 /// Read 2026-11-29 on BVI3479 (route id 27126182, the API's route id). The answer to the post is not relied on: the
-/// form is read again and the edit counts only when it shows the new route.
+/// form is read again and the edit counts only when it shows the new values.
 /// </summary>
 public sealed partial class FsaWebsite
 {
@@ -38,8 +58,8 @@ public sealed partial class FsaWebsite
         return html == null ? (null, error ?? "the website could not be reached") : (FsaRouteEditParser.Parse(html), null);
     }
 
-    public async Task<(FsaRouteEditOutcome outcome, string detail)> UpdateRouteStringAsync(int vaId, int pilotId,
-        FsaRoute route, string newRoute, Func<Task<bool>> signIn)
+    public async Task<(FsaRouteEditOutcome outcome, string detail)> UpdateFromPlanAsync(int vaId, int pilotId,
+        FsaRoute route, FsaPlanEdit edit, Func<Task<bool>> signIn)
     {
         string query = "status=route_edit&id=" + route.Id.ToString(CultureInfo.InvariantCulture);
         var (html, error) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
@@ -47,11 +67,11 @@ public sealed partial class FsaWebsite
         var form = FsaRouteEditParser.Parse(html);
         if (form == null) return (FsaRouteEditOutcome.NoForm, "no edit form");
         if (!form.IsRoute(route)) return (FsaRouteEditOutcome.Refused, $"the form is for {form.Value("number")} {form.Value("dep")}-{form.Value("arr")}");
-        if (FsaRouteEditParser.SameRoute(form.Value("route"), newRoute)) return (FsaRouteEditOutcome.AlreadyCurrent, "");
+        if (edit.IsEmpty || form.Holds(edit)) return (FsaRouteEditOutcome.AlreadyCurrent, "");
         if (!form.SafeToResend) return (FsaRouteEditOutcome.Refused, "a field holds text that may not survive being sent back");
         try
         {
-            await PostPairsAsync(CrewUrl(vaId, pilotId, query), form.WithRoute(newRoute)).ConfigureAwait(false);
+            await PostPairsAsync(CrewUrl(vaId, pilotId, query), form.With(edit)).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -60,9 +80,9 @@ public sealed partial class FsaWebsite
         }
         var (after, _) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
         var check = after == null ? null : FsaRouteEditParser.Parse(after);
-        return check != null && FsaRouteEditParser.SameRoute(check.Value("route"), newRoute)
-            ? (FsaRouteEditOutcome.Updated, $"was \"{form.Value("route")}\"")
-            : (FsaRouteEditOutcome.Failed, "the read-back does not show the new route");
+        return check != null && check.Holds(edit)
+            ? (FsaRouteEditOutcome.Updated, $"was \"{form.Value("route")}\" {form.Value("deptime")}-{form.Value("arrtime")}")
+            : (FsaRouteEditOutcome.Failed, "the read-back does not show the new values");
     }
 }
 
@@ -91,9 +111,25 @@ public sealed class FsaRouteEditForm
     /// </summary>
     public bool SafeToResend => _fields.All(f => f.Value.All(c => c < 128));
 
-    /// <summary>The same fields with "route" replaced.</summary>
-    public List<KeyValuePair<string, string>> WithRoute(string route) =>
-        _fields.Select(f => f.Key == "route" ? new KeyValuePair<string, string>("route", FsaRouteEditParser.Normalise(route)) : f).ToList();
+    /// <summary>The form already holds every part the edit sets.</summary>
+    public bool Holds(FsaPlanEdit e) =>
+        (e.Route == null || FsaRouteEditParser.SameRoute(Value("route"), e.Route))
+        && (e.DepTime == null || SameTime(Value("deptime"), e.DepTime.Value))
+        && (e.ArrTime == null || SameTime(Value("arrtime"), e.ArrTime.Value));
+
+    /// <summary>The same fields with the edit's parts replaced and everything else as read.</summary>
+    public List<KeyValuePair<string, string>> With(FsaPlanEdit e) => _fields.Select(f => f.Key switch
+    {
+        "route" when e.Route != null => new KeyValuePair<string, string>("route", FsaRouteEditParser.Normalise(e.Route)),
+        "deptime" when e.DepTime != null => new KeyValuePair<string, string>("deptime", Hhmm(e.DepTime.Value)),
+        "arrtime" when e.ArrTime != null => new KeyValuePair<string, string>("arrtime", Hhmm(e.ArrTime.Value)),
+        _ => f,
+    }).ToList();
+
+    private static string Hhmm(int t) => t.ToString("0000", CultureInfo.InvariantCulture);
+
+    private static bool SameTime(string field, int t) =>
+        int.TryParse(field.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v == t;
 }
 
 /// <summary>Pure: reading the Edit Route form.</summary>

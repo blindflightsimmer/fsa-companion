@@ -1403,24 +1403,25 @@ public sealed class FsAirlinesService : IDisposable
 
     /// <summary>
     /// After a scheduled flight is booked from a SimBrief plan for its two airports: when this pilot may edit the
-    /// schedule and the route's route string differs from the plan's, replace it on the website (the Edit Route form,
-    /// never the API) and say so once. Runs in the background; a pilot without schedule rights, an empty plan route, or
-    /// any failure changes nothing and is only logged. Never adds a route, and never touches times or anything else.
+    /// schedule and the route's route string or times differ from the plan's, replace them on the website (the Edit
+    /// Route form, never the API) and say so once. Runs in the background; a pilot without schedule rights, a plan with
+    /// nothing usable, or any failure changes nothing and is only logged. Never adds a route; days, aircraft, price and
+    /// everything else stay as they are.
     /// </summary>
-    public async Task UpdateScheduleRouteAsync(FsaRoute route, string planRoute)
+    public async Task UpdateScheduleRouteAsync(FsaRoute route, SimBriefPlan plan)
     {
         try
         {
             if (!S.UpdateScheduleRoutes || !HasLogin) return;
-            string wanted = FsaRouteEditParser.Normalise(planRoute);
-            if (wanted.Length == 0 || wanted.Length > FsaPlanMatch.MaxRoute) return;
+            var edit = FsaPlanEdit.FromPlan(plan.Route, plan.DepTimeUtc, plan.ArrTimeUtc);
+            if (edit.IsEmpty) return;
             var (form, error) = await RouteFormAsync();          // kept for the session: who may edit the schedule
             if (form == null) { if (error != null) Log.Info("fsairlines", $"schedule route {route.Number}: rights unknown ({error})"); return; }
             var (va, _) = Credentials();
-            var (outcome, detail) = await Web.UpdateRouteStringAsync(va, Pilot!.PilotId, route, wanted, WebSignIn);
+            var (outcome, detail) = await Web.UpdateFromPlanAsync(va, Pilot!.PilotId, route, edit, WebSignIn);
             Log.Info("fsairlines", $"schedule route {route.Number} {route.Dep}-{route.Arr} (id {route.Id}): {outcome} {detail}".TrimEnd());
             if (outcome == FsaRouteEditOutcome.Updated)
-                Say($"Updated {route.Number}'s route in the airline schedule from your SimBrief plan.");
+                Say($"Updated {route.Number}'s {edit.What} in the airline schedule from your SimBrief plan.");
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"schedule route {route.Number}: {ex.Message}"); }
     }

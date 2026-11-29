@@ -41,17 +41,49 @@ public class FsaRouteEditTests
     }
 
     [Fact]
-    public void Only_the_route_changes()
+    public void Only_the_route_and_times_change()
     {
         var form = FsaRouteEditParser.Parse(Html())!;
-        var sent = form.WithRoute("  ssoxs7  bonvy  dct   ");
+        var edit = FsaPlanEdit.FromPlan("  ssoxs7  bonvy  dct   ", 905, 1020);
+        var sent = form.With(edit);
         Assert.Equal(form.Fields.Count, sent.Count);
         for (int i = 0; i < sent.Count; i++)
         {
             Assert.Equal(form.Fields[i].Key, sent[i].Key);
-            if (sent[i].Key == "route") Assert.Equal("SSOXS7 BONVY DCT", sent[i].Value);
-            else Assert.Equal(form.Fields[i].Value, sent[i].Value);
+            string expected = sent[i].Key switch
+            {
+                "route" => "SSOXS7 BONVY DCT",
+                "deptime" => "0905",
+                "arrtime" => "1020",
+                _ => form.Fields[i].Value,
+            };
+            Assert.Equal(expected, sent[i].Value);
         }
+        Assert.False(form.Holds(edit));
+    }
+
+    [Fact]
+    public void A_plan_without_a_route_or_times_keeps_the_schedules()
+    {
+        var form = FsaRouteEditParser.Parse(Html())!;
+        var noRoute = FsaPlanEdit.FromPlan("", 905, 1020);
+        Assert.Null(noRoute.Route);
+        Assert.Equal("times", noRoute.What);
+        Assert.Equal("", form.With(noRoute).First(f => f.Key == "route").Value);
+        var noTimes = FsaPlanEdit.FromPlan("SSOXS7 BONVY", -1, -1);
+        Assert.Equal("route", noTimes.What);
+        Assert.Equal("1500", form.With(noTimes).First(f => f.Key == "deptime").Value);
+        Assert.True(FsaPlanEdit.FromPlan("", -1, 2460).IsEmpty);   // no route, and 24:60 is no time
+        Assert.Equal("route and times", FsaPlanEdit.FromPlan("SSOXS7", 905, 1020).What);
+    }
+
+    [Fact]
+    public void The_schedules_own_values_need_no_edit()
+    {
+        var form = FsaRouteEditParser.Parse(Html())!;
+        Assert.True(form.Holds(new FsaPlanEdit("", 1500, 1610)));
+        Assert.True(form.Holds(new FsaPlanEdit(null, 1500, null)));
+        Assert.False(form.Holds(new FsaPlanEdit(null, 1501, null)));
     }
 
     [Fact]

@@ -5,10 +5,10 @@ using Xunit.Abstractions;
 namespace FsaCompanion.Tests;
 
 /// <summary>
-/// Manual, and it CHANGES the airline's schedule: FSA_LIVE=1 FSA_ROUTE_EDIT=1 sets the route string of BVI3479
-/// (KBOS-CYHZ, route id 27126182, the test route added 2026-11-28) through the app's own edit, checks every other
-/// field of the form came back unchanged, checks a second edit with the same route sends nothing, then puts the
-/// route back as it was. The saved sign-in; no FS Airlines API calls.
+/// Manual, and it CHANGES the airline's schedule: FSA_LIVE=1 FSA_ROUTE_EDIT=1 sets the route string and times of
+/// BVI3479 (KBOS-CYHZ, route id 27126182, the test route added 2026-11-28) through the app's own edit, checks every
+/// other field of the form came back unchanged, checks a second edit with the same values sends nothing, then puts
+/// the route and times back as they were. The saved sign-in; no FS Airlines API calls.
 /// </summary>
 public class RouteEditLiveProbe(ITestOutputHelper output)
 {
@@ -32,25 +32,30 @@ public class RouteEditLiveProbe(ITestOutputHelper output)
         foreach (var f in before.Fields) output.WriteLine($"  {f.Key}={f.Value}");
 
         const string test = "SSOXS5 SSOXS DCT ENE J573 YQI";
-        var (outcome, detail) = await web.UpdateRouteStringAsync(va, pilot, route, test, signIn);
+        var edit = FsaPlanEdit.FromPlan(test, 1430, 1545);
+        var (outcome, detail) = await web.UpdateFromPlanAsync(va, pilot, route, edit, signIn);
         output.WriteLine($"edit: {outcome} {detail}");
         Assert.Equal(FsaRouteEditOutcome.Updated, outcome);
 
         var (after, _) = await web.GetRouteEditFormAsync(va, pilot, route.Id, signIn);
         Assert.NotNull(after);
         Assert.Equal(test, after!.Value("route"));
-        var b = before.Fields.Where(f => f.Key != "route").ToList();
-        var a = after.Fields.Where(f => f.Key != "route").ToList();
+        Assert.Equal("1430", after.Value("deptime"));
+        Assert.Equal("1545", after.Value("arrtime"));
+        string[] edited = { "route", "deptime", "arrtime" };
+        var b = before.Fields.Where(f => !edited.Contains(f.Key)).ToList();
+        var a = after.Fields.Where(f => !edited.Contains(f.Key)).ToList();
         foreach (var f in a.Except(b)) output.WriteLine($"  changed/new: {f.Key}={f.Value}");
         foreach (var f in b.Except(a)) output.WriteLine($"  lost: {f.Key}={f.Value}");
         Assert.Equal(b, a);
 
-        var (again, _) = await web.UpdateRouteStringAsync(va, pilot, route, test.ToLowerInvariant(), signIn);
+        var (again, _) = await web.UpdateFromPlanAsync(va, pilot, route, FsaPlanEdit.FromPlan(test.ToLowerInvariant(), 1430, 1545), signIn);
         output.WriteLine($"same route again: {again}");
         Assert.Equal(FsaRouteEditOutcome.AlreadyCurrent, again);
 
-        var (restore, rd) = await web.UpdateRouteStringAsync(va, pilot, route, original, signIn);
-        output.WriteLine($"put back \"{original}\": {restore} {rd}");
+        var back = new FsaPlanEdit(original, int.Parse(before.Value("deptime")), int.Parse(before.Value("arrtime")));
+        var (restore, rd) = await web.UpdateFromPlanAsync(va, pilot, route, back, signIn);
+        output.WriteLine($"put back \"{original}\" {back.DepTime:0000}-{back.ArrTime:0000}: {restore} {rd}");
         Assert.Equal(FsaRouteEditOutcome.Updated, restore);
         var (end, _) = await web.GetRouteEditFormAsync(va, pilot, route.Id, signIn);
         Assert.Equal(before.Fields, end!.Fields);
