@@ -262,7 +262,7 @@ public static class FsaFlyNext
         {
             var rec = records[Key(race.r.Dep, race.r.Arr)];
             Offer(race.r, race.a, new(FlyNextKind.RaceChallenge, $"{rec.best.Pilot} holds the record.",
-                $"{FlightDebrief.Duration(rec.best.BlockMinutes * 60)} block to block in a {FsaLiveTracker.ShortTypeName(rec.best.AircraftType)}, the fastest of {rec.n} flights on this route. Can you beat it?"));
+                $"{FlightDebrief.Duration(rec.best.BlockMinutes * 60)} block to block in {FlightRace.AOrAn(FsaLiveTracker.ShortTypeName(rec.best.AircraftType))}, the fastest of {rec.n} flights on this route. Can you beat it?"));
         }
 
         // ---- adapting to what has just happened ----

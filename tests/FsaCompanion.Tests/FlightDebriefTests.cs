@@ -182,7 +182,7 @@ public class FlightDebriefTests
         var log = new[] { me, Report(2, "Robin Kipp", "A359", 900, 1056), Report(3, "Gus Pacleb", "B752", 1200, 1358), Report(4, "X", "B752", 1000, 1300, to: "EGLL") };
         var lines = FlightRace.Lines(me, log);
         Assert.Equal("Block time 2 hours 3 minutes.", lines[0]);
-        Assert.Equal("Route record: 1 hour 56 minutes by Robin Kipp in a A350-900. You were 7 minutes behind.", lines[1]);
+        Assert.Equal("Route record: 1 hour 56 minutes by Robin Kipp in an A350-900. You were 7 minutes behind.", lines[1]);
         Assert.Equal("Fastest 757-200: 1 hour 58 minutes by Gus Pacleb, 5 minutes quicker than you.", lines[2]);
     }
 
@@ -193,7 +193,7 @@ public class FlightDebriefTests
         var lines = FlightRace.Lines(me, new[] { me, Report(2, "Robin Kipp", "A359", 900, 1056) });
         Assert.Equal("Block time 1 hour 50 minutes.", lines[0]);
         Assert.StartsWith("Route record! Fastest of 2 flights on this route, 6 minutes quicker than Robin Kipp's", lines[1]);
-        Assert.Equal("Route record: 1 hour 56 minutes by Robin Kipp in a A350-900.", FlightRace.RecordLine("eidw", "ekch", new[] { Report(2, "Robin Kipp", "A359", 900, 1056) }));
+        Assert.Equal("Route record: 1 hour 56 minutes by Robin Kipp in an A350-900.", FlightRace.RecordLine("eidw", "ekch", new[] { Report(2, "Robin Kipp", "A359", 900, 1056) }));
         Assert.Null(FlightRace.RecordLine("EIDW", "LFPG", new[] { me }));
     }
 

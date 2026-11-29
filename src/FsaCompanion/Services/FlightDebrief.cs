@@ -476,7 +476,7 @@ public static class FlightRace
         else if (mine == best.BlockMinutes)
             l.Add($"Equal to the route record, {best.Pilot}'s {FlightDebrief.Duration(best.BlockMinutes * 60)}.");
         else
-            l.Add($"Route record: {FlightDebrief.Duration(best.BlockMinutes * 60)} by {best.Pilot} in a {TypeName(best.AircraftType)}. You were {Diff(mine - best.BlockMinutes)} behind.");
+            l.Add($"Route record: {FlightDebrief.Duration(best.BlockMinutes * 60)} by {best.Pilot} in {AOrAn(TypeName(best.AircraftType))}. You were {Diff(mine - best.BlockMinutes)} behind.");
         var sameType = same.Where(f => f.AircraftType.Equals(me.AircraftType, StringComparison.OrdinalIgnoreCase)).ToList();
         if (sameType.Count > 0 && !best.AircraftType.Equals(me.AircraftType, StringComparison.OrdinalIgnoreCase))
         {
@@ -493,7 +493,16 @@ public static class FlightRace
     {
         var best = log.Where(f => f.BlockMinutes > 0 && f.Dep.Equals(dep, StringComparison.OrdinalIgnoreCase)
                                   && f.Arr.Equals(arr, StringComparison.OrdinalIgnoreCase)).MinBy(f => f.BlockMinutes);
-        return best == null ? null : $"Route record: {FlightDebrief.Duration(best.BlockMinutes * 60)} by {best.Pilot} in a {TypeName(best.AircraftType)}.";
+        return best == null ? null : $"Route record: {FlightDebrief.Duration(best.BlockMinutes * 60)} by {best.Pilot} in {AOrAn(TypeName(best.AircraftType))}.";
+    }
+
+    /// <summary>"a 757-200", "an A350-900", "an MD-11": the article as the name is spoken (letters named with a vowel
+    /// sound, and an 8 or 11, take "an").</summary>
+    public static string AOrAn(string name)
+    {
+        if (name.Length == 0) return name;
+        bool an = "AEFHILMNORSX".Contains(char.ToUpperInvariant(name[0])) || name.StartsWith('8') || name.StartsWith("11", StringComparison.Ordinal);
+        return (an ? "an " : "a ") + name;
     }
 
     private static string Diff(int minutes) => minutes == 1 ? "1 minute" : $"{minutes} minutes";

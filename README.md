@@ -137,7 +137,7 @@ The Flight tab follows your flight, so it always shows what to do next. It start
 
 #### No flight booked: booking
 
-The first thing below the status is **How do you want to book**. It has three choices: My SimBrief plan, Airline schedule and Charter.
+The first thing below the status is **How do you want to book**. It has four choices: My SimBrief plan, Airline schedule, Charter and Where to fly next.
 
 **My SimBrief plan** reads your latest SimBrief plan, if your SimBrief username is set in Settings, and shows it: the airports, aircraft, times, distance, loads and route, and how long ago you planned it. Below the plan are only the buttons that fit it:
 
@@ -149,6 +149,24 @@ When **Book scheduled flight** books a flight from your plan and your account ma
 - **Read plan again** reads your plan from SimBrief again.
 
 Every button that uses your plan reads it again from SimBrief first, so a plan you have just made is always the one used. If your new plan is for different airports, the buttons change to match it and you are told; press again.
+
+**Where to fly next** suggests up to nine scheduled flights worth flying now, each with an aircraft to fly it with and the reasons. Each reason starts with a light line and then gives the facts, for example *"Lonely aircraft: N738LO is feeling lonely in Kastrup. It last flew 30 days ago, the longest of the aircraft parked here."* The kinds of suggestion, and when each appears:
+
+- **Money maker**: the two flights from where you are that earn the airline most for each hour flown. The figure is the route's average in the airline's log when it has been flown at least twice, otherwise an estimate from the distance and what that aircraft type earns per mile.
+- **Somewhere new**: an airport you have never landed at.
+- **Lonely aircraft**: an aircraft parked here that has not flown for 7 days or more.
+- **Homesick aircraft**: an aircraft at another airport, away for 3 days or more from its base (the airport it starts most of its flights from), on the scheduled flight back there. You would move there first.
+- **Your favourite**: the type you flew in 4 or more of your last 10 flights.
+- **Long-haul challenge**: the longest flight from here, if it is at least 6 hours and longer than any flight you have flown.
+- **Landing challenge**: to the airport where the airline lands hardest, an average of 250 feet per minute or more over at least 5 landings.
+- **Race challenge**: a route whose record, block to block, is held by someone else.
+- **Landing practice**: after a landing of 400 feet per minute or more, the shortest flight from here for another go.
+- **Keep your streak**: when you have flown two or more weeks in a row and not yet this week, the quickest flight from here.
+- **Fly together**: another of the airline's pilots is flying right now somewhere you can fly to from here.
+
+Only flights that operate today and are free to book are suggested, each with an aircraft at the departure airport that the route allows, that can fly that far, and that is in at least 60 percent condition. The aircraft in your simulator comes first when its type fits, then the one in best condition. The lengths are worked out from the distance, because the schedule's own times are often out of date. **How long** narrows the list: any length, up to 2 hours, 2 to 5 hours or over 5 hours. Pick a flight and press **Fly this one** (or Enter): if it leaves from another airport, FSA Companion offers to move you first and tells you the cost; then the aircraft list opens with the suggested aircraft chosen; once it is booked, you are asked whether to plan it in SimBrief now. **New suggestions** works them out again. The suggestions come from what FSA Companion already keeps (the schedule, the airline's log, your flights and the live flights); only the fleet list may be read again, at most every few minutes, the same read the Fleet tab uses.
+
+An aircraft below 95 percent condition says so in the aircraft lists, for example *"condition 93 percent, below 95 percent"*, and when you book it.
 
 **Airline schedule** lists the airline's flights you can book from where you are. Filter them by departure, destination, destination country, flight length and the days they operate. Press Book, or Enter on a flight, choose from the aircraft actually available, and the flight is booked. **Move me to the departure airport** moves you there, after telling you the cost; it appears only when the selected flight leaves from somewhere else.
 
@@ -221,7 +239,7 @@ A few seconds after either, FSA Companion reads your booking again.
 
 #### After the flight
 
-When the client has uploaded the report, the Flight tab shows **Last flight**: the report, with its rating, penalties, touchdown, fuel and pay, and where the flight puts you in the airline this week. Below it, **The trip back** offers the same choices as a SimBrief plan, for flying back where you came from: the scheduled flight back if the airline has one, a charter back, or adding the return to the schedule if you may. The booking choices are below that, as usual.
+When the client has uploaded the report, FSA Companion opens the **flight debrief** (see below), and the Flight tab shows **Last flight**: the report, with its rating, penalties, touchdown, fuel and pay, and where the flight puts you in the airline this week. Below it, **The trip back** offers the same choices as a SimBrief plan, for flying back where you came from: the scheduled flight back if the airline has one, a charter back, or adding the return to the schedule if you may. The booking choices are below that, as usual.
 
 #### The client's page
 
@@ -234,6 +252,25 @@ This is the FSAirlines client's current page: its title, every line it shows, an
 - When the client asks a question, it appears at the top of the controls with its buttons.
 
 FSA Companion also gives the client's own window proper labels, so its buttons and check boxes make sense if you use it directly.
+
+#### The flight debrief
+
+While you fly, FSA Companion records your aircraft's figures from the simulator once a second: position, height, speed, vertical speed, bank, heading, flaps, gear and g. FS Airlines' own black box is only a list of events, and its map track has no height or speed, so this recording is what the debrief is judged from. It is kept on disk, so restarting FSA Companion during a flight does not lose it. It costs nothing from FS Airlines: the money and fuel come from the report the app already reads for the competition.
+
+When the report is uploaded, the debrief opens as a window: one list, read line by line, with each section starting on its own heading line ending in a colon.
+
+- **Verdict**: a mark out of 100 and a word (Excellent, Good, Fair or Needs work), with what cost points, for example *"Good flight: 85 out of 100. Points off for unstable at 500 feet."*, and your FS Airlines rating.
+- **Landing**: the touchdown rate and how it felt (butter, smooth, good, firm, hard or very hard), the speed and whether the wings were level, which runway and how far past the threshold the wheels met it (in the touchdown zone, a little long or long), how far you were from the centreline, a bounce, and how much runway was left when you were down to taxi speed.
+- **Approach**: your final approach speed, then the usual airline stable-approach checks at 1,000 and 500 feet above the runway: sinking no more than 1,000 feet per minute, gear down, landing flaps, wings within 10 degrees of level, and speed within 20 knots fast or 10 knots slow, for example *"At 500 feet: 750 feet per minute down, 140 knots, gear down, flaps 100 percent. Stable."* Then where you were against the glidepath and the centreline at 3 miles and at 1 mile, and the approach as a sentence, for example *"You descended at about 900 feet per minute from 3,000 feet, 9.5 miles out, to 1,800 feet; then flew level at 1,800 feet for 40 seconds, 5.2 miles out; then descended at about 750 feet per minute to touchdown."*
+- **The flight**: how long the climb took and to what level, how long you cruised, where you started down and your average descent rate, and anything unusual: faster than 250 knots below 10,000 feet, steep bank, high or low g, sim rate above 1, or taxiing faster than 30 knots.
+- **Penalties**: any the FS Airlines client gave.
+- **Race the clock**: your block time against the record on this route in the airline's log, for any aircraft and for your type, for example *"Route record: 1 hour 56 minutes by Robin Kipp in an A350-900. You were 7 minutes behind."*
+- **Money and fuel**: tickets, cargo, packages, fuel, crew and catering, your pay, bonus and landing fee, the profit and what it earned the airline, and the fuel you burned.
+- **Friendly competition**: the news described below.
+
+**Share my flight** copies a short summary for a WhatsApp group, with emoji: the flight, aircraft, distance and time, landing rate, debrief mark, rating, passengers, what it earned and any record. Paste it wherever you like. **Show debrief** under Last flight opens the debrief again. If FSA Companion is not the window in front when the report arrives, the verdict is spoken and the window waits until you next bring FSA Companion up. The heights in the debrief are measured from where your aircraft touched down, so a wrong altimeter setting does not change them. Without the navigation database you still get the landing rate, the gates and the flight, but not the runway, glidepath or centreline.
+
+Before you fly, your booked flight shows the route's record too, for example *"Route record: 1 hour 56 minutes by Robin Kipp in an A350-900."*
 
 ### Airline
 
@@ -250,7 +287,7 @@ The Airline tab shows the airline's big hitters, from every pilot's flights. Cho
 
 Everything above is worked out from the airline's flight reports, so every pilot sees the same results, and nothing is posted anywhere. FSA Companion also speaks it at the moments it matters:
 
-- **After each flight**, once the report is uploaded: where the flight puts you this week (*"You moved up to 2nd this week, passing Gus. 1 hour 3 minutes behind Robin."*), whether it took the airline past last week's total, your week streak (*"That is 4 weeks in a row."*), personal bests (your smoothest landing, longest flight, most passengers or best week ever), firsts (an airport or aircraft type new to you, or the airline's first flight into an airport in as long as its log reaches back), and milestones (100 flights, 500 hours, 100,000 nautical miles and so on). These come up in a **Friendly competition** window, one line each, so you can read them at your own pace and none is lost to speech you talked over; press Enter or Escape to close it. If FSA Companion is not the window in front when the report arrives, the news is spoken and the window waits until you next bring FSA Companion up, so it never takes the keyboard away from the simulator. The same lines appear under **Last flight**, just after the policy check.
+- **After each flight**, once the report is uploaded: where the flight puts you this week (*"You moved up to 2nd this week, passing Gus. 1 hour 3 minutes behind Robin."*), whether it took the airline past last week's total, your week streak (*"That is 4 weeks in a row."*), personal bests (your smoothest landing, longest flight, most passengers or best week ever), firsts (an airport or aircraft type new to you, or the airline's first flight into an airport in as long as its log reaches back), and milestones (100 flights, 500 hours, 100,000 nautical miles and so on). These come up as the **Friendly competition** section of the flight debrief (or, with the debrief turned off, in their own **Friendly competition** window), one line each, so you can read them at your own pace and none is lost to speech you talked over; press Enter or Escape to close it. If FSA Companion is not the window in front when the report arrives, the news is spoken and the window waits until you next bring FSA Companion up, so it never takes the keyboard away from the simulator. The same lines appear under **Last flight**, just after the policy check.
 - **When another pilot's flight comes in**: about a minute after their flight leaves the live map, their report is spoken, with an achievement for a landing worth hearing about, for example *"Robin Kipp's flight to Hong Kong is in: rating 100, landed at 45 feet per minute, earned the airline 10,360,850 v$. Achievement: the smoothest landing in the airline this week!"* The achievements, biggest first: the smoothest landing in the airline's log, the smoothest this week, the pilot's own smoothest on record, or a butter landing (60 feet per minute or less). FS Airlines records a landing rate of 0 when it did not catch the touchdown, so that is said as *"landing rate not recorded"* and never counts as a smooth landing.
 - **The first time you start FSA Companion in a new week**: last week's winners and the airline's total to beat.
 - **Every start**: who has passed you in this week's standings since you last looked, and your week streak.
@@ -332,6 +369,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
 - **Suggest a stand the booked aircraft fits, at departure and on arrival**: on by default. See [Stand suggestions](#stand-suggestions).
 - **Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested**: on by default. Without it, stands are suggested from the navigation database alone.
+- **After a report is filed, open the flight debrief**: on by default. See [The flight debrief](#the-flight-debrief).
 - **When I book a scheduled flight from my SimBrief plan, update that flight's route and times in the airline schedule from the plan**: on by default, and it only does anything if your account may edit the schedule. See [Flight](#flight).
 - **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.

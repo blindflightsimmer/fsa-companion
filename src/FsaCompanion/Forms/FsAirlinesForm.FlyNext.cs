@@ -1,0 +1,142 @@
+using FsaCompanion.Infrastructure;
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Forms;
+
+/// <summary>
+/// The Flight tab's "Where to fly next" (FsaFlyNext): a short list of scheduled flights worth flying now, each with its
+/// reasons, and one button that does the rest — the move when the flight leaves from elsewhere (its cost asked
+/// first), the booking with the suggested aircraft chosen, then the offer to plan it in SimBrief. Built from what FSA
+/// Companion already keeps: the route list, the airline's log, the pilot's history, the Flight Monitor's live flights;
+/// the fleet list is the one read the Fleet tab shares.
+/// </summary>
+public sealed partial class FsAirlinesForm
+{
+    private const int WhereNextKind = 3;
+    private readonly FlowLayoutPanel _flyNextPanel = Section();
+    private readonly TextBox _flyNextStatus = StatusBox("Where to fly next status");
+    private readonly ComboBox _flyNextLength = Combo("How long", 160);
+    private readonly DisplayListBox _flyNextList = List("Suggestions", 220);
+    private List<FlyNextOption> _flyNext = new();
+    private bool _flyNextLoaded, _flyNextBusy;
+
+    private bool FlyNextShown => _bookKind.SelectedIndex == WhereNextKind;
+
+    private void BuildFlyNextPanel()
+    {
+        var col = _flyNextPanel;
+        col.Controls.Add(Heading("Status"));
+        col.Controls.Add(_flyNextStatus);
+        var row = Row();
+        row.Controls.Add(new Label { Text = "How long:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        row.Controls.Add(_flyNextLength);
+        col.Controls.Add(row);
+        col.Controls.Add(Heading("Suggestions"));
+        col.Controls.Add(_flyNextList);
+        var buttons = Row();
+        var fly = new Button { Text = "&Fly this one", AutoSize = true };
+        fly.Click += async (_, _) => await FlySelectedSuggestionAsync();
+        var again = new Button { Text = "&New suggestions", AutoSize = true };
+        again.Click += async (_, _) => await LoadFlyNextAsync();
+        buttons.Controls.Add(fly);
+        buttons.Controls.Add(again);
+        col.Controls.Add(buttons);
+        _flyNextLength.Items.AddRange(new object[] { "Any length", "Up to 2 hours", "2 to 5 hours", "Over 5 hours" });
+        _flyNextLength.SelectedIndex = 0;
+        _flyNextLength.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
+        _flyNextList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await FlySelectedSuggestionAsync(); } };
+    }
+
+    private (int min, int max) FlyNextLength() => _flyNextLength.SelectedIndex switch
+    {
+        1 => (0, 120),
+        2 => (120, 300),
+        3 => (300, 0),
+        _ => (0, 0),
+    };
+
+    /// <summary>Works the suggestions out again. Every source is a kept answer except the fleet list, which is read
+    /// at most every few minutes and shared with the Fleet tab.</summary>
+    private async Task LoadFlyNextAsync()
+    {
+        if (_flyNextBusy) return;
+        _flyNextBusy = true;
+        try
+        {
+            _flyNextStatus.Text = "Working out where to fly next...";
+            var login = await _svc.EnsureLoginAsync();
+            if (!login.Ok) { _flyNextStatus.Text = login.Explain() + "."; return; }
+            string here = login.Data!.Location;
+            var routes = await _svc.RoutesAsync();
+            var fleet = await _svc.AircraftAsync();
+            var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
+            var log = _airlineFlights ?? _svc.Api.ParseKeptAirlineLog();
+            if (log == null)
+            {
+                var r = await _svc.Api.GetAirlineFlightsAsync(2000);
+                if (r.Ok) { _airlineFlights = r.Data; _airlineFlightsAt = DateTime.UtcNow; log = r.Data; }
+            }
+            if (IsDisposed) return;
+            if (routes == null || fleet == null) { _flyNextStatus.Text = "FS Airlines could not be reached for the schedule or the fleet. Try New suggestions in a moment."; return; }
+            var db = _svc.Airports;
+            var mine = _svc.Live.Mine?.Flight;
+            var flying = (_svc.Live.Flights ?? Array.Empty<FsaLiveFlights.Placed>())
+                .Where(p => !ReferenceEquals(p.Flight, mine)).Select(p => (p.Flight.Pilot, p.Flight.To)).ToList();
+            var booked = (_svc.Live.Booked ?? Array.Empty<FsaBookedLive>()).Select(b => b.Number).ToList();
+            var (min, max) = FlyNextLength();
+            string? simType = _svc.SimAircraftIcao is { Length: > 0 } s ? s : null;
+            // the navigation database is asked about every airport involved: off the window's thread
+            var input = new FlyNextInput(here, routes, fleet, log ?? new List<FsaAirlineFlight>(), history, DateTime.UtcNow,
+                icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
+                icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying);
+            var (options, lines) = await Task.Run(() =>
+            {
+                var opts = FsaFlyNext.Suggest(input);
+                return (opts, opts.Select(o => FsaFlyNext.Describe(o, icao => db?.GetAirport(icao)?.Name ?? icao)).ToList());
+            });
+            if (IsDisposed) return;
+            _flyNext = options;
+            _flyNextLoaded = true;
+            if (lines.Count == 0) lines.Add("Nothing fits right now. Try another length, or the Airline schedule.");
+            _flyNextList.SetLines(lines);
+            _flyNextList.AccessibleName = $"Suggestions, {_flyNext.Count}";
+            if (_flyNext.Count > 0) _flyNextList.SelectedIndex = 0;
+            int away = _flyNext.Count(o => o.NeedsMove);
+            _flyNextStatus.Text = _flyNext.Count == 0
+                ? $"No suggestions from {FsAirlinesService.AirportName(db, here)} {LengthWords()}."
+                : $"{_flyNext.Count} suggestions from {FsAirlinesService.AirportName(db, here)}{LengthWords()}" +
+                  (away > 0 ? $", {away} of them from another airport, after a move" : "") +
+                  ". Pick one and press Fly this one, or Enter.";
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("flynext", ex.ToString());
+            _flyNextStatus.Text = "Could not work out suggestions: " + ex.Message;
+        }
+        finally { _flyNextBusy = false; }
+    }
+
+    private string LengthWords() => _flyNextLength.SelectedIndex switch
+    {
+        1 => ", up to 2 hours",
+        2 => ", 2 to 5 hours",
+        3 => ", over 5 hours",
+        _ => "",
+    };
+
+    /// <summary>The one button: move if needed (the move asks and gives its cost), book with the suggested aircraft
+    /// chosen in the aircraft list, then offer SimBrief.</summary>
+    private async Task FlySelectedSuggestionAsync()
+    {
+        int i = _flyNextList.SelectedIndex;
+        if (i < 0 || i >= _flyNext.Count) return;
+        if (!BookingOpen()) return;
+        var o = _flyNext[i];
+        if (o.NeedsMove && await MoveToAsync(o.Route.Dep, $"{o.Route.Number} leaves from {o.Route.Dep}.") != true) return;
+        if (!await BookRouteAsync(o.Route, o.Aircraft.Icao, o.Aircraft.Id)) return;
+        Log.Info("flynext", $"booked {o.Route.Number} {o.Route.Dep}-{o.Route.Arr} for {string.Join(", ", o.Reasons.Select(r => r.Kind))}");
+        if (MessageBox.Show(this, $"{o.Route.Number} is booked. Plan it in SimBrief now?", "Where to fly next",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            await PlanInSimBriefAsync();
+    }
+}

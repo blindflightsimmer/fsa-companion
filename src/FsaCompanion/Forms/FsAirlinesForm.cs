@@ -987,12 +987,14 @@ public sealed partial class FsAirlinesForm : Form
         _simbriefPanel.Visible = SimBriefShown;
         _scheduledPanel.Visible = _bookKind.SelectedIndex == ScheduledKind;
         _charterPanel.Visible = CharterShown;
+        _flyNextPanel.Visible = FlyNextShown;
     }
 
     private async Task LoadBookKindIfNeededAsync()
     {
         if (SimBriefShown) { if (_plan == null) await LoadSimBriefAsync(); }
         else if (CharterShown) { if (_charterList.Count == 0) await LoadCharterAircraftAsync(); }
+        else if (FlyNextShown) { if (!_flyNextLoaded) await LoadFlyNextAsync(); }
         else if (_routes == null) await LoadRoutesAsync();
     }
 
@@ -1014,7 +1016,7 @@ public sealed partial class FsAirlinesForm : Form
         kindRow.Controls.Add(new Label { Text = "How do you want to book:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         kindRow.Controls.Add(_bookKind);
         tabCol.Controls.Add(kindRow);
-        _bookKind.Items.AddRange(new object[] { "My SimBrief plan", "Airline schedule", "Charter" });
+        _bookKind.Items.AddRange(new object[] { "My SimBrief plan", "Airline schedule", "Charter", "Where to fly next" });
         _bookKind.SelectedIndex = SettingsManager.Current.SimBriefUsername.Trim().Length > 0 ? SimBriefKind : ScheduledKind;
         _bookKind.SelectedIndexChanged += async (_, _) =>
         {
@@ -1077,6 +1079,8 @@ public sealed partial class FsAirlinesForm : Form
         tabCol.Controls.Add(_simbriefPanel);
         tabCol.Controls.Add(_scheduledPanel);
         tabCol.Controls.Add(_charterPanel);
+        BuildFlyNextPanel();
+        tabCol.Controls.Add(_flyNextPanel);
         ApplyBookKind();
 
         _length.Items.AddRange(new object[] { "Any length", "Under 1 hour", "1 to 3 hours", "3 to 6 hours", "Over 6 hours" });
