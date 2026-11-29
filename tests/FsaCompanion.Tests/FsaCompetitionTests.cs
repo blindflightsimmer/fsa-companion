@@ -250,4 +250,54 @@ public class FsaCompetitionTests
         Assert.Equal("That is 4 weeks in a row.", news[1]);
         Assert.Equal("Your smoothest landing ever, 80 feet per minute.", news[2]);
     }
+
+    // ---------------- other pilots' reports
+
+    [Fact]
+    public void Another_pilots_report_says_rating_landing_and_earnings()
+    {
+        var f = F(Robin, Now, 15.4, vs: -150, earned: 10360850, arr: "VHHH");
+        var log = new[] { f, F(Gus, LastMon.AddDays(1), 2, vs: -120) };
+        Assert.Equal("Robin's flight to Hong Kong is in: rating 100, landed at 150 feet per minute, earned the airline 10,360,850 v$.",
+            FsaCompetition.OtherPilotReport(log, f, "Hong Kong", Now));
+    }
+
+    [Fact]
+    public void A_landing_rate_of_zero_is_not_recorded_and_wins_nothing()
+    {
+        var f = F(Robin, Now, 15.4, vs: 0, arr: "VHHH");
+        var log = new[] { f, F(Gus, ThisMon.AddHours(5), 2, vs: -200) };
+        Assert.Equal("Robin's flight to Hong Kong is in: rating 100, landing rate not recorded.", FsaCompetition.OtherPilotReport(log, f, "Hong Kong", Now));
+        Assert.Null(FsaCompetition.LandingAchievement(log, f, Now));
+    }
+
+    [Fact]
+    public void Landing_achievements_from_the_biggest_down()
+    {
+        var older = Enumerable.Range(0, 25).Select(i => F(Tom, LastMon.AddHours(-i * 10), 1, vs: -70 - i)).ToList();
+        var week = F(Gus, ThisMon.AddHours(3), 1, vs: -90);
+        var record = F(Robin, Now, 1, vs: -40);
+        Assert.Equal("Achievement: the smoothest landing in the airline's last 27 flights!",
+            FsaCompetition.LandingAchievement(older.Append(week).Append(record).ToList(), record, Now));
+        var weekBest = F(Robin, Now, 1, vs: -80);
+        Assert.Equal("Achievement: the smoothest landing in the airline this week!",
+            FsaCompetition.LandingAchievement(older.Append(week).Append(weekBest).ToList(), weekBest, Now));
+        var own = new[] { F(Robin, LastMon, 1, vs: -300), F(Robin, LastMon.AddDays(-1), 1, vs: -250), F(Robin, LastMon.AddDays(-2), 1, vs: -200), F(Robin, Now, 1, vs: -180) };
+        Assert.Equal("Achievement: Robin's smoothest landing on record!", FsaCompetition.LandingAchievement(own, own[3], Now));
+        var butter = F(Robin, Now, 1, vs: -55);
+        Assert.Equal("A butter landing!", FsaCompetition.LandingAchievement(new[] { butter, F(Gus, LastMon, 1, vs: -20) }, butter, Now));
+        var plain = F(Robin, Now, 1, vs: -250);
+        Assert.Null(FsaCompetition.LandingAchievement(new[] { plain, F(Gus, LastMon, 1, vs: -20) }, plain, Now));
+    }
+
+    [Fact]
+    public void A_report_is_matched_by_pilot_number_and_filing_time()
+    {
+        var ended = Now;
+        var f = F(Robin, ended.AddMinutes(-3), 15.4);
+        Assert.True(FsaCompetition.IsReportOf(f, " robin ", "bvi1", ended));
+        Assert.False(FsaCompetition.IsReportOf(f, "Gus", "BVI1", ended));
+        Assert.False(FsaCompetition.IsReportOf(f, "Robin", "BVI2", ended));
+        Assert.False(FsaCompetition.IsReportOf(F(Robin, ended.AddHours(-2), 1), "Robin", "BVI1", ended));   // an earlier flight
+    }
 }

@@ -107,6 +107,7 @@ public sealed class FsAirlinesService : IDisposable
         Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
         Api.AirlineLogStillCurrent = AirlineLogStillCurrentAsync;
         Live.FlightsChanged += OnAirlineFlightsChanged;
+        Live.OtherFlightsEnded += OnOtherFlightsEnded;
         Stands = new StandAdvisor(airports, sim, Say,
             () => (LastFrame ?? default, LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10),
             () => StateChanged?.Invoke(this, EventArgs.Empty));
@@ -151,6 +152,84 @@ public sealed class FsAirlinesService : IDisposable
             Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
         };
         _reportFiledTimer.Start();
+    }
+
+    // ---------------- other pilots' reports ----------------
+
+    private readonly List<(FsaLiveFlight flight, DateTime endedUtc)> _awaitedReports = new();
+    private System.Windows.Forms.Timer? _otherReportTimer;
+    private bool _checkingOtherReports;
+
+    /// <summary>Report checks after an end: one minute (the report is usually filed before the flight leaves the
+    /// map; Robin's BVI3480 was filed 3 minutes before), then once more at eleven minutes; then it is let go.</summary>
+    private static readonly TimeSpan OtherReportFirstCheck = TimeSpan.FromMinutes(1), OtherReportLastCheck = TimeSpan.FromMinutes(11);
+
+    /// <summary>
+    /// Another pilot's flight left the live map: its report is looked for in the airline's log a minute later and
+    /// said ("Robin Kipp's flight to Hong Kong is in: rating 100, landed at 85 feet per minute, earned the airline
+    /// 10,360,850 v$. A butter landing!"). One airline-log read per finished flight (two if it is filed late); the
+    /// Airline tab and the competition use that same read. Friendly competition news setting.
+    /// </summary>
+    private void OnOtherFlightsEnded(IReadOnlyList<FsaLiveFlight> ended)
+    {
+        if (!Enabled || !S.SpeakCompetitionNews || !HasLogin) return;
+        foreach (var f in ended) _awaitedReports.Add((f, DateTime.UtcNow));
+        ScheduleOtherReportCheck(OtherReportFirstCheck);
+    }
+
+    private void ScheduleOtherReportCheck(TimeSpan after)
+    {
+        _otherReportTimer?.Dispose();
+        _otherReportTimer = new System.Windows.Forms.Timer { Interval = (int)Math.Max(1000, after.TotalMilliseconds) };
+        _otherReportTimer.Tick += async (_, _) =>
+        {
+            _otherReportTimer?.Dispose();
+            _otherReportTimer = null;
+            await CheckOtherReportsAsync();
+        };
+        _otherReportTimer.Start();
+    }
+
+    private async Task CheckOtherReportsAsync()
+    {
+        if (_checkingOtherReports || _awaitedReports.Count == 0) return;
+        _checkingOtherReports = true;
+        try
+        {
+            var now = DateTime.UtcNow;
+            var late = OtherReportLastCheck - TimeSpan.FromSeconds(30);
+            // a late check reads afresh: the first check's answer (without this flight in it) would otherwise be kept
+            if (_awaitedReports.All(a => now - a.endedUtc >= late))
+                Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+            var log = await Api.GetAirlineFlightsAsync(FsaApiClient.AirlineLogCount);
+            if (!log.Ok || log.Data == null) { Log.Info("fsairlines", $"other pilots' reports: {log.Explain()}"); return; }
+            foreach (var a in _awaitedReports.ToList())
+            {
+                var report = log.Data.FirstOrDefault(r => FsaCompetition.IsReportOf(r, a.flight.Pilot, a.flight.Number, a.endedUtc));
+                if (report != null)
+                {
+                    _awaitedReports.Remove(a);
+                    string line = FsaCompetition.OtherPilotReport(log.Data, report, a.flight.To, now);
+                    Log.Info("fsairlines", "other pilot's report: " + line);
+                    if (Enabled && S.SpeakCompetitionNews) Say(line);
+                }
+                else if (now - a.endedUtc >= late)
+                {
+                    _awaitedReports.Remove(a);
+                    Log.Info("fsairlines", $"other pilot's report: none filed for {a.flight.Pilot} {a.flight.Number}");
+                }
+            }
+        }
+        catch (Exception ex) { Log.Warn("fsairlines", $"other pilots' reports: {ex.Message}"); }
+        finally
+        {
+            _checkingOtherReports = false;
+            if (_awaitedReports.Count > 0)
+            {
+                var due = _awaitedReports.Min(a => a.endedUtc) + OtherReportLastCheck - DateTime.UtcNow;
+                ScheduleOtherReportCheck(due > TimeSpan.Zero ? due : TimeSpan.FromSeconds(30));
+            }
+        }
     }
 
     /// <summary>Whether an aircraft may have moved since <paramref name="sinceUtc"/>: an airline flight started or

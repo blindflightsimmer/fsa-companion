@@ -199,6 +199,55 @@ public static class FsaCompetition
         return flownThisWeek ? $"You have flown {weeks} weeks in a row." : $"You have flown {weeks} weeks in a row. Fly this week to make it {weeks + 1}.";
     }
 
+    /// <summary>Whether a filed report is the flight that just left the live map: same pilot and flight number,
+    /// filed no more than 30 minutes before it left (the report is filed first, then the map drops it).</summary>
+    public static bool IsReportOf(FsaAirlineFlight r, string pilot, string number, DateTime endedUtc) =>
+        string.Equals(r.Pilot.Trim(), pilot.Trim(), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(r.Number.Trim(), number.Trim(), StringComparison.OrdinalIgnoreCase)
+        && r.When is { } w && w >= endedUtc - TimeSpan.FromMinutes(30);
+
+    /// <summary>A landing gentle enough to call "butter" (about 1 in 80 of the airline's landings, measured
+    /// 2026-11-29 over 2,000 flights).</summary>
+    public const int ButterLandingFpm = 60;
+
+    /// <summary>
+    /// Another pilot's flight has left the live map and its report is filed: how it went, in one line, with an
+    /// achievement for a landing worth hearing about. A landing rate of 0 is FS Airlines' "not recorded" (4 of the
+    /// airline's last 2,000 flights, across sims; the gentlest real ones are 6 to 30 feet per minute), never a
+    /// perfect landing, so it is said as not recorded and never wins anything.
+    /// </summary>
+    public static string OtherPilotReport(IReadOnlyList<FsaAirlineFlight> airline, FsaAirlineFlight f, string toName, DateTime nowUtc)
+    {
+        var parts = new List<string> { Inv($"rating {f.Rating:0.#}") };
+        parts.Add(f.LandingVs != 0 ? $"landed at {Math.Abs(f.LandingVs)} feet per minute" : "landing rate not recorded");
+        if (f.Earned > 0) parts.Add(Inv($"earned the airline {f.Earned:N0} v$"));
+        string where = toName.Trim().Length > 0 ? toName.Trim() : f.Arr;
+        string line = $"{f.Pilot}'s flight to {where} is in: {string.Join(", ", parts)}.";
+        return LandingAchievement(airline, f, nowUtc) is { } a ? line + " " + a : line;
+    }
+
+    /// <summary>
+    /// The best thing a landing achieved, or null: the smoothest in the airline's whole log, then the smoothest this
+    /// week (only once someone else has landed this week), then the pilot's own smoothest on record, then simply
+    /// under <see cref="ButterLandingFpm"/>.
+    /// </summary>
+    public static string? LandingAchievement(IReadOnlyList<FsaAirlineFlight> airline, FsaAirlineFlight f, DateTime nowUtc)
+    {
+        if (f.LandingVs == 0) return null;
+        int v = Math.Abs(f.LandingVs);
+        var others = airline.Where(x => x.Id != f.Id && x.LandingVs != 0).ToList();
+        if (others.Count >= 20 && v < others.Min(x => Math.Abs(x.LandingVs)))
+            return Inv($"Achievement: the smoothest landing in the airline's last {others.Count + 1:N0} flights!");
+        string week = WeekKey(f.When ?? nowUtc);
+        var thisWeek = others.Where(x => x.When is { } w && WeekKey(w) == week).ToList();
+        if (thisWeek.Count > 0 && v < thisWeek.Min(x => Math.Abs(x.LandingVs)))
+            return "Achievement: the smoothest landing in the airline this week!";
+        var own = others.Where(x => x.PilotId == f.PilotId).ToList();
+        if (own.Count >= MinHistoryForRecords && v < own.Min(x => Math.Abs(x.LandingVs)))
+            return $"Achievement: {f.Pilot}'s smoothest landing on record!";
+        return v <= ButterLandingFpm ? "A butter landing!" : null;
+    }
+
     /// <summary>Personal bests this flight set, against every earlier flight the pilot has on record.</summary>
     public static List<string> PersonalBests(IReadOnlyList<FsaAirlineFlight> history, FsaAirlineFlight mine, DateTime nowUtc)
     {

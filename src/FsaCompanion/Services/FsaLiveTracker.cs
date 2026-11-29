@@ -27,6 +27,9 @@ public sealed class FsaLiveTracker : IDisposable
     private readonly Func<string?> _myName;
     private readonly Func<string?> _myBookedNumber;
     private readonly Action<string> _say;
+    /// <summary>Other pilots' flights that have just left the Flight Monitor (never the pilot's own).</summary>
+    public event Action<IReadOnlyList<FsaLiveFlight>>? OtherFlightsEnded;
+
     private readonly Func<bool> _speakNotices;
     private readonly Func<Task<string?>> _airlinePage;
     private readonly FsaLiveChanges _changes = new();
@@ -203,6 +206,8 @@ public sealed class FsaLiveTracker : IDisposable
             var mine = FsaLiveFlights.Mine(merged, myName, booked);
             Mine = mine == null ? null : placed.FirstOrDefault(p => p.Flight.Key == mine.Key);
             if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
+            var othersEnded = ended.Where(f => !IsMine(f)).ToList();
+            if (othersEnded.Count > 0) OtherFlightsEnded?.Invoke(othersEnded);
             Raise();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
