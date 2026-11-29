@@ -97,9 +97,10 @@ public sealed partial class FsAirlinesForm : Form
                 break;
             case FleetTab:
                 if (_fleet == null) await LoadFleetAsync();
-                else if (DateTime.UtcNow - _fleetAt > FleetShownFor)
+                else if (_svc.Live.Watching ? _svc.FleetMayHaveChanged(_fleetReadAt) : DateTime.UtcNow - _fleetAt > FleetShownFor)
                 {
-                    // read from FS Airlines itself, not a copy another screen kept: the list is never more than half an hour old
+                    // an airline flight started or ended since the list was loaded (seen on the Flight Monitor), or the
+                    // monitor could not be read and the list is half an hour old: read the fleet from FS Airlines again
                     using var fresh = FsaCallGate.Fresh();
                     await LoadFleetAsync(refresh: true);
                 }
@@ -1335,6 +1336,8 @@ public sealed partial class FsAirlinesForm : Form
         _fleetList.SelectedIndex >= 0 && _fleetList.SelectedIndex < _shownAircraft.Count ? _shownAircraft[_fleetList.SelectedIndex] : null;
 
     private DateTime _fleetAt = DateTime.MinValue;
+    /// <summary>When the list shown came from FS Airlines (it can be a kept answer older than <see cref="_fleetAt"/>).</summary>
+    private DateTime _fleetReadAt = DateTime.MinValue;
 
     /// <summary>How long the Fleet tab's list is shown before opening the tab reads it again: other pilots move
     /// aircraft during the day.</summary>
@@ -1348,6 +1351,7 @@ public sealed partial class FsAirlinesForm : Form
         _fleetStatus.Text = "Loading fleet...";
         _fleet = await _svc.AircraftAsync(refresh);
         _fleetAt = DateTime.UtcNow;
+        _fleetReadAt = _svc.AircraftReadAtUtc;
         if (_svc.HasLogin) await _svc.TypesAsync();   // exact variant names (one page, cached a week)
         _fleets = await _svc.FleetsAsync() ?? new List<FsaFleet>();
         if (_fleet != null && _fleet.Any(a => a.FleetId > 0 && _fleets.All(f => f.Id != a.FleetId)))
@@ -1391,6 +1395,9 @@ public sealed partial class FsAirlinesForm : Form
     private async Task<FsaAircraft?> CurrentAircraftAsync()
     {
         if (SelectedAircraft() is not { } shown) { SayResult("Choose an aircraft first."); return null; }
+        // no airline flight has started or ended since the list was loaded (the Flight Monitor is watched for free):
+        // the aircraft is where the list says, without asking FS Airlines
+        if (!_svc.FleetMayHaveChanged(_fleetReadAt)) return shown;
         List<FsaAircraft>? now;
         using (FsaCallGate.Fresh()) now = await _svc.AircraftAsync(refresh: true);
         if (IsDisposed) return null;
@@ -1398,6 +1405,7 @@ public sealed partial class FsAirlinesForm : Form
         if (now == null || a == null) return shown;   // could not read it: act on what is shown, as before
         _fleet = now;
         _fleetAt = DateTime.UtcNow;
+        _fleetReadAt = _svc.AircraftReadAtUtc;
         if (!string.Equals(a.Location, shown.Location, StringComparison.OrdinalIgnoreCase))
         {
             ApplyFleetFilter();

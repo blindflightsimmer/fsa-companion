@@ -102,10 +102,45 @@ public sealed class FsAirlinesService : IDisposable
             Say, () => Enabled && S.SpeakLiveFlightNotices,
             // the airline's own page (signed in, never the API); only once the pilot is known, since the page needs their id
             async () => HasLogin && Pilot is { } p ? (await Web.GetAirlinePageAsync(Credentials().vaId, p.PilotId, WebSignIn)).html : null);
+        // the fleet and the airline's log change only when a flight starts or ends, which the Flight Monitor sees for
+        // free: forget them then, and trust them otherwise (FsaCallGate.WatchedTtl)
+        Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
+        Live.FlightsChanged += OnAirlineFlightsChanged;
         Stands = new StandAdvisor(airports, sim, Say,
             () => (LastFrame ?? default, LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10),
             () => StateChanged?.Invoke(this, EventArgs.Empty));
     }
+
+    private DateTime _lastFleetChangeUtc = DateTime.MinValue;
+    private System.Windows.Forms.Timer? _reportFiledTimer;
+
+    /// <summary>
+    /// An airline flight started or ended on the Flight Monitor: aircraft have moved, so the kept fleet is forgotten;
+    /// an ended flight files a report, so the airline's log is forgotten now and once more ten minutes later (the
+    /// flight can leave the map a little before its report is on FS Airlines). Nothing is read here: whatever needs
+    /// the fleet or the log next reads it then.
+    /// </summary>
+    private void OnAirlineFlightsChanged(bool ended)
+    {
+        _lastFleetChangeUtc = DateTime.UtcNow;
+        Api.Gate.Forget("getAircraftList");
+        if (!ended) return;
+        Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+        _reportFiledTimer?.Dispose();
+        _reportFiledTimer = new System.Windows.Forms.Timer { Interval = 10 * 60 * 1000 };
+        _reportFiledTimer.Tick += (_, _) =>
+        {
+            _reportFiledTimer?.Dispose();
+            _reportFiledTimer = null;
+            Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+        };
+        _reportFiledTimer.Start();
+    }
+
+    /// <summary>Whether an aircraft may have moved since <paramref name="sinceUtc"/>: an airline flight started or
+    /// ended since then, or the Flight Monitor was not being watched all that time (so nobody can say).</summary>
+    public bool FleetMayHaveChanged(DateTime sinceUtc) =>
+        !Live.Watching || Live.CoverageSince > sinceUtc || _lastFleetChangeUtc > sinceUtc;
 
     /// <summary>Stand suggestions at both ends of the booked flight, checked against VATSIM (no FS Airlines calls).</summary>
     public StandAdvisor Stands { get; }
@@ -924,9 +959,18 @@ public sealed class FsAirlinesService : IDisposable
         if (_aircraft != null && !refresh && DateTime.UtcNow - _aircraftAt < TimeSpan.FromMinutes(10)) return _aircraft;
         using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetAircraftListAsync();
-        if (r.Ok && r.Data != null) { _aircraft = r.Data; _aircraftAt = DateTime.UtcNow; }
+        if (r.Ok && r.Data != null)
+        {
+            _aircraft = r.Data;
+            _aircraftAt = DateTime.UtcNow;
+            // a kept answer can be older than this moment: what matters is when FS Airlines said it
+            AircraftReadAtUtc = Api.Gate.KeptAt("getAircraftList", new Dictionary<string, string>()) ?? DateTime.UtcNow;
+        }
         return _aircraft;
     }
+
+    /// <summary>When the fleet list held came from FS Airlines (UTC).</summary>
+    public DateTime AircraftReadAtUtc { get; private set; } = DateTime.MinValue;
 
     /// <param name="refresh">An aircraft belongs to a fleet the kept list does not name: read it again now.</param>
     public async Task<List<FsaFleet>?> FleetsAsync(bool refresh = false)
@@ -977,8 +1021,8 @@ public sealed class FsAirlinesService : IDisposable
             using var fresh = FsaCallGate.Fresh();
             route = Find(routes = await RoutesAsync(refresh: true));
         }
-        var fleet = await AircraftAsync();
-        var ac = fleet?.FirstOrDefault(a => a.Id == mine.acId);
+        // nobody else can move or fly an aircraft this pilot has booked: the list already held describes it
+        var ac = _aircraft?.FirstOrDefault(a => a.Id == mine.acId) ?? (await AircraftAsync())?.FirstOrDefault(a => a.Id == mine.acId);
         Booked = new FsaBookedFlight(mine.number, mine.dep, mine.arr, mine.pax, mine.eco, mine.bus, mine.first, mine.cargo, mine.acId, route, ac, inProgress);
         StateChanged?.Invoke(this, EventArgs.Empty);
         return new("SUCCESS", Booked);

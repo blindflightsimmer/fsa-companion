@@ -191,6 +191,84 @@ public class FsaCallGateTests
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+
+    [Fact]
+    public async Task While_the_airlines_flights_are_watched_the_fleet_is_kept_past_half_an_hour()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        DateTime? since = f.Now.AddMinutes(-1);
+        g.WatchedSince = () => since;
+        await g.CallAsync("getAircraftList", Args());
+        f.Now = f.Now.AddMinutes(90);
+        await g.CallAsync("getAircraftList", Args());
+        Assert.Single(f.Sent);                      // nothing started or ended: still current
+        f.Now = f.Now.AddMinutes(31);               // past the two-hour backstop
+        await g.CallAsync("getAircraftList", Args());
+        Assert.Equal(2, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task A_flight_starting_or_ending_forgets_the_watched_fleet_at_once()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        g.WatchedSince = () => f.Now.AddHours(-1);
+        await g.CallAsync("getAircraftList", Args());
+        f.Now = f.Now.AddMinutes(3);
+        g.Forget("getAircraftList");                // what the service does when the Flight Monitor shows a change
+        await g.CallAsync("getAircraftList", Args());
+        Assert.Equal(2, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task Without_the_watch_or_from_before_it_the_old_time_limits_stand()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getAircraftList", Args());
+        await g.CallAsync("getFlightReports", Args(("count", "2000")));
+        // the watch began AFTER these answers came in: a flight may have ended unseen before it
+        DateTime? since = f.Now.AddMinutes(1);
+        g.WatchedSince = () => since;
+        f.Now = f.Now.AddMinutes(31);
+        await g.CallAsync("getAircraftList", Args());
+        Assert.Equal(3, f.Sent.Count);
+        f.Now = f.Now.AddMinutes(30);               // the airline log: past its old hour
+        await g.CallAsync("getFlightReports", Args(("count", "2000")));
+        Assert.Equal(4, f.Sent.Count);
+        // the watch stops (the website did not answer): back to the half hour
+        since = null;
+        f.Now = f.Now.AddMinutes(31);
+        await g.CallAsync("getAircraftList", Args());
+        Assert.Equal(5, f.Sent.Count);
+    }
+
+    [Fact]
+    public async Task The_pilots_own_history_and_the_booking_are_not_affected_by_the_watch()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        g.WatchedSince = () => f.Now.AddHours(-1);
+        await g.CallAsync("getBookedFlights", Args());
+        f.Now = f.Now.AddMinutes(31);
+        await g.CallAsync("getBookedFlights", Args());
+        Assert.Equal(2, f.Sent.Count);
+        Assert.Null(FsaCallGate.WatchedTtl("getFlightReports", Args(("pilot_id", "1"))));
+    }
+
+    [Fact]
+    public async Task A_transfer_price_asked_twice_is_one_call()
+    {
+        var f = new Fake();
+        var g = f.Gate();
+        await g.CallAsync("getTransferCost", Args(("dep", "KORD"), ("arr", "EIDW")));
+        f.Now = f.Now.AddMinutes(9);
+        await g.CallAsync("getTransferCost", Args(("dep", "KORD"), ("arr", "EIDW")));
+        await g.CallAsync("getTransferCost", Args(("dep", "KORD"), ("arr", "EGLL")));
+        Assert.Equal(2, f.Sent.Count);
+        Assert.Equal(f.Now.AddMinutes(-9), g.KeptAt("getTransferCost", Args(("dep", "KORD"), ("arr", "EIDW"))));
+    }
 }
 
 public class FsaCallGatePeekTests

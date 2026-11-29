@@ -74,14 +74,36 @@ public sealed class FsaCallGate
         // filed report in the client's log, and each of those updates or forgets it. The time limit only catches
         // what happened elsewhere (a booking on the website); Refresh or F5 reads at once.
         "getBookedFlights" or "getActiveFlights" or "getPilotStatus" => TimeSpan.FromMinutes(30),
-        "getPilotData" => TimeSpan.FromHours(1),
+        // only the pilot's own actions change it (booking, cancelling, moving, a filed flight), and each forgets it
+        "getPilotData" => TimeSpan.FromHours(6),
         "getAircraftList" => TimeSpan.FromMinutes(30),  // other pilots move aircraft; booking checks availability live
         "getFlightReports" => TimeSpan.FromHours(1),    // the airline's log for standings; a filed flight forgets it
+        "getTransferCost" => TimeSpan.FromHours(1),     // the price of one move: asked, then asked again on Yes
         "getMetar" => TimeSpan.FromMinutes(10),
         "getAirportPackageSummary" => TimeSpan.FromMinutes(15),   // other pilots take packages
         "getAircraftPackages" => TimeSpan.FromHours(1),           // loading and the filed report forget it
-        _ => null,   // pilotLogin, bookFlight, cancelFlight, transferPilot, getTransferCost, getBookable*
+        _ => null,   // pilotLogin, bookFlight, cancelFlight, transferPilot, getBookable*
     };
+
+    /// <summary>
+    /// How long an answer is trusted while the airline's flights are WATCHED (<see cref="WatchedSince"/>): the fleet
+    /// and the airline's log change only when a flight starts or ends, which FS Airlines' public Flight Monitor shows
+    /// for free, and the service forgets them the moment it does. So while the watch has been running since the
+    /// answer came in, the answer is current, and the time limit is only a backstop. Null: not watched.
+    /// </summary>
+    public static TimeSpan? WatchedTtl(string function, IDictionary<string, string> args) =>
+        function switch
+        {
+            // an admin can still move or ground an aircraft without a flight: a backstop of a couple of hours
+            "getAircraftList" => TimeSpan.FromHours(2),
+            "getFlightReports" when !args.ContainsKey("pilot_id") => TimeSpan.FromHours(6),
+            _ => null,
+        };
+
+    /// <summary>Since when the airline's flights have been watched without a break (the Flight Monitor read
+    /// successfully every few minutes); null when they are not. An answer from before then is not covered: a
+    /// flight may have ended unseen while the app was closed or the website did not answer.</summary>
+    public Func<DateTime?>? WatchedSince { get; set; }
 
     /// <summary>The trust time for this exact call: a pilot's OWN flight history changes only when they file a
     /// flight, and the filed flight is added to it (FsaApiClient.MergeNewPilotFlights), so it is kept a day.</summary>
@@ -110,6 +132,12 @@ public sealed class FsaCallGate
     }
     public DateTime BlockedUntil => _blockedUntil;
 
+    /// <summary>When the kept answer for this call came from FS Airlines (UTC); null when nothing is kept.</summary>
+    public DateTime? KeptAt(string function, IDictionary<string, string> args)
+    {
+        lock (_lock) return Get(Key(function, args))?.At;
+    }
+
     public async Task<Answer> CallAsync(string function, IDictionary<string, string> args)
     {
         Answered++;
@@ -125,7 +153,9 @@ public sealed class FsaCallGate
             if (e != null && Covers(e, count))
             {
                 var age = _now() - e.At;
-                if (age < (fresh ? FreshEnough : ttl.Value)) return Slice(e, count);
+                var keep = ttl.Value;
+                if (WatchedTtl(function, args) is TimeSpan watched && WatchedSince?.Invoke() is DateTime since && e.At >= since) keep = watched;
+                if (age < (fresh ? FreshEnough : keep)) return Slice(e, count);
                 if (IsBlocked) return Slice(e, count);   // refused for now: what was kept, however old
             }
             else if (IsBlocked) return new Answer("DEVELOPER RATE LIMIT EXCEEDED", null, null);

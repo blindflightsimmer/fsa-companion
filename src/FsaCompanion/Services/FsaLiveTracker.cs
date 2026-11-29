@@ -64,6 +64,17 @@ public sealed class FsaLiveTracker : IDisposable
 
     public event Action? Updated;
 
+    /// <summary>An airline flight started or ended (true when one ended): aircraft have moved, and an ended flight
+    /// files a report. Never raised for the first read, which only sets the baseline.</summary>
+    public event Action<bool>? FlightsChanged;
+
+    /// <summary>Since when every read has succeeded (UTC); null after a failed read, until the next good one.</summary>
+    public DateTime? CoverageSince { get; private set; }
+
+    /// <summary>The airline's flights are being watched now: reads succeeding, the last no more than a few minutes old.
+    /// Changes are seen within two reads (a flight missing from one read is not yet called ended).</summary>
+    public bool Watching => CoverageSince != null && DateTime.UtcNow - FlightsAtUtc <= TimeSpan.FromMinutes(6);
+
     public FsaLiveTracker(Func<int> vaId, Func<IAirportDataProvider?> airports, Func<string?> myName, Func<string?> myBookedNumber,
         Action<string> say, Func<bool> speakNotices, Func<Task<string?>> airlinePage)
     {
@@ -184,6 +195,8 @@ public sealed class FsaLiveTracker : IDisposable
             Flights = placed;
             FlightsAtUtc = DateTime.UtcNow;
             LastError = null;
+            CoverageSince ??= DateTime.UtcNow;
+            if (started.Count + ended.Count > 0) FlightsChanged?.Invoke(ended.Count > 0);
             var mine = FsaLiveFlights.Mine(merged, myName, booked);
             Mine = mine == null ? null : placed.FirstOrDefault(p => p.Flight.Key == mine.Key);
             if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
@@ -205,6 +218,7 @@ public sealed class FsaLiveTracker : IDisposable
     private void Fail(string why)
     {
         LastError = why;
+        CoverageSince = null;   // a change may go unseen until reads succeed again
         Raise();
     }
 
