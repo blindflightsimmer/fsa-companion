@@ -1245,7 +1245,7 @@ public sealed partial class FsAirlinesForm : Form
                 return false;
             }
         }
-        var fleetById = (await _svc.AircraftAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
+        var fleetById = (await _svc.FleetListAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
         if (_svc.HasLogin) await _svc.TypesAsync();
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
         using var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft",
@@ -1296,7 +1296,7 @@ public sealed partial class FsAirlinesForm : Form
             if (speak) SayResult(_charterStatus.Text);
             return;
         }
-        var fleet = (await _svc.AircraftAsync())?.ToDictionary(a => a.Id) ?? new Dictionary<int, FsaAircraft>();
+        var fleet = (await _svc.FleetListAsync())?.ToDictionary(a => a.Id) ?? new Dictionary<int, FsaAircraft>();
         if (_svc.HasLogin) await _svc.TypesAsync();
         if (IsDisposed) return;
         _charterList = list;
@@ -1490,7 +1490,7 @@ public sealed partial class FsAirlinesForm : Form
         string?[] keep = { _fleetFilter.SelectedItem as string, _typeFilter.SelectedItem as string, _locationFilter.SelectedItem as string };
         int? keepId = SelectedAircraft()?.Id;
         _fleetStatus.Text = "Loading fleet...";
-        _fleet = await _svc.AircraftAsync(refresh);
+        _fleet = await _svc.FleetListAsync(refresh);
         _fleetAt = DateTime.UtcNow;
         _fleetReadAt = _svc.AircraftReadAtUtc;
         if (_svc.HasLogin) await _svc.TypesAsync();   // exact variant names (one page, cached a week)
@@ -1540,7 +1540,7 @@ public sealed partial class FsAirlinesForm : Form
         // the aircraft is where the list says, without asking FS Airlines
         if (!_svc.FleetMayHaveChanged(_fleetReadAt)) return shown;
         List<FsaAircraft>? now;
-        using (FsaCallGate.Fresh()) now = await _svc.AircraftAsync(refresh: true);
+        using (FsaCallGate.Fresh()) now = await _svc.FleetListAsync(refresh: true);
         if (IsDisposed) return null;
         var a = now?.FirstOrDefault(x => x.Id == shown.Id);
         if (now == null || a == null) return shown;   // could not read it: act on what is shown, as before
@@ -1577,9 +1577,23 @@ public sealed partial class FsAirlinesForm : Form
         var fleetNames = _fleets.ToDictionary(f => f.Id, f => f.Name);
         _fleetList.SetLines(_shownAircraft.Select(a =>
             FormattableString.Invariant($"{a.Registration}, {_svc.TypeName(a)}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, at {a.Location}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}") +
-            (fleetNames.TryGetValue(a.FleetId, out var fn) ? $", {fn}" : "")).ToList());
+            (fleetNames.TryGetValue(a.FleetId, out var fn) ? $", {fn}" : a.FleetName.Length > 0 ? $", {a.FleetName}" : "") +
+            FleetExtras(a)).ToList());
         _fleetList.AccessibleName = $"Aircraft, {_shownAircraft.Count} found";
         UpdateMoveButtons();
+    }
+
+    /// <summary>What the export adds to an aircraft's line: its status when it is not free to book, and when it last
+    /// flew. Nothing for an aircraft from the API's list that is free (as before).</summary>
+    private static string FleetExtras(FsaAircraft a)
+    {
+        string s = a.FreeForBooking ? "" : $", {a.StatusText.ToLowerInvariant()}";
+        if (a.LastFlightUtc is { } last)
+        {
+            int d = (int)(DateTime.UtcNow - last).TotalDays;
+            s += d <= 0 ? ", last flew today" : d == 1 ? ", last flew yesterday" : $", last flew {d} days ago";
+        }
+        return s;
     }
 
     private async Task ShowAircraftDetailsAsync()

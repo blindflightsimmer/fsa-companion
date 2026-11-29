@@ -429,7 +429,7 @@ public sealed partial class FsAirlinesForm
             SayResult($"The airline already flies {trip.Origin} to {trip.Destination} as {already[0].Number}. Book that instead.");
             return;
         }
-        using var dlg = new FsaAddRouteDialog(form, FsaPlanMatch.NewRoute(trip, form), trip.AircraftIcao, await _svc.AircraftAsync() ?? new List<FsaAircraft>());
+        using var dlg = new FsaAddRouteDialog(form, FsaPlanMatch.NewRoute(trip, form), trip.AircraftIcao, await _svc.FleetListAsync() ?? new List<FsaAircraft>());
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result is not { } nr) return;
         var (added, message) = await _svc.InsertRouteAsync(nr);
         if (!added) { SayResult(message + "."); return; }

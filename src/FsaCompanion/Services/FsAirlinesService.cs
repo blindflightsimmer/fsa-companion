@@ -1612,12 +1612,30 @@ public sealed class FsAirlinesService : IDisposable
     /// number in the export's words (FsaAircraft.StatusWords), so a non-manager gets the same suggestions: only the
     /// exact last-flight date is missing, and then comes from the airline's log.
     /// </summary>
-    public async Task<List<FsaAircraft>?> FleetForPlanningAsync()
+    public Task<List<FsaAircraft>?> FleetForPlanningAsync() => FleetListAsync();
+
+    /// <summary>
+    /// The airline's aircraft for the Fleet tab, Where to fly next and the training window, with fleet number AND name,
+    /// status words and (from the export) the last flight. The website's export where this pilot may download it (no
+    /// API allowance; built live), its fleet names given their numbers from the fleet list so the Fleet tab's fleet
+    /// filter works; else the API's list with names and status words filled in. <paramref name="refresh"/> reads it
+    /// again now (the export from the website, the API list through the call gate's Fresh scope set by the caller).
+    /// </summary>
+    public async Task<List<FsaAircraft>?> FleetListAsync(bool refresh = false)
     {
-        if (await FleetFromWebsiteAsync() is { } csv) return csv;
-        var list = await AircraftAsync();
+        var fleets = await FleetsAsync();
+        if (await FleetFromWebsiteAsync(refresh) is { } csv)
+        {
+            var ids = (fleets ?? new List<FsaFleet>()).GroupBy(f => f.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            if (csv.Any(a => a.FleetName.Length > 0 && !ids.ContainsKey(a.FleetName)) && await FleetsAsync(refresh: true) is { } newer)
+                ids = newer.GroupBy(f => f.Name.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            AircraftReadAtUtc = _fleetCsvAt;
+            return csv.Select(a => a.FleetId == 0 && ids.TryGetValue(a.FleetName, out int id) ? a with { FleetId = id } : a).ToList();
+        }
+        var list = await AircraftAsync(refresh);
         if (list == null) return null;
-        var names = (await FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
+        var names = fleets?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
         return list.Select(a => a with
         {
             FleetName = a.FleetName.Length == 0 && names.TryGetValue(a.FleetId, out var n) ? n : a.FleetName,
