@@ -196,7 +196,7 @@ public sealed class FsaApiClient
     internal static FsaRoute ParseRoute(JsonElement r) => new(
         I(r, "id"), S(r, "number"), S(r, "dep"), S(r, "dep_country"), S(r, "arr"), S(r, "arr_country"),
         I(r, "deptime"), I(r, "arrtime"), D(r, "simrate"), S(r, "days"), D(r, "price"), I(r, "flighttype"),
-        I(r, "ac_id"), S(r, "acdb_list"));
+        I(r, "ac_id"), S(r, "acdb_list")) { State = I(r, "state") };
 
     internal static FsaAircraft ParseAircraft(JsonElement a) => new(
         I(a, "id"), S(a, "icao") is { Length: > 0 } icao ? icao : S(a, "type"), S(a, "registration"),
@@ -276,6 +276,14 @@ public sealed class FsaApiClient
         if (Gate.Peek("getAircraftList", new Dictionary<string, string>()) is not { } json) return null;
         using var d = JsonDocument.Parse(json);
         return Rows(d.RootElement.Clone()).Select(ParseAircraft).ToList();
+    }
+
+    /// <summary>The airline's log kept on disk from its last answer, without asking FS Airlines; null when none is kept.</summary>
+    public List<FsaAirlineFlight>? ParseKeptAirlineLog()
+    {
+        if (Gate.Peek("getFlightReports", AirlineLogArgs) is not { } json) return null;
+        using var d = JsonDocument.Parse(json);
+        return Rows(d.RootElement.Clone()).Select(AirlineFlight).ToList();
     }
 
     /// <summary>One aircraft in full (<c>getAircraftData</c>): cabin layout and the engine/gear/hull condition, as lines.</summary>
@@ -480,6 +488,8 @@ public sealed class FsaApiClient
         var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(Math.Max(count, PilotHistoryCount)) }, ct: ct);
         return new(st, err == null && st == "SUCCESS" ? Rows(data).Take(count).Select(AirlineFlight).ToList() : null, err);
     }
+
+    internal static FsaAirlineFlight ParseAirlineFlight(JsonElement r) => AirlineFlight(r);
 
     private static FsaAirlineFlight AirlineFlight(JsonElement r) =>
         new(I(r, "id"), I(r, "pilot_id"), S(r, "pic"), S(r, "number"), S(r, "dep"), S(r, "arr"),

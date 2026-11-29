@@ -8,6 +8,9 @@ public sealed record FsaPilot(string Token, int PilotId, string Name, string Sur
 public sealed record FsaRoute(int Id, string Number, string Dep, string DepCountry, string Arr, string ArrCountry,
     int DepTime, int ArrTime, double SimRate, string Days, double Price, int FlightType, int AircraftId, string AircraftTypes)
 {
+    /// <summary>The route list's "state": 0 is free for booking (the website's green dot); otherwise someone has it.</summary>
+    public int State { get; init; }
+
     /// <summary>Block time in minutes from the HHMM times (wrapping midnight); 0 when unknown.</summary>
     public int DurationMinutes
     {

@@ -1,0 +1,38 @@
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// Pure: roughly how far each type the airline flies can go, in nautical miles, with a typical airline load
+/// (manufacturer ranges, rounded down). Only for "Where to fly next", so a 757 is never offered Copenhagen to Bangkok;
+/// an unknown type is sent no further than UnknownTypeMaxNm.
+/// </summary>
+public static class FsaAircraftRange
+{
+    private static readonly Dictionary<string, int> Nm = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["A318"] = 3100, ["A319"] = 3700, ["A320"] = 3300, ["A321"] = 3000, ["A19N"] = 3700, ["A20N"] = 3400, ["A21N"] = 3500,
+        ["BCS1"] = 3400, ["BCS3"] = 3300, ["A306"] = 4000, ["A310"] = 5000,
+        ["A332"] = 7200, ["A333"] = 6300, ["A338"] = 8100, ["A339"] = 7200, ["A342"] = 7400, ["A343"] = 7300, ["A345"] = 9000, ["A346"] = 7900,
+        ["A359"] = 8100, ["A35K"] = 8700, ["A388"] = 8000,
+        ["B736"] = 3200, ["B737"] = 3000, ["B738"] = 2900, ["B739"] = 2900, ["B37M"] = 3800, ["B38M"] = 3500, ["B39M"] = 3500,
+        ["B752"] = 3900, ["B753"] = 3400, ["B762"] = 5600, ["B763"] = 5900, ["B764"] = 5600,
+        ["B772"] = 5200, ["B77L"] = 8500, ["B77W"] = 7300, ["B788"] = 7300, ["B789"] = 7600, ["B78X"] = 6300,
+        ["B744"] = 7200, ["B74D"] = 3000, ["B748"] = 7700, ["B74F"] = 4500, ["MD11"] = 6700,
+        ["CRJ7"] = 1400, ["CRJ9"] = 1500, ["CRJX"] = 1600, ["E170"] = 2100, ["E175"] = 2000, ["E190"] = 2400, ["E195"] = 2200,
+        ["DH8D"] = 1100, ["AT75"] = 800, ["AT76"] = 800, ["C172"] = 600, ["B350"] = 1800,
+        ["GLEX"] = 6000, ["GL5T"] = 5200, ["GL7T"] = 7700, ["C700"] = 3500,
+        ["C25A"] = 1500, ["C25B"] = 1600, ["C25C"] = 2000, ["C510"] = 1100, ["C56X"] = 3200, ["C68A"] = 3300, ["C750"] = 3200,
+        ["E55P"] = 2000, ["LJ35"] = 2000, ["LJ45"] = 2000, ["H25B"] = 2500, ["CL35"] = 3200, ["CL60"] = 3000, ["F900"] = 4000,
+        ["FA7X"] = 5900, ["FA8X"] = 6400, ["GLF5"] = 6500, ["GLF6"] = 7000, ["G280"] = 3600, ["PC12"] = 1800, ["PC24"] = 2000,
+        ["TBM9"] = 1700, ["TBM8"] = 1700, ["C208"] = 900, ["BE58"] = 1400, ["DA42"] = 1000, ["DA62"] = 1200, ["SR22"] = 1000,
+        ["PA28"] = 500, ["C152"] = 400, ["C182"] = 900, ["B190"] = 1300, ["SF34"] = 900, ["JS41"] = 700, ["DHC6"] = 700,
+    };
+
+    /// <summary>How far a type not in the table may be sent: far enough for most airliners' routes, not an ocean.</summary>
+    public const int UnknownTypeMaxNm = 3000;
+
+    /// <summary>The type's range in nautical miles, or null when not known.</summary>
+    public static int? Of(string icao) => Nm.TryGetValue(icao.Trim(), out int nm) ? nm : null;
+
+    /// <summary>The type can fly this far: within 95 percent of its range (reserves), or its range is not known.</summary>
+    public static bool CanFly(string icao, double distanceNm) => distanceNm <= 0 || distanceNm <= (Of(icao) ?? UnknownTypeMaxNm) * 0.95;
+}

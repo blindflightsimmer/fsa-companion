@@ -864,7 +864,26 @@ public sealed partial class FsAirlinesForm : Form
         if (b.Aircraft is { } ac) facts.Add($"Aircraft {_svc.TypeName(ac)}, {ac.Registration}");
         facts.Add(FormattableString.Invariant($"Passengers {b.Passengers}, cargo {FsaWeight.Text(b.CargoKg)}"));
         if (_onBoardFor == b.AircraftId && _onBoardLine != null) facts.Add(_onBoardLine);
+        if (RouteRecordLine(b) is { } record) facts.Add(record);
         return facts;
+    }
+
+    private string? _recordFor, _recordLine;
+
+    /// <summary>Race the clock before departure: the route's record from the airline log already kept (read once per
+    /// booked route, never asked for).</summary>
+    private string? RouteRecordLine(FsaBookedFlight b)
+    {
+        string key = b.Dep + ">" + b.Arr;
+        if (_recordFor == key) return _recordLine;
+        _recordFor = key;
+        try
+        {
+            var log = _airlineFlights ?? _svc.Api.ParseKeptAirlineLog();
+            _recordLine = log == null ? null : FlightRace.RecordLine(b.Dep, b.Arr, log);
+        }
+        catch (Exception ex) { Log.Info("race", ex.Message); _recordLine = null; }
+        return _recordLine;
     }
 
     private void ShowLines(string title, string listName, IReadOnlyList<string> lines)
@@ -1214,7 +1233,7 @@ public sealed partial class FsAirlinesForm : Form
         if (_svc.HasLogin) await _svc.TypesAsync();
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
         using var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft",
-            aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent, fuel {FsaWeight.Text(a.FuelKg)}")).ToList(),
+            aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}, fuel {FsaWeight.Text(a.FuelKg)}")).ToList(),
             "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao));
         if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) { if (lead.Length > 0) SayResult(lead + "Not booked."); return false; }
         var ac = aircraft[pick.ChosenIndex];
@@ -1224,7 +1243,8 @@ public sealed partial class FsAirlinesForm : Form
             _preferAircraftId = null;
             _debriefShown = false;
             await RefreshFlightAsync();
-            SayResult(lead + $"Booked {route.Number}, {route.Dep} to {route.Arr}, with {ac.Registration}.");
+            SayResult(lead + $"Booked {route.Number}, {route.Dep} to {route.Arr}, with {ac.Registration}." +
+                      (FsaAircraftHealth.BookedNote(ac.Registration, ac.Condition) is { } tired ? " " + tired : ""));
             return true;
         }
         SayResult(lead + r.Explain() + (string.IsNullOrWhiteSpace(r.Data) ? "." : ": " + r.Data));
@@ -1270,7 +1290,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             string type = fleet.TryGetValue(a.Id, out var full) ? _svc.TypeName(full) : AircraftTypes.Name(a.Icao);
             _charterTypes.Add(type);
-            _charterAircraft.Items.Add($"{a.Registration}, {type}, condition {a.Condition}, fuel {a.Fuel}" + (a.Operator.Length > 0 ? $", {a.Operator}" : ""));
+            _charterAircraft.Items.Add($"{a.Registration}, {type}, condition {a.Condition}{FsaAircraftHealth.ListNote(FsaAircraftHealth.Parse(a.Condition))}, fuel {a.Fuel}" + (a.Operator.Length > 0 ? $", {a.Operator}" : ""));
         }
         int pick = FsaCharterPick.Choose(list, _charterPreselect, previous, _charterPreferIcao ?? _svc.SimAircraftIcao);
         _charterAircraft.SelectedIndex = pick;
@@ -1540,7 +1560,7 @@ public sealed partial class FsAirlinesForm : Form
             .ToList();
         var fleetNames = _fleets.ToDictionary(f => f.Id, f => f.Name);
         _fleetList.SetLines(_shownAircraft.Select(a =>
-            FormattableString.Invariant($"{a.Registration}, {_svc.TypeName(a)}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, at {a.Location}, condition {a.Condition:0} percent") +
+            FormattableString.Invariant($"{a.Registration}, {_svc.TypeName(a)}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, at {a.Location}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}") +
             (fleetNames.TryGetValue(a.FleetId, out var fn) ? $", {fn}" : "")).ToList());
         _fleetList.AccessibleName = $"Aircraft, {_shownAircraft.Count} found";
         UpdateMoveButtons();

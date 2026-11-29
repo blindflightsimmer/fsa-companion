@@ -1,0 +1,353 @@
+using System.Globalization;
+
+namespace FsaCompanion.Services;
+
+/// <summary>Why a flight is suggested.</summary>
+public enum FlyNextKind { MoneyMaker, SomewhereNew, LonelyAircraft, HomesickAircraft, Favourite, LongHaulChallenge, LandingChallenge, RaceChallenge,
+    LandingPractice, KeepStreak, FlyTogether }
+
+/// <summary>One reason: its kind, a light first line, then the facts behind it.</summary>
+public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
+{
+    public string Title => Kind switch
+    {
+        FlyNextKind.MoneyMaker => "Money maker",
+        FlyNextKind.SomewhereNew => "Somewhere new",
+        FlyNextKind.LonelyAircraft => "Lonely aircraft",
+        FlyNextKind.HomesickAircraft => "Homesick aircraft",
+        FlyNextKind.Favourite => "Your favourite",
+        FlyNextKind.LongHaulChallenge => "Long-haul challenge",
+        FlyNextKind.LandingChallenge => "Landing challenge",
+        FlyNextKind.RaceChallenge => "Race challenge",
+        FlyNextKind.LandingPractice => "Landing practice",
+        FlyNextKind.KeepStreak => "Keep your streak",
+        FlyNextKind.FlyTogether => "Fly together",
+        _ => "",
+    };
+
+    public string Text => $"{Title}: {Lead} {Detail}";
+}
+
+/// <summary>One suggestion: a scheduled route and the aircraft to fly it with, and why.</summary>
+public sealed record FlyNextOption(FsaRoute Route, FsaAircraft Aircraft, List<FlyNextReason> Reasons, bool NeedsMove,
+    double EstimatedEarned, int Minutes, double DistanceNm);
+
+/// <summary>What the suggestions are worked out from: the airline's data FSA Companion already keeps.</summary>
+public sealed record FlyNextInput(
+    string PilotLocation,
+    IReadOnlyList<FsaRoute> Routes,
+    IReadOnlyList<FsaAircraft> Fleet,
+    IReadOnlyList<FsaAirlineFlight> AirlineLog,
+    IReadOnlyList<FsaAirlineFlight> MyHistory,
+    DateTime NowUtc,
+    Func<string, (double lat, double lon)?>? Position = null,
+    Func<string, string>? AirportName = null,
+    string? SimAircraftIcao = null,
+    int MaxMinutes = 0,
+    int MinMinutes = 0,
+    IReadOnlyCollection<string>? BookedNow = null,
+    IReadOnlyList<(string pilot, string arr)>? FlyingNow = null);
+
+/// <summary>
+/// Pure: "Where to fly next" — a short list of scheduled flights worth flying now, each with an aircraft and the
+/// reasons, a light line first and then the facts. The rules (every number below is a constant in this class):
+/// <list type="bullet">
+/// <item><b>Money maker</b>: the two flights from here that earn most for each hour flown — the airline log's average
+/// earnings on the route when it has <see cref="MinRouteFlights"/> or more flights, else the log's median earnings per
+/// mile for that aircraft type (any type when it has fewer than <see cref="TypePayMinFlights"/>) times the
+/// distance.</item>
+/// <item><b>Somewhere new</b>: an airport the pilot has never landed at, best paying first.</item>
+/// <item><b>Lonely aircraft</b>: an aircraft parked here that has not flown for <see cref="LonelyDays"/> days or more
+/// (or not at all in the airline's recent log), longest first, each given its own flight.</item>
+/// <item><b>Homesick aircraft</b>: an aircraft elsewhere, away for <see cref="AwayDays"/> days or more from its base —
+/// the airport it departs from most, at least <see cref="BaseMinFlights"/> times and <see cref="BaseMinShare"/> of
+/// its departures — on the scheduled flight back there (a move first).</item>
+/// <item><b>Your favourite</b>: the type the pilot flew in <see cref="FavouriteMin"/> or more of their last
+/// <see cref="FavouriteOf"/> flights, on the best-paying flight from here for one of those.</item>
+/// <item><b>Long-haul challenge</b>: the longest flight from here, if at least <see cref="LongHaulMinMinutes"/> minutes
+/// and longer than the pilot's longest flight on record.</item>
+/// <item><b>Landing challenge</b>: to the airport where the airline lands hardest — an average of at least
+/// <see cref="HardLandingFpm"/> feet per minute over <see cref="LandingMinFlights"/> or more landings.</item>
+/// <item><b>Race challenge</b>: a route whose record someone else holds, from <see cref="RaceMinFlights"/> or more
+/// timed flights.</item>
+/// </list>
+/// And three that adapt to what has just happened:
+/// <list type="bullet">
+/// <item><b>Landing practice</b>: after the pilot's last landing came in at <see cref="PracticeAfterFpm"/> feet per
+/// minute or more, the shortest flight from here, at least <see cref="PracticeMinMinutes"/> minutes.</item>
+/// <item><b>Keep your streak</b>: when the pilot has a run of weeks going and has not flown yet this week, the
+/// shortest flight from here.</item>
+/// <item><b>Fly together</b>: another of the airline's pilots is flying right now to an airport this pilot can fly
+/// to from here (FS Airlines' public Flight Monitor, no API).</item>
+/// </list>
+/// Only routes that operate today and are free for booking are offered, each with an aircraft at its departure of a
+/// type the route allows, that can fly that far (<see cref="FsaAircraftRange"/>) and is in at least
+/// <see cref="MinCondition"/> percent condition — the sim's loaded type first, then the best condition. Lengths come
+/// from the distance at a typical block speed, because the schedule's own times are often stale (measured on BVI's
+/// list: Copenhagen to Santiago de Compostela read 50 minutes). Nothing here asks FS Airlines anything.
+/// </summary>
+public static class FsaFlyNext
+{
+    public const int MaxOptions = 9, MinRouteFlights = 2, LonelyDays = 7, AwayDays = 3, BaseMinFlights = 3, FavouriteMin = 4,
+        FavouriteOf = 10, LongHaulMinMinutes = 360, HardLandingFpm = 250, LandingMinFlights = 5, RaceMinFlights = 3, MinCondition = 60,
+        PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5;
+    public const double BaseMinShare = 0.4;
+
+    /// <summary>Block time from distance: 440 knots over the distance plus 25 minutes of taxi, climb and descent.</summary>
+    public static int MinutesFor(double distanceNm) => distanceNm <= 0 ? 0 : (int)Math.Round(distanceNm / 440 * 60 + 25);
+
+    public static List<FlyNextOption> Suggest(FlyNextInput x)
+    {
+        string here = x.PilotLocation.Trim().ToUpperInvariant();
+        char today = (char)('0' + ((int)x.NowUtc.DayOfWeek == 0 ? 7 : (int)x.NowUtc.DayOfWeek));   // FS Airlines: 1 = Monday
+        var booked = new HashSet<string>(x.BookedNow ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+
+        var positions = new Dictionary<string, (double lat, double lon)?>(StringComparer.OrdinalIgnoreCase);
+        (double lat, double lon)? Pos(string icao)
+        {
+            if (positions.TryGetValue(icao, out var p)) return p;
+            return positions[icao] = x.Position?.Invoke(icao);
+        }
+        var distance = new Dictionary<int, double>();
+        double Dist(FsaRoute r)
+        {
+            if (distance.TryGetValue(r.Id, out double d)) return d;
+            d = Pos(r.Dep) is { } p1 && Pos(r.Arr) is { } p2 ? FlightDebrief.Metres(p1.lat, p1.lon, p2.lat, p2.lon) / 1852 : 0;
+            return distance[r.Id] = d;
+        }
+        int Minutes(FsaRoute r) => Dist(r) > 0 ? MinutesFor(Dist(r)) : r.DurationMinutes;
+        bool Fits(FsaRoute r)
+        {
+            int m = Minutes(r);
+            if (x.MinMinutes > 0 && (m == 0 || m < x.MinMinutes)) return false;
+            if (x.MaxMinutes > 0 && (m == 0 || m > x.MaxMinutes)) return false;
+            return true;
+        }
+
+        var routes = x.Routes.Where(r => r.State == 0 && (r.Days.Length == 0 || r.Days.Contains(today)) && !booked.Contains(r.Number)
+                                         && !r.Dep.Equals(r.Arr, StringComparison.OrdinalIgnoreCase)).ToList();
+        var byAirport = x.Fleet.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        // ---- what the logs say ----
+        var paid = x.AirlineLog.Where(f => f.Earned > 0).ToList();
+        var routeAverage = paid.GroupBy(f => Key(f.Dep, f.Arr)).Where(g => g.Count() >= MinRouteFlights)
+            .ToDictionary(g => g.Key, g => (avg: g.Average(f => f.Earned), n: g.Count()));
+        var perMile = paid.Where(f => f.Distance > 50).Select(f => f.Earned / f.Distance).OrderBy(v => v).ToList();
+        double medianPerMile = perMile.Count > 0 ? perMile[perMile.Count / 2] : 0;
+        // what each type earns per mile: a small jet is not credited an airliner's money
+        var typePerMile = paid.Where(f => f.Distance > 50).GroupBy(f => f.AircraftType.ToUpperInvariant()).Where(g => g.Count() >= TypePayMinFlights)
+            .ToDictionary(g => g.Key, g => { var v = g.Select(f => f.Earned / f.Distance).OrderBy(e => e).ToList(); return v[v.Count / 2]; });
+        var lastFlown = x.AirlineLog.Where(f => f.AircraftId > 0 && f.When != null).GroupBy(f => f.AircraftId)
+            .ToDictionary(g => g.Key, g => g.Max(f => f.When!.Value));
+        var baseOf = new Dictionary<int, (string icao, int n, int of)>();
+        foreach (var g in x.AirlineLog.Where(f => f.AircraftId > 0).GroupBy(f => f.AircraftId))
+        {
+            var top = g.GroupBy(f => f.Dep.ToUpperInvariant()).OrderByDescending(d => d.Count()).First();
+            if (top.Count() >= BaseMinFlights && top.Count() >= BaseMinShare * g.Count()) baseOf[g.Key] = (top.Key, top.Count(), g.Count());
+        }
+        var landedAt = new HashSet<string>(x.MyHistory.Select(f => f.Arr.ToUpperInvariant()));
+        var mineOnRoute = new HashSet<string>(x.MyHistory.Select(f => Key(f.Dep, f.Arr)));
+        var recent = x.MyHistory.OrderByDescending(f => f.When).Take(FavouriteOf).ToList();
+        var favourite = recent.GroupBy(f => f.AircraftType.ToUpperInvariant()).OrderByDescending(g => g.Count()).FirstOrDefault();
+        int myLongest = x.MyHistory.Select(f => f.BlockMinutes > 0 ? f.BlockMinutes : (int)(f.Hours * 60)).DefaultIfEmpty(0).Max();
+        var hardAirports = x.AirlineLog.Where(f => f.LandingVs != 0).GroupBy(f => f.Arr.ToUpperInvariant())
+            .Where(g => g.Count() >= LandingMinFlights).Select(g => (icao: g.Key, avg: g.Average(f => Math.Abs(f.LandingVs)), n: g.Count()))
+            .Where(a => a.avg >= HardLandingFpm).ToDictionary(a => a.icao);
+        var records = x.AirlineLog.Where(f => f.BlockMinutes > 0).GroupBy(f => Key(f.Dep, f.Arr)).Where(g => g.Count() >= RaceMinFlights)
+            .ToDictionary(g => g.Key, g => (best: g.MinBy(f => f.BlockMinutes)!, n: g.Count()));
+        int myPilotId = x.MyHistory.FirstOrDefault()?.PilotId ?? 0;
+
+        string Name(string icao) => x.AirportName?.Invoke(icao) is { Length: > 0 } n ? n : icao;
+        double Estimate(FsaRoute r, FsaAircraft? with = null) => routeAverage.TryGetValue(Key(r.Dep, r.Arr), out var a) ? a.avg
+            : (with != null && typePerMile.TryGetValue(with.Icao.ToUpperInvariant(), out var t) ? t : medianPerMile) * Dist(r);
+        bool CanFly(FsaRoute r, FsaAircraft a) => Allowed(r, a) && FsaAircraftRange.CanFly(a.Icao, Dist(r));
+        FsaAircraft? AircraftFor(FsaRoute r, Func<FsaAircraft, bool>? only = null) =>
+            byAirport.TryGetValue(r.Dep.ToUpperInvariant(), out var there)
+                ? there.Where(a => CanFly(r, a) && (only == null || only(a)))
+                    .OrderByDescending(a => x.SimAircraftIcao != null && a.Icao.Equals(x.SimAircraftIcao, StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(a => a.Condition).FirstOrDefault()
+                : null;
+
+        var options = new Dictionary<int, FlyNextOption>();
+        bool Offer(FsaRoute r, FsaAircraft a, FlyNextReason reason)
+        {
+            if (options.TryGetValue(r.Id, out var o))
+            {
+                // another reason for the same flight joins it only when it is about the same aircraft
+                if (o.Aircraft.Id != a.Id || o.Reasons.Any(e => e.Kind == reason.Kind)) return false;
+                o.Reasons.Add(reason);
+                return true;
+            }
+            options[r.Id] = new FlyNextOption(r, a, new List<FlyNextReason> { reason }, !r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase),
+                Estimate(r, a), Minutes(r), Dist(r));
+            return true;
+        }
+
+        var fromHere = routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && Fits(r))
+            .Select(r => (r, a: AircraftFor(r))).Where(p => p.a != null).Select(p => (p.r, a: p.a!)).ToList();
+
+        // ---- money makers: best earnings for the time it takes (a pilot's evening is the limit, not the map) ----
+        double PerHour(FsaRoute r, FsaAircraft a) => Minutes(r) > 0 ? Estimate(r, a) / (Minutes(r) / 60.0) : 0;
+        foreach (var (r, a) in fromHere.Where(p => PerHour(p.r, p.a) > 0).OrderByDescending(p => PerHour(p.r, p.a)).Take(2))
+            Offer(r, a, routeAverage.TryGetValue(Key(r.Dep, r.Arr), out var avg)
+                ? new(FlyNextKind.MoneyMaker, "the airline's accountants would like a word.",
+                    $"Flights on this route earned the airline about {Money(avg.avg)} on average over {avg.n} flights in the log, about {Money(PerHour(r, a))} for every hour flown.")
+                : new(FlyNextKind.MoneyMaker, "a good earner for the time it takes.",
+                    $"About {Money(Estimate(r, a))}, about {Money(PerHour(r, a))} an hour, judged from its distance and what the airline's {FsaLiveTracker.ShortTypeName(a.Icao)} flights earn per mile."));
+
+        // ---- somewhere new ----
+        int fresh = 0;
+        foreach (var (r, a) in fromHere.Where(p => !landedAt.Contains(p.r.Arr.ToUpperInvariant())).OrderByDescending(p => Estimate(p.r)))
+            if (Offer(r, a, new(FlyNextKind.SomewhereNew, $"{Name(r.Arr)} has never seen you.", $"You have not landed at {r.Arr} in any of your {x.MyHistory.Count} flights."))
+                && ++fresh >= 2) break;
+
+        // ---- lonely aircraft here ----
+        if (byAirport.TryGetValue(here, out var parked))
+        {
+            int lonely = 0;
+            foreach (var a in parked.OrderBy(a => lastFlown.TryGetValue(a.Id, out var w) ? w : DateTime.MinValue))
+            {
+                bool logged = lastFlown.TryGetValue(a.Id, out var last);
+                if (logged && (x.NowUtc - last).TotalDays < LonelyDays) break;
+                var r = fromHere.Select(p => p.r).Where(rt => !options.ContainsKey(rt.Id) && CanFly(rt, a))
+                    .OrderByDescending(rt => baseOf.TryGetValue(a.Id, out var b) && rt.Arr.Equals(b.icao, StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(rt => Estimate(rt, a)).FirstOrDefault();
+                if (r == null) continue;
+                string lead = Pick(a.Id, $"{a.Registration} is feeling lonely in {Name(here)}.", $"{a.Registration} is bored of being in {Name(here)}.",
+                    $"{a.Registration} is ready to get out of {Name(here)}.");
+                Offer(r, a, new(FlyNextKind.LonelyAircraft, lead, logged
+                    ? $"It last flew {Ago(x.NowUtc - last)}{(lonely == 0 ? ", the longest of the aircraft parked here" : "")}."
+                    : "It has not flown in the airline's recent log at all."));
+                if (++lonely >= 2) break;
+            }
+        }
+
+        // ---- your favourite ----
+        if (favourite != null && favourite.Count() >= FavouriteMin)
+        {
+            string type = favourite.Key;
+            var pick = fromHere.Where(p => p.a.Icao.Equals(type, StringComparison.OrdinalIgnoreCase) || AircraftFor(p.r, ac => ac.Icao.Equals(type, StringComparison.OrdinalIgnoreCase)) != null)
+                .Select(p => (p.r, a: p.a.Icao.Equals(type, StringComparison.OrdinalIgnoreCase) ? p.a : AircraftFor(p.r, ac => ac.Icao.Equals(type, StringComparison.OrdinalIgnoreCase))!))
+                .Where(p => !options.ContainsKey(p.r.Id) || options[p.r.Id].Aircraft.Id == p.a.Id)
+                .OrderByDescending(p => Estimate(p.r)).FirstOrDefault();
+            if (pick.r != null)
+                Offer(pick.r, pick.a, new(FlyNextKind.Favourite, $"you have been loving the {FsaLiveTracker.ShortTypeName(type)} lately.",
+                    $"{favourite.Count()} of your last {recent.Count} flights were in one. Here is another for it."));
+        }
+
+        // ---- challenges ----
+        // long haul: longer than anything this pilot has flown, and properly long
+        var longest = routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && Minutes(r) >= LongHaulMinMinutes && Minutes(r) > myLongest)
+            .Select(r => (r, a: AircraftFor(r))).Where(p => p.a != null).OrderByDescending(p => Minutes(p.r)).FirstOrDefault();
+        if (longest.r != null && (x.MaxMinutes == 0 || Minutes(longest.r) <= x.MaxMinutes) && Minutes(longest.r) >= x.MinMinutes)
+            Offer(longest.r, longest.a!, new(FlyNextKind.LongHaulChallenge, "pack a sandwich.",
+                $"At about {FlightDebrief.Duration(Minutes(longest.r) * 60)} it would be your longest flight on record" +
+                (myLongest > 0 ? $"; your longest so far is {FlightDebrief.Duration(myLongest * 60)}." : ".")));
+
+        // landing: where the airline lands hardest
+        var landing = fromHere.Where(p => hardAirports.ContainsKey(p.r.Arr.ToUpperInvariant()))
+            .OrderByDescending(p => hardAirports[p.r.Arr.ToUpperInvariant()].avg).FirstOrDefault();
+        if (landing.r != null)
+        {
+            var h = hardAirports[landing.r.Arr.ToUpperInvariant()];
+            Offer(landing.r, landing.a, new(FlyNextKind.LandingChallenge, $"{Name(landing.r.Arr)} has been catching pilots out.",
+                $"The airline's last {h.n} landings there averaged {Math.Round(h.avg):N0} feet per minute. Beat it."));
+        }
+
+        // race: a record someone else holds
+        var race = fromHere.Where(p => records.TryGetValue(Key(p.r.Dep, p.r.Arr), out var rec) && rec.best.PilotId != myPilotId)
+            .OrderByDescending(p => records[Key(p.r.Dep, p.r.Arr)].n).FirstOrDefault();
+        if (race.r != null)
+        {
+            var rec = records[Key(race.r.Dep, race.r.Arr)];
+            Offer(race.r, race.a, new(FlyNextKind.RaceChallenge, $"{rec.best.Pilot} holds the record.",
+                $"{FlightDebrief.Duration(rec.best.BlockMinutes * 60)} block to block in a {FsaLiveTracker.ShortTypeName(rec.best.AircraftType)}, the fastest of {rec.n} flights on this route. Can you beat it?"));
+        }
+
+        // ---- adapting to what has just happened ----
+        var lastMine = x.MyHistory.OrderByDescending(f => f.When).FirstOrDefault();
+        if (lastMine is { LandingVs: not 0 } lm && Math.Abs(lm.LandingVs) >= PracticeAfterFpm)
+        {
+            var hop = fromHere.Where(p => Minutes(p.r) >= PracticeMinMinutes).OrderBy(p => Minutes(p.r)).FirstOrDefault();
+            if (hop.r != null)
+                Offer(hop.r, hop.a, new(FlyNextKind.LandingPractice, "practice makes perfect.",
+                    $"Your last landing, at {lm.Arr}, came in at {Math.Abs(lm.LandingVs):N0} feet per minute. This is the shortest flight from here, about {FlightDebrief.Duration(Minutes(hop.r) * 60)}, for another go."));
+        }
+        var (weeks, flownThisWeek) = FsaCompetition.WeekStreak(x.MyHistory.Where(f => f.When != null).Select(f => f.When!.Value), x.NowUtc);
+        if (weeks >= 2 && !flownThisWeek)
+        {
+            var quick = fromHere.OrderBy(p => Minutes(p.r)).FirstOrDefault();
+            if (quick.r != null)
+                Offer(quick.r, quick.a, new(FlyNextKind.KeepStreak, $"{weeks} weeks in a row so far.",
+                    $"You have not flown yet this week; this is the quickest flight from here, about {FlightDebrief.Duration(Minutes(quick.r) * 60)}, to keep the run going."));
+        }
+        foreach (var (pilot, arr) in x.FlyingNow ?? Array.Empty<(string, string)>())
+        {
+            var join = fromHere.Where(p => p.r.Arr.Equals(arr, StringComparison.OrdinalIgnoreCase)).OrderBy(p => Minutes(p.r)).FirstOrDefault();
+            if (join.r == null) continue;
+            Offer(join.r, join.a, new(FlyNextKind.FlyTogether, $"{pilot} is on the way to {Name(arr)} right now.",
+                "Head there too and you will share the airport, and maybe the frequency."));
+            break;
+        }
+
+        // ---- homesick aircraft elsewhere: the flight home, after a move ----
+        int home = 0;
+        foreach (var a in x.Fleet.Where(a => a.Condition >= MinCondition && a.Location.Length > 0 && !a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)
+                                             && baseOf.TryGetValue(a.Id, out var b) && !b.icao.Equals(a.Location, StringComparison.OrdinalIgnoreCase)
+                                             && (!lastFlown.TryGetValue(a.Id, out var w) || (x.NowUtc - w).TotalDays >= AwayDays))
+                     .OrderBy(a => lastFlown.TryGetValue(a.Id, out var w) ? w : DateTime.MinValue))
+        {
+            var b = baseOf[a.Id];
+            var r = routes.Where(rt => rt.Dep.Equals(a.Location, StringComparison.OrdinalIgnoreCase) && rt.Arr.Equals(b.icao, StringComparison.OrdinalIgnoreCase)
+                                       && !options.ContainsKey(rt.Id) && CanFly(rt, a) && Fits(rt)).FirstOrDefault();
+            if (r == null) continue;
+            string lead = Pick(a.Id, $"{a.Registration} is bored of being in {Name(a.Location)}.", $"{a.Registration} misses home.",
+                $"{a.Registration} is ready to get out of {Name(a.Location)}.");
+            Offer(r, a, new(FlyNextKind.HomesickAircraft, lead,
+                $"Its base is {Name(b.icao)}, where {b.n} of its {b.of} logged flights began" +
+                (lastFlown.TryGetValue(a.Id, out var last) ? $", and it last flew {Ago(x.NowUtc - last)}." : ".") + " This flight takes it home."));
+            if (++home >= 2) break;
+        }
+
+        return options.Values.OrderBy(o => o.NeedsMove).ThenByDescending(o => o.Reasons.Count).ThenByDescending(o => o.EstimatedEarned)
+            .Take(MaxOptions).ToList();
+    }
+
+    /// <summary>The option as one list line: the flight, then each reason (its light line, then the facts).</summary>
+    public static string Describe(FlyNextOption o, Func<string, string>? airportName = null)
+    {
+        string Name(string icao) => airportName?.Invoke(icao) is { Length: > 0 } n && !n.Equals(icao, StringComparison.OrdinalIgnoreCase) ? $"{n} ({icao})" : icao;
+        string length = o.Minutes > 0 ? $", about {FlightDebrief.Duration(o.Minutes * 60)}" : "";
+        string dist = o.DistanceNm > 0 ? $", {Math.Round(o.DistanceNm):N0} nautical miles" : "";
+        string move = o.NeedsMove ? $" It leaves from {o.Route.Dep}, so you would move there first." : "";
+        string tired = FsaAircraftHealth.Low(o.Aircraft.Condition) ? $" {o.Aircraft.Registration} is below 95 percent condition." : "";
+        return $"{o.Route.Number}, {Name(o.Route.Dep)} to {Name(o.Route.Arr)}{length}{dist}, with {o.Aircraft.Registration} ({FsaLiveTracker.ShortTypeName(o.Aircraft.Icao)}). " +
+               string.Join(" ", o.Reasons.Select(r => r.Text)) + move + tired;
+    }
+
+    /// <summary>An aircraft of this type may fly the route ("-1" in its type list is all aircraft).</summary>
+    public static bool Allowed(FsaRoute r, FsaAircraft a)
+    {
+        string list = r.AircraftTypes.Trim();
+        if (list.Length == 0 || list == "-1") return true;
+        if (a.TypeId <= 0) return false;
+        return list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Contains(a.TypeId.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>One of the phrasings, the same one every time for the same aircraft.</summary>
+    private static string Pick(int seed, params string[] choices) => choices[Math.Abs(seed) % choices.Length];
+
+    private static string Ago(TimeSpan t)
+    {
+        int d = (int)t.TotalDays;
+        return d <= 0 ? "earlier today" : d == 1 ? "yesterday" : $"{d} days ago";
+    }
+
+    private static string Key(string dep, string arr) => dep.ToUpperInvariant() + ">" + arr.ToUpperInvariant();
+
+    private static string Money(double v) => v >= 1_000_000
+        ? (v / 1_000_000).ToString("0.#", CultureInfo.InvariantCulture) + " million v$"
+        : $"{Math.Round(v / 1000) * 1000:N0} v$";
+}
