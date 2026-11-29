@@ -87,9 +87,11 @@ public sealed partial class FsAirlinesForm
             var (min, max) = FlyNextLength();
             string? simType = _svc.SimAircraftIcao is { Length: > 0 } s ? s : null;
             // the navigation database is asked about every airport involved: off the window's thread
+            // the rank only matters to a pilot who might still be training (no flights, or only training flights)
+            bool? trainee = FsaTraining.Progress(history, routes).NeedsTraining ? await _svc.IsTraineeRankAsync() : null;
             var input = new FlyNextInput(here, routes, fleet, log ?? new List<FsaAirlineFlight>(), history, DateTime.UtcNow,
                 icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
-                icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying);
+                icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying, trainee);
             var (options, lines) = await Task.Run(() =>
             {
                 var opts = FsaFlyNext.Suggest(input);
@@ -166,14 +168,22 @@ public sealed partial class FsAirlinesForm
             var history = await _svc.HistoryOrEmptyAsync();
             if (history == null) { if (!onlyWhileTraining) SayResult("Your flights could not be read from FS Airlines; try again in a moment."); return; }
             if (justFiled != null && history.All(f => f.Id != justFiled.Id)) history = history.Prepend(justFiled).ToList();
-            // the training flights are set on the website and can change: the schedule is read fresh for this
-            // (one read, for a window a pilot sees only before their first flight)
-            List<FsaRoute> routes;
-            using (FsaCallGate.Fresh()) routes = await _svc.RoutesAsync(refresh: true) ?? await _svc.RoutesAsync() ?? new List<FsaRoute>();
+            // first from what is kept, at no cost: a pilot with ordinary flights on record is past training, and this
+            // runs at every start for every pilot
+            var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
+            var before = FsaTraining.Progress(history, routes);
+            if (!before.NeedsTraining && !before.JustCompleted && history.Count > 0)
+            {
+                if (!onlyWhileTraining) SayResult("You have finished training. Where to fly next suggests flights from the whole schedule.");
+                return;
+            }
+            // possibly in training: the rank decides, and the training flights are read fresh (they are set on the website)
+            bool? trainee = await _svc.IsTraineeRankAsync();
+            using (FsaCallGate.Fresh()) routes = await _svc.RoutesAsync(refresh: true) ?? routes;
             var fleet = await _svc.FleetForPlanningAsync() ?? new List<FsaAircraft>();
             if (IsDisposed) return;
             var db = _svc.Airports;
-            var progress = FsaTraining.Progress(history, routes);
+            var progress = FsaTraining.Progress(history, routes, trainee);
             if (!progress.NeedsTraining)
             {
                 if (!onlyWhileTraining) SayResult("You have finished training. Where to fly next suggests flights from the whole schedule.");

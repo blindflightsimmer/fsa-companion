@@ -672,7 +672,7 @@ public sealed partial class FsAirlinesForm
             {
                 var history = await _svc.HistoryOrEmptyAsync() ?? new List<FsaAirlineFlight>();
                 if (history.All(f => f.Id != mine.Id)) history = history.Prepend(mine).ToList();
-                var progress = FsaTraining.Progress(history, allRoutes);
+                var progress = FsaTraining.Progress(history, allRoutes, await _svc.IsTraineeRankAsync());
                 string first = _svc.Pilot?.Name ?? "";
                 if (progress.JustCompleted)
                 {

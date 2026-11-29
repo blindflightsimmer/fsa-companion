@@ -268,6 +268,17 @@ public sealed class FsAirlinesService : IDisposable
 
     /// <summary>The client's aborted-flight page is showing (Continue Flight / Delete Flight): an abort is pending,
     /// also when FSA Companion was not running when it happened.</summary>
+    /// <summary>After the client reset mid-flight: what FS Airlines now says about the booking (one read).</summary>
+    private async Task RefreshBookingAfterResetAsync()
+    {
+        try
+        {
+            await Task.Delay(5000);
+            StateChanged?.Invoke(this, EventArgs.Empty);   // the window re-reads the booking (the gate forgot it)
+        }
+        catch (Exception ex) { Log.Info("fsairlines", $"booking after reset: {ex.Message}"); }
+    }
+
     public void MarkAborted()
     {
         if (AbortedPending) return;
@@ -640,6 +651,21 @@ public sealed class FsAirlinesService : IDisposable
                 }
                 PolicyExit.Reset();   // the client stopped the flight itself: nothing left to submit
                 Say(e.Text.Length > 0 ? $"FS Airlines aborted the flight: {e.Text}." : "FS Airlines aborted the flight.");
+                break;
+            case FsaLogEventKind.TrackingCaughtUp when e.Value is int missed && missed >= 60 && Guard.FlightActive:
+                // only a real stall: the client logs small catch-ups too
+                Say($"The FS Airlines client stopped tracking for about {FlightDebrief.Duration(missed)} and has just caught up. FS Airlines may count the jump against the flight.");
+                Log.Warn("fsairlines", $"client tracking stalled {missed} s");
+                break;
+            case FsaLogEventKind.ClientReset when Guard.FlightActive:
+                // back at its start with no report since the flight began: the flight is no longer being tracked
+                Guard.EndFlight();
+                Recorder.Stop();
+                Api.Gate.Forget(FsaApiClient.BookingState);
+                MarkAborted();
+                PolicyExit.Reset();
+                Say("The FS Airlines client went back to its start without a report, so this flight is no longer being tracked. FSA Companion is checking your booking with FS Airlines.");
+                _ = RefreshBookingAfterResetAsync();
                 break;
             case FsaLogEventKind.SimConnectionLost:
                 if (Guard.FlightActive) Say("The FS Airlines client lost the simulator.");
@@ -1597,6 +1623,26 @@ public sealed class FsAirlinesService : IDisposable
             FleetName = a.FleetName.Length == 0 && names.TryGetValue(a.FleetId, out var n) ? n : a.FleetName,
             StatusText = a.StatusText.Length == 0 ? FsaAircraft.StatusWords(a.Status) : a.StatusText,
         }).ToList();
+    }
+
+    private (bool? trainee, DateTime at) _traineeRank = (null, DateTime.MinValue);
+
+    /// <summary>
+    /// Whether the pilot holds the airline's training rank (FsaTraining.IsTraineeRank), from their profile
+    /// (getPilotData, kept 6 hours by the call gate; also read by the Logbook) and the rank list (kept a week). Asked
+    /// again after 30 minutes here, so a promotion is noticed. Null when it could not be told.
+    /// </summary>
+    public async Task<bool?> IsTraineeRankAsync()
+    {
+        if (_traineeRank.trainee != null && (DateTime.UtcNow - _traineeRank.at).TotalMinutes < 30) return _traineeRank.trainee;
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        var p = await Api.GetPilotProfileAsync(Pilot!.PilotId);
+        if (!p.Ok || p.Data.ValueKind != System.Text.Json.JsonValueKind.Object) return FsaTraining.IsTraineeRank(0, Pilot.Rank, (await Api.GetRankNamesAsync()).Data);
+        var ranks = await Api.GetRankNamesAsync();
+        bool? t = FsaTraining.IsTraineeRank(FsaApiClient.I(p.Data, "rank_id"), FsaApiClient.S(p.Data, "rank") is { Length: > 0 } r ? r : Pilot.Rank, ranks.Data);
+        _traineeRank = (t, DateTime.UtcNow);
+        return t;
     }
 
     /// <summary>True when the pilot has no flight on record with the airline (a new pilot), false when they have,

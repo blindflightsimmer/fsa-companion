@@ -48,7 +48,8 @@ public sealed record FlyNextInput(
     int MaxMinutes = 0,
     int MinMinutes = 0,
     IReadOnlyCollection<string>? BookedNow = null,
-    IReadOnlyList<(string pilot, string arr)>? FlyingNow = null);
+    IReadOnlyList<(string pilot, string arr)>? FlyingNow = null,
+    bool? TraineeRank = null);
 
 /// <summary>
 /// Pure: "Where to fly next" — a short list of scheduled flights worth flying now, each with an aircraft and the
@@ -198,7 +199,7 @@ public static class FsaFlyNext
             .Select(r => (r, a: AircraftFor(r))).Where(p => p.a != null).Select(p => (p.r, a: p.a!)).ToList();
 
         // ---- a pilot in training: the training flights and nothing else, the way back first ----
-        var progress = FsaTraining.Progress(x.MyHistory, x.Routes);
+        var progress = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank);
         if (progress.NeedsTraining)
         {
             foreach (var c in FsaTraining.Choices(routes, fleet, here, progress.LastTraining).Where(c => c.Aircraft != null))

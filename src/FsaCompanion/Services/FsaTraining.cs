@@ -33,13 +33,16 @@ public static class FsaTraining
     /// other flights has been promoted already. <see cref="TrainingProgress.JustCompleted"/> is true when the latest
     /// flight is the training flight that made it.
     /// </summary>
-    public static TrainingProgress Progress(IReadOnlyList<FsaAirlineFlight> history, IReadOnlyList<FsaRoute> routes)
+    public static TrainingProgress Progress(IReadOnlyList<FsaAirlineFlight> history, IReadOnlyList<FsaRoute> routes, bool? traineeRank = null)
     {
+        // the rank is the airline's own say (his rule, 2026-11-29): above the training rank, training is over
+        if (traineeRank == false) return new TrainingProgress(false, 0, 0, null, false);
         var keys = new HashSet<string>(routes.Where(r => r.FlightType == 1).Select(r => Key(r.Dep, r.Arr)));
         var ordered = history.OrderByDescending(f => f.When).ToList();
         var training = ordered.Where(f => keys.Contains(Key(f.Dep, f.Arr))).ToList();
         int passed = training.Count(f => f.Rating >= 100);
-        bool onlyTraining = training.Count == ordered.Count;
+        // with the training rank known, other flights (a charter) do not mean promoted; without it, they do
+        bool onlyTraining = traineeRank == true || training.Count == ordered.Count;
         var latest = ordered.FirstOrDefault();
         bool justCompleted = onlyTraining && passed >= TrainingProgress.Required && latest != null
                              && keys.Contains(Key(latest.Dep, latest.Arr)) && latest.Rating >= 100
@@ -87,8 +90,25 @@ public static class FsaTraining
 
     /// <summary>The congratulations when the training flight that completes training comes in.</summary>
     public static string Congratulations(string firstName, string airline) =>
-        $"Congratulations, {firstName}! That is your second training flight at 100 percent: you have met {airline}'s training requirement. " +
-        "The airline's staff will promote you on FS Airlines; after that the whole schedule is yours, and Where to fly next is a good place to start.";
+        $"Congratulations, {firstName}! That is your second training flight at 100 percent: you have completed {airline}'s training in FSA Companion. " +
+        "Please ask a manager to confirm your training is complete, so they can promote you on FS Airlines. Meanwhile the whole schedule is open to you here, and Where to fly next is a good place to start.";
+
+    /// <summary>
+    /// Whether a rank is the airline's training rank: its number or name matches a rank whose name or short name says
+    /// training (BVI's is "pilot school", short "trainee"). Null when the rank is not known.
+    /// </summary>
+    public static bool? IsTraineeRank(int rankId, string rankText, IReadOnlyDictionary<int, string>? rankNames)
+    {
+        static bool Training(string s) => s.Contains("school", StringComparison.OrdinalIgnoreCase) || s.Contains("trainee", StringComparison.OrdinalIgnoreCase)
+                                          || s.Contains("training", StringComparison.OrdinalIgnoreCase);
+        if (rankId > 0 && rankNames != null && rankNames.TryGetValue(rankId, out var name) && name.Length > 0) return Training(name);
+        if (rankText.Trim().Length > 0)
+        {
+            if (rankNames != null && int.TryParse(rankText.Trim(), out int id) && rankNames.TryGetValue(id, out var byId)) return Training(byId);
+            return Training(rankText);
+        }
+        return null;
+    }
 
     /// <summary>The welcome's opening lines.</summary>
     public static List<string> Intro(string firstName, string airline, int trainingFlights, string pilotLocation)

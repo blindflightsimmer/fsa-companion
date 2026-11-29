@@ -146,7 +146,7 @@ public class FsaTrainingTests
         var p = FsaTraining.Progress(history, Routes);
         Assert.False(p.NeedsTraining);
         Assert.True(p.JustCompleted);
-        Assert.StartsWith("Congratulations, Sam! That is your second training flight at 100 percent: you have met BVI virtual's training requirement.",
+        Assert.StartsWith("Congratulations, Sam! That is your second training flight at 100 percent: you have completed BVI virtual's training in FSA Companion.",
             FsaTraining.Congratulations("Sam", "BVI virtual"));
         // a later flight is no longer "just completed"
         var later = history.Prepend(Flown(3, "BVI0001", "EGLL", "KJFK", 100, -1)).ToList();

@@ -21,6 +21,18 @@ public enum FsaLogEventKind
     OverweightLanding,
     /// <summary>The pilot pressed High Speed Approved (the client logs every press: "Button clicked: High Speed Approved (ID=28)").</summary>
     HighSpeedApproved,
+    /// <summary>
+    /// The client was stuck and has just caught up: "FlightTimer raised too fast: InitValue += 1360.77" (Value: the
+    /// seconds it missed). Seen 2026-11-29 (a pilot's log): stuck 23 minutes on the descent while the sim flew on, then
+    /// its cheat detector logged a 28,161-foot "Inflight Altitude change" and FS Airlines dropped the flight.
+    /// </summary>
+    TrackingCaughtUp,
+    /// <summary>
+    /// "FlightTimer reset": the client is back at its start. After a normal flight it follows "Report uploaded
+    /// successfully"; with a flight still under way and no report, the flight is no longer being tracked (2026-11-29
+    /// and 2026-11-24 in a pilot's logs: no "Aborting flight" line at all, so nothing else says so).
+    /// </summary>
+    ClientReset,
 }
 
 public sealed record FsaLogEvent(FsaLogEventKind Kind, string Text = "", int? Value = null);
@@ -37,6 +49,7 @@ public sealed record FsaFlightSoFar(string? Phase, int? TouchdownFpm, List<strin
 public static class FsaLogParser
 {
     private static readonly Regex Prefix = new(@"^\d{4}-\d{2}-\d{2} - \d{2}:\d{2}:\d{2} ", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex TimerJump = new(@"FlightTimer raised too fast: InitValue \+= (?<s>[0-9.]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Upload = new(@"Upload Tracker Data! \((?<p>[^)]+)\)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Touch = new(@"Touchdown VS:(?<v>(\s+-?\d+)+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Penalty = new(@"Penalty - (?<n>.+?)\s*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -90,6 +103,11 @@ public static class FsaLogParser
             return new(FsaLogEventKind.ServerProblem);
 
         if (body.Contains("Button clicked: High Speed Approved", StringComparison.Ordinal)) return new(FsaLogEventKind.HighSpeedApproved);
+
+        m = TimerJump.Match(body);
+        if (m.Success && double.TryParse(m.Groups["s"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double missed))
+            return new(FsaLogEventKind.TrackingCaughtUp, "", (int)Math.Round(missed));
+        if (body.Contains("FlightTimer reset", StringComparison.Ordinal)) return new(FsaLogEventKind.ClientReset);
 
         m = FuelSet.Match(body);
         if (m.Success) return new(FsaLogEventKind.FuelSet, "", int.Parse(m.Groups["kg"].Value, CultureInfo.InvariantCulture));
