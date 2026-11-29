@@ -17,6 +17,12 @@ public sealed class FsaLiveTracker : IDisposable
     public static readonly TimeSpan WatchedEvery = TimeSpan.FromMinutes(1);
     /// <summary>A Refresh press reads again only when the last read is older than this.</summary>
     public static readonly TimeSpan RefreshNoSoonerThan = TimeSpan.FromSeconds(15);
+    /// <summary>The table's phases are shown only while younger than this: the table is read only while the Live
+    /// flights tab is shown, so an older copy is a phase from before the tab was last closed (a flight "Taxi" in the
+    /// cruise). No phase is better than a wrong one.</summary>
+    public static readonly TimeSpan PhasesFreshFor = TimeSpan.FromMinutes(3);
+    /// <summary>The table is read again once older than this (while the tab is shown).</summary>
+    private static readonly TimeSpan TableEvery = TimeSpan.FromSeconds(50);
     /// <summary>A sizeable airport, the kind a listener knows: what positions are told from.</summary>
     public const int LandmarkRunwayFt = 5000;
 
@@ -64,6 +70,9 @@ public sealed class FsaLiveTracker : IDisposable
     public bool TabShown { get; set; }
     /// <summary>The pilot is flying: read every minute so the In flight list's live-map line keeps up.</summary>
     public bool OwnFlightWatched { get; set; }
+    /// <summary>The phase the pilot's FS Airlines client is reporting now (its log), or null: shown for their own
+    /// flight in place of the website's, which lags.</summary>
+    public Func<string?>? MyLivePhase { get; set; }
 
     public event Action? Updated;
 
@@ -108,7 +117,9 @@ public sealed class FsaLiveTracker : IDisposable
     /// read is under way or the last one is only seconds old.</summary>
     public Task RefreshAsync(bool force = false)
     {
-        if (!force && DateTime.UtcNow - _lastRead < RefreshNoSoonerThan && (!TabShown || Booked != null)) return Task.CompletedTask;
+        // the tab opened on an old table (it is read only while the tab is shown): read now, or its phases are stale
+        bool tableStale = TabShown && DateTime.UtcNow - _rowsAt >= TableEvery;
+        if (!force && !tableStale && DateTime.UtcNow - _lastRead < RefreshNoSoonerThan && (!TabShown || Booked != null)) return Task.CompletedTask;
         return ReadAsync();
     }
 
@@ -121,7 +132,7 @@ public sealed class FsaLiveTracker : IDisposable
         _lastRead = DateTime.UtcNow;
         try
         {
-            bool wantTable = TabShown && DateTime.UtcNow - _rowsAt >= TimeSpan.FromSeconds(50);
+            bool wantTable = TabShown && DateTime.UtcNow - _rowsAt >= TableEvery;
             bool wantAirline = TabShown && DateTime.UtcNow - _airlinePageAt >= AirlinePageEvery;
             string? myName = _myName(), booked = _myBookedNumber();
             var db = _airports();
@@ -161,7 +172,8 @@ public sealed class FsaLiveTracker : IDisposable
                 }
                 catch (Exception ex) { Log.Info("live", $"airline page: {ex.Message}"); }
             }
-            var merged = FsaLiveFlights.WithTable(result.flights, _rows);
+            var merged = FsaLiveFlights.WithTable(result.flights, DateTime.UtcNow - _rowsAt <= PhasesFreshFor ? _rows : null);
+            merged = FsaLiveFlights.WithOwnPhase(merged, myName, booked, MyLivePhase?.Invoke());
             // positions are worked out off the UI thread: a few database look-ups per flight
             bool haveDb = db is { DatabaseExists: true };
             var placed = await Task.Run(() =>

@@ -106,6 +106,7 @@ public sealed class FsAirlinesService : IDisposable
         // free: forget them then, and trust them otherwise (FsaCallGate.WatchedTtl)
         Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
         Api.AirlineLogStillCurrent = AirlineLogStillCurrentAsync;
+        Live.MyLivePhase = () => Guard.FlightActive ? _lastPhase : null;
         Live.FlightsChanged += OnAirlineFlightsChanged;
         Live.OtherFlightsEnded += OnOtherFlightsEnded;
         Stands = new StandAdvisor(airports, sim, Say,

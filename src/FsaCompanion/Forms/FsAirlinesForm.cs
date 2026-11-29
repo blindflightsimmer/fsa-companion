@@ -605,15 +605,15 @@ public sealed partial class FsAirlinesForm : Form
         Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
         buttons.Controls.Add(B("&Brief me", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
-        buttons.Controls.Add(B("Plan in &SimBrief", PlanInSimBriefAsync));
+        buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
         buttons.Controls.Add(B("Suggest landing &runway", SuggestRunwayAsync));
-        buttons.Controls.Add(B("Load &packages for this flight", async () =>
+        buttons.Controls.Add(_loadPackagesButton = B("Load &packages for this flight", async () =>
         {
             if (_svc.Booked == null) await RefreshFlightAsync();
             if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
             await LoadPackagesAsync(b.Arr, b.AircraftId);
         }));
-        buttons.Controls.Add(B("&Unload my packages", async () =>
+        buttons.Controls.Add(_unloadPackagesButton = B("&Unload my packages", async () =>
         {
             if (_svc.Booked == null) await RefreshFlightAsync();
             if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
@@ -622,9 +622,13 @@ public sealed partial class FsAirlinesForm : Form
         buttons.Controls.Add(_startClientButton);
         _startClientButton.Click += (_, _) => StartClient();
         buttons.Controls.Add(B("&Refresh", RefreshFlightAsync));
-        buttons.Controls.Add(B("&Cancel booking", CancelAsync));
+        buttons.Controls.Add(_cancelBookingButton = B("&Cancel booking", CancelAsync));
         col.Controls.Add(buttons);
     }
+
+    // the buttons that belong before Fly!: hidden while the flight is under way (ApplyStage), so the row holds only
+    // what is any use in the air
+    private Button? _simBriefButton, _loadPackagesButton, _unloadPackagesButton, _cancelBookingButton;
 
     /// <summary>Shown while the client is closed (an aborted flight needs it back to be continued or deleted).</summary>
     private readonly Button _startClientButton = new()

@@ -153,6 +153,16 @@ public static class FsaLiveFlights
         }).ToList();
     }
 
+    /// <summary>The pilot's own flight with the phase their FS Airlines client is reporting right now. The website's
+    /// table lags (and is only read while the Live flights tab is shown), so it can still say "Taxi" in the climb;
+    /// the client's own log is the live answer. Unchanged when there is no live phase or no own flight.</summary>
+    public static List<FsaLiveFlight> WithOwnPhase(IReadOnlyList<FsaLiveFlight> flights, string? pilotName, string? bookedNumber, string? livePhase)
+    {
+        if (string.IsNullOrWhiteSpace(livePhase)) return flights.ToList();
+        var mine = Mine(flights, pilotName, bookedNumber);
+        return mine == null ? flights.ToList() : flights.Select(f => ReferenceEquals(f, mine) ? f with { Phase = livePhase.Trim() } : f).ToList();
+    }
+
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The pilot's own flight on the map: by their name, else by the booked flight number and route.</summary>

@@ -113,6 +113,19 @@ public class FsaLiveFlightsTests
     }
 
     [Fact]
+    public void The_pilots_own_flight_takes_the_phase_their_client_reports_now()
+    {
+        // the website's table still said Taxi in the climb (BVI0948, 2026-11-29): the client's log is the live answer
+        var stale = FsaLiveFlights.WithTable(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParseTable(TablePage));
+        var mine = stale[0];
+        var merged = FsaLiveFlights.WithOwnPhase(stale, mine.Pilot, null, "Climb");
+        Assert.Equal("Climb", merged[0].Phase);
+        Assert.Equal(stale[1].Phase, merged[1].Phase);   // nobody else's phase is touched
+        Assert.Equal("Cruise", FsaLiveFlights.WithOwnPhase(stale, mine.Pilot, null, null)[0].Phase);   // no live phase: the table's
+        Assert.Equal("Cruise", FsaLiveFlights.WithOwnPhase(stale, "Someone Else", null, "Climb")[0].Phase);   // not mine
+    }
+
+    [Fact]
     public void Booked_flights_are_only_the_airlines_own_and_not_a_longer_id_that_starts_the_same()
     {
         var booked = FsaLiveFlights.ParseBooked(TablePage, 47011)!;

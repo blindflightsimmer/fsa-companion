@@ -175,6 +175,8 @@ The buttons are:
 - **Refresh**;
 - **Cancel booking**: FS Airlines charges a fine. If you loaded packages onto the aircraft, you are offered the chance to unload them first.
 
+Once you press Fly! in the client, **Plan in SimBrief**, **Load packages for this flight**, **Unload my packages** and **Cancel booking** are hidden, since they belong before the flight. They come back if you abort the flight, when it ends, or if the client closes mid-flight.
+
 When the FSAirlines client is open, its page appears below these: see [The client's page](#the-clients-page).
 
 #### Flying
@@ -261,7 +263,7 @@ Personal bests and firsts wait until you have a few flights on record, so a new 
 The Live flights tab shows who from the airline is flying right now and where they are. It comes from FS Airlines' public Flight Monitor and the airline's page on the FS Airlines website, so it uses none of the airline's shared allowance of requests (see [The window](#the-window)).
 
 - **Status**: how many pilots are flying, how many flights are booked and waiting, and when the list was last updated, for example *"1 pilot flying for BVI virtual. Updated at 11:45 UTC. 1 flight booked, in the hangar."*
-- **Live flights**: one line per flight: the pilot, flight number, route, aircraft, phase, where it is, and how far there is to go, for example *"Robin Kipp, BVI3480, Boston to Hong Kong, A350-900, cruise, over Russia, 50 nautical miles south-east of Irkutsk, 1,822 nautical miles to go"*. While you are in the sim, each line ends with how far the flight is from you, for example *"1,240 nautical miles north-east of you"*. Your own flight comes first, as "You".
+- **Live flights**: one line per flight: the pilot, flight number, route, aircraft, phase, where it is, and how far there is to go, for example *"Robin Kipp, BVI3480, Boston to Hong Kong, A350-900, cruise, over Russia, 50 nautical miles south-east of Irkutsk, 1,822 nautical miles to go"*. While you are in the sim, each line ends with how far the flight is from you, for example *"1,240 nautical miles north-east of you"*. Your own flight comes first, as "You". Its phase is the one your FS Airlines client is reporting right now; other flights' phases come from the website. If the website's phases are more than a few minutes old, they are left out rather than read out wrong.
 - Where a flight is, is told from a major city a listener knows, with the state, country, sea or ocean it is over: *"over Kansas, United States, 80 nautical miles north-west of Wichita"*, *"over the North Atlantic Ocean, 712 nautical miles east of St. John's, Canada"*, *"over London, United Kingdom"*. A big city wins over a nearer small town. A flight still on the ground is at its airport: *"at Logan International (KBOS), Boston"*. The map of cities, countries and seas is built into FSA Companion (from Natural Earth, which is free to use), so it needs no internet beyond the flight list and no navigation database. The airport names need the navigation database.
 - Press **Enter** on a flight (or the **Details** button) for its details: the route with both airport codes, aircraft with its type code, phase, position, heading, how far it has flown and has left as a percentage, and the scheduled departure and arrival in UTC, with how long until arrival. Escape closes the details.
 - **Booked, in the hangar**: flights pilots have booked but not started yet, for example *"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)"*. FS Airlines does not say who booked a flight, so no pilot is named.

@@ -167,6 +167,11 @@ public sealed partial class FsAirlinesForm
         _flightCol.SuspendLayout();
         // the ready list is about getting ready; while flying it has nothing to say
         _readyHeading.Visible = _readyList.Visible = !flying;
+        // planning, packages and cancelling belong before Fly!; in the air they only lengthen the row. They come back
+        // with an abort (IsFlying goes false) and when the client closes mid-flight (the booking may need cancelling)
+        bool underWay = flying && _svc.ClientRunning;
+        foreach (var btn in new[] { _simBriefButton, _loadPackagesButton, _unloadPackagesButton, _cancelBookingButton })
+            if (btn != null) btn.Visible = !underWay;
         if (!flying && _inFlightView) SetInFlightView(false);   // the flight ended: the client's page shows in full again
         _bookPanel.Visible = !_hasFlight;
         _debriefPanel.Visible = !_hasFlight && _debriefShown;
