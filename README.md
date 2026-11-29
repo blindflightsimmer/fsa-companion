@@ -83,7 +83,7 @@ When FSA Companion starts, it tells you your pilot location on FS Airlines and w
 
 While the FSAirlines client runs, FSA Companion says *"FS Airlines client connected."* Then, during a flight:
 
-- *"FS Airlines flight started."*, then each phase as the client records it: *"FS Airlines: Taxi."*, *"FS Airlines: Climb."* and so on;
+- *"FS Airlines flight started."*, then each phase as the client records it: *"FS Airlines: Taxi."*, *"FS Airlines: Climb."* and so on. Climb, Cruise and Descent are spoken only once the client has kept one for 30 seconds: when you are roughly level, for example on an approach, the client switches between them every few seconds, and that is not read out;
 - your touchdown rate as FS Airlines measured it, for example *"FS Airlines touchdown rate 497 feet per minute."*, with *"That counts as a hard landing."* above 600;
 - any penalty the client shows, for example *"FS Airlines penalty: Hard landing."*;
 - *"End flight is available in the FS Airlines client."* once you can end the flight;
@@ -144,6 +144,8 @@ The first thing below the status is **How do you want to book**. It has three ch
 - **Book scheduled flight** (with its number) appears when the airline already flies between those two airports, whatever flight number you planned with. Booking moves you to the departure airport first if you are not there, after telling you the cost. The aircraft list starts on your plan's type.
 - **Book as a charter** fills in the Charter choice from your plan (the destination, your plan's passengers and cargo as the limits, and your plan's aircraft type) for you to check and book.
 - **Add to schedule** appears only for airline managers who may add routes on the FS Airlines website, and only when the airline does not already fly that route. It opens a window with everything filled in from your plan: the airline's next flight number, the airports, the departure and arrival times in UTC, every day of the week, the route, all aircraft, sim rate 16 and the standard ticket price. Change what you like and press **Add to schedule**. **Book it now** is ticked, so the new flight is booked straight away; untick it to only add the route.
+
+When **Book scheduled flight** books a flight from your plan and your account may edit the airline's schedule, FSA Companion also brings that flight's route in the schedule up to date: if the schedule's route differs from your plan's, it replaces it with your plan's route and you hear *"Updated BVI1234's route in the airline schedule from your SimBrief plan."* Only the route changes: the flight number, times, days, aircraft and price stay as they are. It only ever updates a flight that is already in the schedule, never adds one, and it happens in the background after booking, on the website, without using the airline's API allowance. Pilots who cannot edit the schedule are not affected. Turn it off on the General tab of Settings.
 - **Read plan again** reads your plan from SimBrief again.
 
 Every button that uses your plan reads it again from SimBrief first, so a plan you have just made is always the one used. If your new plan is for different airports, the buttons change to match it and you are told; press again.
@@ -330,6 +332,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
 - **Suggest a stand the booked aircraft fits, at departure and on arrival**: on by default. See [Stand suggestions](#stand-suggestions).
 - **Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested**: on by default. Without it, stands are suggested from the navigation database alone.
+- **When I book a scheduled flight from my SimBrief plan, update that flight's route in the airline schedule from the plan**: on by default, and it only does anything if your account may edit the schedule. See [Flight](#flight).
 - **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 

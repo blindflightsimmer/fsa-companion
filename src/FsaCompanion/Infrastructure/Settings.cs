@@ -62,6 +62,10 @@ public class UserSettings
     /// no API calls). The Live flights tab lists them either way.</summary>
     public bool SpeakLiveFlightNotices { get; set; } = true;
 
+    /// <summary>When a scheduled flight is booked from a SimBrief plan and this pilot may edit the schedule, replace the
+    /// route's route string with the plan's (the website's Edit Route form; times and everything else stay).</summary>
+    public bool UpdateScheduleRoutes { get; set; } = true;
+
     /// <summary>Suggest a stand the booked aircraft fits at both ends of the flight (StandAdvisor; needs the navigation database).</summary>
     public bool SuggestStands { get; set; } = true;
 

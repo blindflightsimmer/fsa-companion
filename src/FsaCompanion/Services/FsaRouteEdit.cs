@@ -1,0 +1,173 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>What happened when a scheduled route's route string was brought up to date from a SimBrief plan.</summary>
+public enum FsaRouteEditOutcome
+{
+    /// <summary>The website now holds the plan's route (read back after the edit).</summary>
+    Updated,
+    /// <summary>The schedule already had that route; nothing was sent.</summary>
+    AlreadyCurrent,
+    /// <summary>No edit form on the page: this pilot may not edit the schedule.</summary>
+    NoForm,
+    /// <summary>The form was not the route asked for, or held text that could not be sent back unchanged; nothing was sent.</summary>
+    Refused,
+    /// <summary>The website could not be reached, or the read-back did not show the new route.</summary>
+    Failed,
+}
+
+/// <summary>
+/// Bringing a scheduled route's route string up to date: the crew centre's Edit Route form (status=route_edit&amp;id=N,
+/// linked from every row of the airline's Flight plan page; an airline admin page like Insert Route). The form holds
+/// the WHOLE route (number, airports, times, days, aircraft, fleets, sim rate, type, price, limits), and the post
+/// replaces it all, so the form is sent back exactly as a browser would send it untouched, with only "route" changed.
+/// Read 2026-11-29 on BVI3479 (route id 27126182, the API's route id). The answer to the post is not relied on: the
+/// form is read again and the edit counts only when it shows the new route.
+/// </summary>
+public sealed partial class FsaWebsite
+{
+    public async Task<(FsaRouteEditOutcome outcome, string detail)> UpdateRouteStringAsync(int vaId, int pilotId,
+        FsaRoute route, string newRoute, Func<Task<bool>> signIn)
+    {
+        string query = "status=route_edit&id=" + route.Id.ToString(CultureInfo.InvariantCulture);
+        var (html, error) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
+        if (html == null) return (FsaRouteEditOutcome.Failed, error ?? "the website could not be reached");
+        var form = FsaRouteEditParser.Parse(html);
+        if (form == null) return (FsaRouteEditOutcome.NoForm, "no edit form");
+        if (!form.IsRoute(route)) return (FsaRouteEditOutcome.Refused, $"the form is for {form.Value("number")} {form.Value("dep")}-{form.Value("arr")}");
+        if (FsaRouteEditParser.SameRoute(form.Value("route"), newRoute)) return (FsaRouteEditOutcome.AlreadyCurrent, "");
+        if (!form.SafeToResend) return (FsaRouteEditOutcome.Refused, "a field holds text that may not survive being sent back");
+        try
+        {
+            await PostPairsAsync(CrewUrl(vaId, pilotId, query), form.WithRoute(newRoute)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Warn("fsairlines", $"route edit: {ex.Message}");
+            return (FsaRouteEditOutcome.Failed, "the website could not be reached");
+        }
+        var (after, _) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
+        var check = after == null ? null : FsaRouteEditParser.Parse(after);
+        return check != null && FsaRouteEditParser.SameRoute(check.Value("route"), newRoute)
+            ? (FsaRouteEditOutcome.Updated, $"was \"{form.Value("route")}\"")
+            : (FsaRouteEditOutcome.Failed, "the read-back does not show the new route");
+    }
+}
+
+/// <summary>The Edit Route form as a browser would submit it: name/value pairs in page order.</summary>
+public sealed class FsaRouteEditForm
+{
+    private readonly List<KeyValuePair<string, string>> _fields;
+
+    public FsaRouteEditForm(List<KeyValuePair<string, string>> fields) => _fields = fields;
+
+    public IReadOnlyList<KeyValuePair<string, string>> Fields => _fields;
+
+    /// <summary>The first value posted under <paramref name="name"/>, or "".</summary>
+    public string Value(string name) => _fields.FirstOrDefault(f => f.Key == name).Value ?? "";
+
+    /// <summary>The form is the route asked for: same number and airports (a guard against a wrong id).</summary>
+    public bool IsRoute(FsaRoute r) =>
+        Value("number").Trim().Equals(r.Number, StringComparison.OrdinalIgnoreCase)
+        && Value("dep").Trim().Equals(r.Dep, StringComparison.OrdinalIgnoreCase)
+        && Value("arr").Trim().Equals(r.Arr, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Every value is plain ASCII. Anything else (an accented remark) is skipped rather than risked: the page is read
+    /// as text and the post is UTF-8, and if the website stores another encoding a resent remark would come back
+    /// garbled on a route the pilot never asked to change.
+    /// </summary>
+    public bool SafeToResend => _fields.All(f => f.Value.All(c => c < 128));
+
+    /// <summary>The same fields with "route" replaced.</summary>
+    public List<KeyValuePair<string, string>> WithRoute(string route) =>
+        _fields.Select(f => f.Key == "route" ? new KeyValuePair<string, string>("route", FsaRouteEditParser.Normalise(route)) : f).ToList();
+}
+
+/// <summary>Pure: reading the Edit Route form.</summary>
+public static class FsaRouteEditParser
+{
+    /// <summary>Upper case, single spaces: how a route string is compared and written.</summary>
+    public static string Normalise(string? route) =>
+        Regex.Replace((route ?? "").Trim(), @"\s+", " ").ToUpperInvariant();
+
+    public static bool SameRoute(string? a, string? b) => Normalise(a) == Normalise(b);
+
+    /// <summary>
+    /// The edit form (the one with a "route" field and an "Edit" submit), or null when the page has none. Successful
+    /// controls only, as a browser submits them: enabled text and hidden inputs, checked checkboxes and radios, each
+    /// select's selected option (else its first), textareas, and the "Edit" button itself.
+    /// </summary>
+    public static FsaRouteEditForm? Parse(string html)
+    {
+        foreach (Match fm in Regex.Matches(html, @"<form\b[^>]*>(.*?)</form>", RegexOptions.Singleline | RegexOptions.IgnoreCase))
+        {
+            string body = fm.Groups[1].Value;
+            if (!Regex.IsMatch(body, @"name\s*=\s*[""']?route[""'\s>]", RegexOptions.IgnoreCase)) continue;
+            if (!Regex.IsMatch(body, @"name\s*=\s*[""']?valider[""']?[^>]*value\s*=\s*[""']?Edit", RegexOptions.IgnoreCase)) continue;
+            var fields = new List<KeyValuePair<string, string>>();
+            foreach (Match c in Regex.Matches(body, @"<(input|select|textarea)\b([^>]*)>", RegexOptions.IgnoreCase))
+                AddControl(fields, c.Groups[1].Value, c.Groups[2].Value, body, c.Index + c.Length);
+            return fields.Any(f => f.Key == "route") ? new FsaRouteEditForm(fields) : null;
+        }
+        return null;
+    }
+
+    private static void AddControl(List<KeyValuePair<string, string>> fields, string tag, string attrs, string body, int at)
+    {
+        string? name = Attr(attrs, "name");
+        if (string.IsNullOrEmpty(name) || HasFlag(attrs, "disabled")) return;
+        switch (tag.ToLowerInvariant())
+        {
+            case "input":
+            {
+                string type = (Attr(attrs, "type") ?? "text").ToLowerInvariant();
+                if (type is "checkbox" or "radio")
+                {
+                    if (HasFlag(attrs, "checked")) fields.Add(new(name, Attr(attrs, "value") ?? "on"));
+                }
+                else if (type == "submit")
+                {
+                    if (name == "valider" && (Attr(attrs, "value") ?? "") == "Edit") fields.Add(new(name, "Edit"));
+                }
+                else if (type is not ("button" or "reset" or "image" or "file"))
+                    fields.Add(new(name, Attr(attrs, "value") ?? ""));
+                break;
+            }
+            case "select":
+            {
+                int end = body.IndexOf("</select>", at, StringComparison.OrdinalIgnoreCase);
+                string inner = end < 0 ? "" : body[at..end];
+                var options = Regex.Matches(inner, @"<option\b([^>]*)>([^<]*)", RegexOptions.IgnoreCase).Cast<Match>().ToList();
+                if (options.Count == 0) return;
+                var chosen = options.FirstOrDefault(o => HasFlag(o.Groups[1].Value, "selected")) ?? options[0];
+                fields.Add(new(name, Attr(chosen.Groups[1].Value, "value") ?? WebUtility.HtmlDecode(chosen.Groups[2].Value).Trim()));
+                break;
+            }
+            case "textarea":
+            {
+                int end = body.IndexOf("</textarea>", at, StringComparison.OrdinalIgnoreCase);
+                fields.Add(new(name, end < 0 ? "" : WebUtility.HtmlDecode(body[at..end])));
+                break;
+            }
+        }
+    }
+
+    /// <summary>An attribute's value (double, single or no quotes), entity-decoded; null when absent.</summary>
+    private static string? Attr(string attrs, string name)
+    {
+        var m = Regex.Match(attrs, $@"(?:^|[\s,]){name}\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        string v = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+        return WebUtility.HtmlDecode(v);
+    }
+
+    /// <summary>A boolean attribute ("checked", "selected", "disabled", or disabled="disabled"/'true').</summary>
+    private static bool HasFlag(string attrs, string flag) =>
+        Regex.IsMatch(attrs, $@"(?:^|[\s,]){flag}(?:\s*=|[\s>/]|$)", RegexOptions.IgnoreCase);
+}

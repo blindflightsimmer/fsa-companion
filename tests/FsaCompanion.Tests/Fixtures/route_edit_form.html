@@ -1,0 +1,138 @@
+<form method="post" action="index.php?status=route_edit&id=27126182&status2=logged&va=47011&p=107385">
+ <table class="table_filled">
+ <tr>
+ <td align="left">Flightnr. <td align="left"><input type="text" name="number" size="7" maxlength="7" value="BVI3479">
+ </tr>
+ <tr>
+ <td align="left">Departure <td align="left"><input type="text" name="dep" size="7" maxlength="7" value="KBOS" >
+ </tr>
+ <tr>
+ <td align="left">Arrival <td align="left"><input type="text" name="arr" size="7" maxlength="7" value="CYHZ" >
+ </tr>
+ <tr>
+ <td align="left">Departure time <td align="left"><input type="text" name="deptime" size="4" maxlength="4" value="1500">
+ </tr>
+ <tr>
+ <td align="left">Arrival time <td align="left"><input type="text" name="arrtime" size="4" maxlength="4" value="1610">
+ </tr>
+ <tr>
+ <td align="left">Days <td align="left">
+ <table border=0>
+ <tr>
+ <td>Mo <td>Tu <td>We <td>Th <td>Fr <td>Sa <td>Su </tr>
+ <tr>
+ <td><input type="checkbox" name="days_mo" value="1" checked>
+ <td><input type="checkbox" name="days_tu" value="2" checked>
+ <td><input type="checkbox" name="days_we" value="3" checked>
+ <td><input type="checkbox" name="days_th" value="4" checked>
+ <td><input type="checkbox" name="days_fr" value="5" checked>
+ <td><input type="checkbox" name="days_sa" value="6" checked>
+ <td><input type="checkbox" name="days_su" value="7" checked>
+ </tr>
+ </table>
+ </tr>
+ <tr>
+ <td align="left">Route (opt.) <td align="left"><input type="text" name="route" size="40" maxlength="512" value="">
+ </tr>
+ <tr>
+ <td align="left">Remarks (opt.) <td align="left"><input type="text" name="remarks" size="40" maxlength="50" value="">
+ </tr>
+ <tr>
+ <td align="left">Technical stops <td align="left"><input type="text" name="technical_stop" size="40" maxlength="50" value="">
+ (Airport ICAO codes separated by spaces)
+ </td>
+ </tr>
+ <tr>
+ <td align="left">A/C Type <td align="left">
+ <script language="JavaScript">
+ function allAircraft(value) {
+ var all_ac = document.getElementById('allaircraft')
+ for (var i = 0; i < document.forms[0].elements.length; i++)
+ {
+ var element = document.forms[0].elements[i];
+ if(element.type == 'checkbox' && element.name == 'aircraft[]' && element.id != 'allaircraft') {
+ if (all_ac.checked) {
+ element.disabled = true;
+ element.checked = '';
+ } else {
+ element.disabled = false;
+ }
+ }
+ var div = document.getElementById('acdb_selector');
+ div.style.display = all_ac.checked ? 'none' : '';
+ }
+ }
+ </script>
+ <input type='checkbox' name='aircraft[]' value='-1' id='allaircraft' 
+ checked onclick="allAircraft(this.value)" > All Aircraft<br>
+ <div id=acdb_selector style="display: none;"><input type='checkbox' name='aircraft[]' value='851' disabled="disabled" > Airbus A220-100<br><input type='checkbox' name='aircraft[]' value='736' disabled="disabled" > Airbus A220-300<br><input type='checkbox' name='aircraft[]' value='938' disabled="disabled" > Airbus A300B4-600R<br><input type='checkbox' name='aircraft[]' value='264' disabled="disabled" > Airbus A300F4-600R<br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br></div>
+ </tr>
+ <tr>
+ <td align="left">Aircraft <td align="left">
+ <select name="ac_id" size="1" ><option value="0" selected>[not specified]<option value="194694" >8P-CAF / B77W<option value="174827" >A6-BER / B739</select>
+ </tr>
+ <tr><td align="left">Fleets<td align="left"> <script type="text/javascript">
+ function checkAllFleets() {
+ var all_ft = document.getElementById('allfleets');
+ var div = document.getElementById('fleet_selector');
+ div.style.display = all_ft.checked ? 'none' : '';
+ for (var i = 0; i < document.forms[0].elements.length; i++)
+ {
+ var element = document.forms[0].elements[i];
+ if(element.type == 'checkbox' && element.name == 'fleets[]' && element.id != 'allfleets') {
+ element.checked = '';
+ }
+ }
+ }
+ </script>
+ <input type=checkbox name=fleets[] value='-1' id='allfleets' checked onclick='checkAllFleets()' > All fleets <br><div id=fleet_selector style="display: none;"><input type='checkbox', name='fleets[]' value='83027' > africa <br><input type='checkbox', name='fleets[]' value='83028' > Asia <br><input type='checkbox', name='fleets[]' value='75768' > Canada domestics <br><br><br><br><br><br><br><br><br><br><br><br><br><br><br><br></div> </tr>
+ <tr>
+ <td align="left">Max sim-rate <td align="left">
+ <select name="simrate" size="1">
+ <option value="1" >1</option>
+ <option value="2" >2</option>
+ <option value="4" >4</option>
+ <option value="8" >8</option>
+ <option value="16" selected>16</option>
+ </select>
+ </tr>
+ <tr>
+ <td align="left">Type of flight <td align="left">
+ <select name="flighttype" size="1" >
+ <option value="0"selected>scheduled</option>
+ <option value="1">training</option>
+ >ferry</option>
+ ?>
+ </select>
+ </tr>
+ <tr>
+ <td align="left">Ticket price <td align="left"><input type="text" name="price" size="4" maxlength="4" value="97">
+ </tr>
+ <tr>
+ <td align='left'>Limit flights <td align='left'>
+ <select name='limit_flights' id='limit_flights'><option value='0' selected>No limit</option>
+<option value='1'>1</option>
+<option value='2'>2</option>
+<option value='3'>3</option>
+<option value='4'>4</option>
+<option value='5'>5</option>
+<option value='6'>6</option>
+<option value='7'>7</option>
+<option value='8'>8</option>
+<option value='9'>9</option>
+</select> </td>
+ </tr>
+ <tr>
+ <td align="left">Limit passengers <td align="left">
+ No limit<input type='checkbox' checked name='limit_pax_ch' onchange="javascript:updateLimit(this,'limit_pax')"><input type='text' name='limit_pax' id='limit_pax' size=5 disabled='true'> </tr>
+ <tr>
+ <td align="left">Limit cargo <td align="left">
+ No limit<input type='checkbox' checked name='limit_cargo_ch' onchange="javascript:updateLimit(this,'limit_cargo')"><input type='text' name='limit_cargo' id='limit_cargo' size=6 disabled='true'> </tr>
+ </table>
+<input type="hidden" name="order" value="">
+<input type="hidden" name="ord" value="">
+<input type="hidden" name="ac" value="">
+<input type="hidden" name="airport" value="">
+<p class="c">
+<input type="submit" name="valider" value="Edit">
+</form>

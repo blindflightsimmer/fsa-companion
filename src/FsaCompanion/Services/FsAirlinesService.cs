@@ -29,6 +29,7 @@ public sealed class FsAirlinesService : IDisposable
     private IntPtr _client;
     private bool _guardRunning;
     private string? _lastPhase;
+    private readonly FsaPhaseSpeech _phaseSpeech = new();
     private HashSet<int> _lastControlIds = new();
     private readonly HashSet<string> _penaltiesSpoken = new(StringComparer.OrdinalIgnoreCase);
     // this flight, for the Flight tab's In flight view (reset when a flight starts)
@@ -345,6 +346,7 @@ public sealed class FsAirlinesService : IDisposable
         try
         {
             _tick++;
+            if (_phaseSpeech.Tick(DateTime.UtcNow) is { } settled && S.FsAirlinesSpeakEvents) Say($"FS Airlines: {settled}.");
             IntPtr known = _client;
             bool look = known != IntPtr.Zero || _tick % 3 == 0;   // look for a closed client every 3 s
             if (!look) return;
@@ -435,6 +437,7 @@ public sealed class FsAirlinesService : IDisposable
             ResetFlightRecord();
             StartGuard();
             _lastPhase = soFar.Phase;
+            _phaseSpeech.Seed(soFar.Phase);
             _touchdownFpm = soFar.TouchdownFpm;
             foreach (var p in soFar.Penalties)
             {
@@ -463,6 +466,7 @@ public sealed class FsAirlinesService : IDisposable
         Guard.EndFlight();
         StopGuard();
         _lastPhase = null;
+        _phaseSpeech.Reset();
         if (!silent) Say("FS Airlines client closed.");
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -547,6 +551,7 @@ public sealed class FsAirlinesService : IDisposable
                 _penaltiesSpoken.Clear();
                 ResetFlightRecord();
                 _lastPhase = null;
+                _phaseSpeech.Reset();
                 StartGuard();
                 if (speak) Say("FS Airlines flight started.");
                 // pressing Fly! moves the booking to the active flights: the booking is already known, so it is
@@ -559,7 +564,8 @@ public sealed class FsAirlinesService : IDisposable
                 if (e.Text == _lastPhase) break;
                 _lastPhase = e.Text;
                 if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); }
-                if (speak) Say($"FS Airlines: {e.Text}.");
+                // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
+                if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
                 break;
             case FsaLogEventKind.Touchdown when e.Value is int vs:
             {
@@ -1382,6 +1388,30 @@ public sealed class FsAirlinesService : IDisposable
         if (r.added) { _routesAt = DateTime.MinValue; _routeFormChecked = false; Api.Gate.Forget("getRouteList"); }   // the schedule and the next suggested number changed
         Log.Info("fsairlines", $"route insert {route.Number} {route.Dep}-{route.Arr}: {(r.added ? "added" : r.message)}");
         return r;
+    }
+
+    /// <summary>
+    /// After a scheduled flight is booked from a SimBrief plan for its two airports: when this pilot may edit the
+    /// schedule and the route's route string differs from the plan's, replace it on the website (the Edit Route form,
+    /// never the API) and say so once. Runs in the background; a pilot without schedule rights, an empty plan route, or
+    /// any failure changes nothing and is only logged. Never adds a route, and never touches times or anything else.
+    /// </summary>
+    public async Task UpdateScheduleRouteAsync(FsaRoute route, string planRoute)
+    {
+        try
+        {
+            if (!S.UpdateScheduleRoutes || !HasLogin) return;
+            string wanted = FsaRouteEditParser.Normalise(planRoute);
+            if (wanted.Length == 0 || wanted.Length > FsaPlanMatch.MaxRoute) return;
+            var (form, error) = await RouteFormAsync();          // kept for the session: who may edit the schedule
+            if (form == null) { if (error != null) Log.Info("fsairlines", $"schedule route {route.Number}: rights unknown ({error})"); return; }
+            var (va, _) = Credentials();
+            var (outcome, detail) = await Web.UpdateRouteStringAsync(va, Pilot!.PilotId, route, wanted, WebSignIn);
+            Log.Info("fsairlines", $"schedule route {route.Number} {route.Dep}-{route.Arr} (id {route.Id}): {outcome} {detail}".TrimEnd());
+            if (outcome == FsaRouteEditOutcome.Updated)
+                Say($"Updated {route.Number}'s route in the airline schedule from your SimBrief plan.");
+        }
+        catch (Exception ex) { Log.Warn("fsairlines", $"schedule route {route.Number}: {ex.Message}"); }
     }
 
     // ---------------- packages ----------------

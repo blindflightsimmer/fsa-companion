@@ -378,7 +378,8 @@ public sealed partial class FsAirlinesForm
             route = t.Matches[pick.ChosenIndex];
         }
         if (await MoveToAsync(route.Dep, $"{route.Number} departs {route.Dep}.") != true) return;
-        await BookRouteAsync(route, trip.AircraftIcao, t.AircraftId);
+        if (await BookRouteAsync(route, trip.AircraftIcao, t.AircraftId) && trip.Route.Trim().Length > 0)
+            _ = _svc.UpdateScheduleRouteAsync(route, trip.Route);   // the schedule's route string from the plan, in the background
     }
 
     /// <summary>Fills in the charter form from the trip (destination, the plan's loads as limits, its aircraft type),

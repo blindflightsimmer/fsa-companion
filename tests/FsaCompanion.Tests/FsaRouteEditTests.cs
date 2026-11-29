@@ -1,0 +1,86 @@
+using FsaCompanion.Services;
+
+namespace FsaCompanion.Tests;
+
+/// <summary>The Edit Route form, read 2026-11-29 from the live crew centre (BVI3479 KBOS-CYHZ, route id 27126182),
+/// trimmed to a few aircraft and fleets. The post replaces the whole route, so everything but "route" must go back
+/// exactly as a browser would send it.</summary>
+public class FsaRouteEditTests
+{
+    private static string Html() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "route_edit_form.html"));
+
+    private static FsaRoute Bvi3479 => new(27126182, "BVI3479", "KBOS", "US", "CYHZ", "CA", 1500, 1610, 16, "1234567", 97, 0, 0, "");
+
+    [Fact]
+    public void Reads_the_form_as_a_browser_would_submit_it()
+    {
+        var form = FsaRouteEditParser.Parse(Html())!;
+        Assert.NotNull(form);
+        Assert.Equal("BVI3479", form.Value("number"));
+        Assert.Equal("KBOS", form.Value("dep"));
+        Assert.Equal("CYHZ", form.Value("arr"));
+        Assert.Equal("1500", form.Value("deptime"));
+        Assert.Equal("1610", form.Value("arrtime"));
+        Assert.Equal("", form.Value("route"));
+        Assert.Equal("97", form.Value("price"));
+        Assert.Equal("16", form.Value("simrate"));
+        Assert.Equal("Edit", form.Value("valider"));
+        // all seven days are ticked
+        Assert.Equal(new[] { "1", "2", "3", "4", "5", "6", "7" },
+            form.Fields.Where(f => f.Key.StartsWith("days_")).Select(f => f.Value).ToArray());
+        // "All aircraft" and "All fleets" are ticked; the per-type boxes are disabled and the per-fleet ones unticked,
+        // so neither is sent
+        Assert.Equal(new[] { "-1" }, form.Fields.Where(f => f.Key == "aircraft[]").Select(f => f.Value).ToArray());
+        Assert.Equal(new[] { "-1" }, form.Fields.Where(f => f.Key == "fleets[]").Select(f => f.Value).ToArray());
+        // the limit boxes are ticked, their disabled number boxes are not sent
+        Assert.Contains(form.Fields, f => f.Key == "limit_pax_ch");
+        Assert.DoesNotContain(form.Fields, f => f.Key == "limit_pax");
+        Assert.DoesNotContain(form.Fields, f => f.Key == "limit_cargo");
+        Assert.True(form.IsRoute(Bvi3479));
+        Assert.True(form.SafeToResend);
+    }
+
+    [Fact]
+    public void Only_the_route_changes()
+    {
+        var form = FsaRouteEditParser.Parse(Html())!;
+        var sent = form.WithRoute("  ssoxs7  bonvy  dct   ");
+        Assert.Equal(form.Fields.Count, sent.Count);
+        for (int i = 0; i < sent.Count; i++)
+        {
+            Assert.Equal(form.Fields[i].Key, sent[i].Key);
+            if (sent[i].Key == "route") Assert.Equal("SSOXS7 BONVY DCT", sent[i].Value);
+            else Assert.Equal(form.Fields[i].Value, sent[i].Value);
+        }
+    }
+
+    [Fact]
+    public void A_form_for_another_route_is_refused()
+    {
+        var form = FsaRouteEditParser.Parse(Html())!;
+        Assert.False(form.IsRoute(Bvi3479 with { Arr = "CYUL" }));
+        Assert.False(form.IsRoute(Bvi3479 with { Number = "BVI3480" }));
+    }
+
+    [Fact]
+    public void A_page_without_the_edit_form_has_none()
+    {
+        Assert.Null(FsaRouteEditParser.Parse("<html><form method='get' action='index.php'><select name='fleet_id'><option>All</option></select><input type='submit' name='submit' value='select'></form></html>"));
+    }
+
+    [Fact]
+    public void Non_ascii_text_is_not_resent()
+    {
+        var html = Html().Replace("name=\"remarks\" size=\"40\" maxlength=\"50\" value=\"\"", "name=\"remarks\" size=\"40\" maxlength=\"50\" value=\"Via Zürich\"");
+        var form = FsaRouteEditParser.Parse(html)!;
+        Assert.Equal("Via Zürich", form.Value("remarks"));
+        Assert.False(form.SafeToResend);
+    }
+
+    [Theory]
+    [InlineData("SSOXS7 BONVY", "ssoxs7  bonvy", true)]
+    [InlineData("SSOXS7 BONVY", "SSOXS7 BONVY DCT", false)]
+    [InlineData("", "  ", true)]
+    public void Routes_compare_by_words_ignoring_case_and_spacing(string a, string b, bool same) =>
+        Assert.Equal(same, FsaRouteEditParser.SameRoute(a, b));
+}
