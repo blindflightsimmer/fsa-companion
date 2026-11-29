@@ -970,14 +970,15 @@ public sealed class FsAirlinesService : IDisposable
             brg = BearingTrue(f.Latitude, f.Longitude, destApt.Latitude, destApt.Longitude);
         }
         string? phase = _lastPhase ?? (page != null ? FsaInFlight.PhaseFromPage(page) : null) ?? b.InProgressState;
+        var myLive = Live.Mine;   // worked out once: the live map line and the others list must agree on who is "you"
         return new FsaInFlightInput(
             b.IsCharter ? "charter" : b.Number, b.Dep, b.Arr, phase, penalties, _warnings.ToList(),
             dest, AirportName(db, dest), dist, brg,
             fresh ? f.FuelLbs * 0.45359237 : null, fresh ? f.SimRate : null, Guard.MaxSimRate,
             _touchdownFpm, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
             FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
-            Live.Mine is { } mine ? FsaLiveFlights.MineLine(mine) : null,
-            Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, Live.Mine)).ToList(), MySimPosition()) : null,
+            myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
+            Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
             Stands.ArrivalLine);
     }
 

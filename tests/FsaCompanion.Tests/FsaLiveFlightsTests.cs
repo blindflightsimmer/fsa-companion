@@ -285,6 +285,16 @@ public class FsaLiveFlightsTests
     }
 
     [Fact]
+    public void Your_own_flight_is_found_from_the_name_and_booking_known_now()
+    {
+        var all = FsaLiveFlights.ParseMap(MapPage)!.Select(f => FsaLiveFlights.Place(f, null, (_, _) => null)).ToList();
+        // before the sign-in and the booking are known nobody is "you"; once either is, the same list finds you
+        Assert.Null(FsaLiveFlights.MinePlaced(all, null, null));
+        Assert.Same(all[0], FsaLiveFlights.MinePlaced(all, all[0].Flight.Pilot, null));
+        Assert.Same(all[0], FsaLiveFlights.MinePlaced(all, null, all[0].Flight.Number));
+    }
+
+    [Fact]
     public void Other_pilots_are_told_from_your_aircraft_nearest_first()
     {
         var all = FsaLiveFlights.ParseMap(MapPage)!.Select(f => FsaLiveFlights.Place(f, null, (_, _) => null)).ToList();

@@ -593,7 +593,11 @@ public sealed partial class FsAirlinesForm : Form
     private readonly Label _bookedHeading = Heading("Booked flight");
     private readonly Label _briefingHeading = Heading("Briefing (from the FS Airlines website)");
     /// <summary>In the air the booked flight and briefing lists give way to the In flight list; this opens the briefing.</summary>
-    private readonly Button _detailsButton = new() { Text = "Briefin&g", AutoSize = true, Visible = false };
+    private readonly Button _detailsButton = new()
+    {
+        Text = "Show FS Airlines &briefing", AutoSize = true, Visible = false,
+        AccessibleDescription = "Opens the FS Airlines briefing in a window: fuel, passengers, weights, and the destination's frequencies and runways.",
+    };
     private FsaBriefing? _briefing;
 
     /// <summary>The booked (or flying) flight: its details, the ready list, the briefing and its buttons.</summary>
@@ -609,7 +613,7 @@ public sealed partial class FsAirlinesForm : Form
         Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
         buttons.Controls.Add(_detailsButton);
         _detailsButton.Click += (_, _) => ShowDetails();
-        buttons.Controls.Add(B("&Brief me", BriefAsync));
+        buttons.Controls.Add(B("Say flight su&mmary", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
         buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
         buttons.Controls.Add(B("Suggest landing &runway", SuggestRunwayAsync));
@@ -826,7 +830,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         var lines = _briefingList.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
         if (lines.Count == 0) { SayResult("No briefing yet."); return; }
-        ShowLines("Briefing", _briefingList.AccessibleName ?? "Briefing", lines);
+        ShowLines("FS Airlines briefing", _briefingList.AccessibleName ?? "Briefing", lines);
     }
 
     /// <summary>The booking's facts for the In flight list, which stands in for the Booked flight list in the air:

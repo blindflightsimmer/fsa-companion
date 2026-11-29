@@ -56,8 +56,10 @@ public sealed class FsaLiveTracker : IDisposable
     public DateTime FlightsAtUtc { get; private set; }
     /// <summary>Why the last read failed; null after a good read.</summary>
     public string? LastError { get; private set; }
-    /// <summary>The pilot's own flight on the map, or null.</summary>
-    public FsaLiveFlights.Placed? Mine { get; private set; }
+    /// <summary>The pilot's own flight on the map, or null. Worked out when asked, from the pilot's name and booking
+    /// as they are NOW: a read made at start-up, before the sign-in and the booking were known, would otherwise
+    /// leave the pilot listed among the others ("Also flying: Declan Webster") until the next read, a minute or two on.</summary>
+    public FsaLiveFlights.Placed? Mine => Flights is { } all ? FsaLiveFlights.MinePlaced(all, _myName(), _myBookedNumber()) : null;
 
     /// <summary>The airline's booked flights that have not started ("in the hangar"); null until the tab first reads them.</summary>
     public IReadOnlyList<FsaBookedLive>? Booked { get; private set; }
@@ -215,8 +217,6 @@ public sealed class FsaLiveTracker : IDisposable
             LastError = null;
             CoverageSince ??= DateTime.UtcNow;
             if (started.Count + ended.Count > 0) FlightsChanged?.Invoke(ended.Count > 0);
-            var mine = FsaLiveFlights.Mine(merged, myName, booked);
-            Mine = mine == null ? null : placed.FirstOrDefault(p => p.Flight.Key == mine.Key);
             if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
             var othersEnded = ended.Where(f => !IsMine(f)).ToList();
             if (othersEnded.Count > 0) OtherFlightsEnded?.Invoke(othersEnded);

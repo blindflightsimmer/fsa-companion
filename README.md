@@ -166,7 +166,7 @@ Once a flight is booked, the Flight tab shows:
 
 The buttons are:
 
-- **Brief me**: the flight in one sentence, with the suggested departure stand;
+- **Say flight summary**: speaks the flight in one sentence, with the suggested departure stand;
 - **Weather at both airports**;
 - **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time);
 - **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
@@ -202,7 +202,7 @@ Once you press Fly!, the Flight tab answers one question: how is the flight goin
   If you restart FSA Companion during a flight, it reads the flight so far back from the client's log, so your touchdown rate, phase and penalties are still there. It does this only when the FS Airlines website shows your flight in progress.
 - **Flight actions**: the client's buttons, with End flight, Divert! and High Speed Approved first and Exit last. A question the client asks appears first, with its buttons.
 - **Status**: the flight in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available. Once you have landed, it starts with your touchdown rate as FS Airlines recorded it, for example *"Touchdown 497 feet per minute. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far."* That stays until the report is uploaded, even if the client's window stops showing it after you set the parking brake. Then **Last flight** has it.
-- The flight's buttons: **Briefing** opens the briefing (frequencies, runways, weights) in a window of its own; Escape closes it. **Brief me**, **Weather at both airports** (the two reports open in a window while you are flying), **Suggest landing runway**, **Refresh** and **Cancel booking** are there as before.
+- The flight's buttons: **Show FS Airlines briefing** opens the briefing (fuel, weights, frequencies, runways) in a window of its own; Escape closes it. **Say flight summary**, **Weather at both airports** (the two reports open in a window while you are flying), **Suggest landing runway**, **Refresh** and **Cancel booking** are there as before.
 
 The client's own Flying page is not shown: its speeds, altitudes and gear are what your aircraft already tells you. The ready list and your pilot details are hidden until the flight is over. If the client moves to another page during the flight, such as Divert or the report, that page appears in full, because you work it: see [The client's page](#the-clients-page).
 

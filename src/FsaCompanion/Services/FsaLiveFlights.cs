@@ -177,6 +177,13 @@ public static class FsaLiveFlights
             : flights.FirstOrDefault(f => Same(f.Number, bookedNumber!) && !f.Number.Equals("CHARTER", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The pilot's own placed flight: <see cref="Mine"/> over the flights the placed list carries.</summary>
+    public static Placed? MinePlaced(IReadOnlyList<Placed> placed, string? pilotName, string? bookedNumber)
+    {
+        var mine = Mine(placed.Select(p => p.Flight).ToList(), pilotName, bookedNumber);
+        return mine == null ? null : placed.FirstOrDefault(p => ReferenceEquals(p.Flight, mine));
+    }
+
     // ---------------- booked flights, the last flights, the pilots ----------------
 
     private static List<string> Cells(string rowHtml, string cellTag = "td") =>
