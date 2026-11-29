@@ -13,6 +13,7 @@ namespace FsaCompanion.Services;
 /// <param name="ScreenProblem">Why the client's window could not be read, or null.</param>
 /// <param name="RuleNote">What the airline's never-submit rule is doing about this flight, or null.</param>
 /// <param name="PolicyCheck">The after-landing policy check (<see cref="FsaPolicy.Check"/>), or null before there is anything to judge.</param>
+/// <param name="Stand">The arrival stand (<see cref="StandAdvisor.ArrivalLine"/>), or "At stand X." once parked; first in the list.</param>
 public sealed record FsaInFlightInput(
     string Flight,
     string Dep,
@@ -34,7 +35,8 @@ public sealed record FsaInFlightInput(
     string? RuleNote = null,
     string? PolicyCheck = null,
     string? LiveMap = null,
-    IReadOnlyList<string>? OthersFlying = null);
+    IReadOnlyList<string>? OthersFlying = null,
+    string? Stand = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -89,6 +91,7 @@ public static class FsaInFlight
     public static List<string> Lines(FsaInFlightInput i)
     {
         var lines = new List<string>();
+        if (i.Stand != null) lines.Add(i.Stand);                              // the arrival stand leads (the pilot's ask)
         if (i.PolicyCheck != null) lines.Add(i.PolicyCheck);                  // the policy first: the after-landing check, done
         if (i.TouchdownFpm is int) lines.Add(Touchdown(i, recorded: true));
         if (i.RuleNote != null) lines.Add(i.RuleNote);

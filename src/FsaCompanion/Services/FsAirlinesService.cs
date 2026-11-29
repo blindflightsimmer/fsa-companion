@@ -102,7 +102,13 @@ public sealed class FsAirlinesService : IDisposable
             Say, () => Enabled && S.SpeakLiveFlightNotices,
             // the airline's own page (signed in, never the API); only once the pilot is known, since the page needs their id
             async () => HasLogin && Pilot is { } p ? (await Web.GetAirlinePageAsync(Credentials().vaId, p.PilotId, WebSignIn)).html : null);
+        Stands = new StandAdvisor(airports, sim, Say,
+            () => (LastFrame ?? default, LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10),
+            () => StateChanged?.Invoke(this, EventArgs.Empty));
     }
+
+    /// <summary>Stand suggestions at both ends of the booked flight, checked against VATSIM (no FS Airlines calls).</summary>
+    public StandAdvisor Stands { get; }
 
     /// <summary>The airline's flights on FS Airlines' public Flight Monitor (the website, never the API).</summary>
     public FsaLiveTracker Live { get; }
@@ -450,6 +456,7 @@ public sealed class FsAirlinesService : IDisposable
         if (_ui != null && SynchronizationContext.Current != _ui) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
         LastFrame = d;
         _lastFrameUtc = DateTime.UtcNow;
+        if (Enabled && Guard.FlightActive && Booked is { } booked) Stands.OnFrame(d, booked, CurrentDestination(booked));
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
         var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,
             d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237);
@@ -786,13 +793,7 @@ public sealed class FsAirlinesService : IDisposable
         var screenPenalties = page != null ? FsaInFlight.PenaltiesFromPage(page) : new List<string>();
         var penalties = screenPenalties.Count > 0 ? screenPenalties : _logPenalties.ToList();
         var db = _airports();
-        string dest = b.Arr;
-        // the Flying page's destination is read off the screen, and one misread letter is another real airport
-        // (LFPG, LFPC): it replaces the booked one only after the client's Divert page was open this flight, and
-        // only when the nav database (if there is one) knows it
-        if (_divertPageSeen && page != null && FsaInFlight.DestinationFromPage(page) is { } shown
-            && (db == null || db.GetAirport(shown) != null))
-            dest = shown;
+        string dest = CurrentDestination(b);
         var destApt = db?.GetAirport(dest);
         bool fresh = LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 5;
         var f = LastFrame ?? default;
@@ -810,7 +811,24 @@ public sealed class FsAirlinesService : IDisposable
             _touchdownFpm, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
             FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             Live.Mine is { } mine ? FsaLiveFlights.MineLine(mine) : null,
-            Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, Live.Mine)).ToList(), MySimPosition()) : null);
+            Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, Live.Mine)).ToList(), MySimPosition()) : null,
+            Stands.ArrivalLine);
+    }
+
+    /// <summary>
+    /// Where the flight is going: the booked destination, or the client's Flying page destination once its Divert
+    /// page was open this flight. That one is read off the screen, and one misread letter is another real airport
+    /// (LFPG, LFPC), so it replaces the booked one only after the Divert page, and only when the nav database (if
+    /// there is one) knows it.
+    /// </summary>
+    public string CurrentDestination(FsaBookedFlight b)
+    {
+        var page = _flyingPage;
+        var db = _airports();
+        if (_divertPageSeen && page != null && FsaInFlight.DestinationFromPage(page) is { } shown
+            && (db == null || db.GetAirport(shown) != null))
+            return shown;
+        return b.Arr;
     }
 
     private void RelabelStatic()

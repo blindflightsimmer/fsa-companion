@@ -13,6 +13,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [The keys](#the-keys)
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
+- [Stand suggestions](#stand-suggestions)
 - [Settings](#settings)
 - [The navigation database](#the-navigation-database)
 - [If something goes wrong](#if-something-goes-wrong)
@@ -100,6 +101,8 @@ Before the client penalizes you, FSA Companion warns you about:
 
 The warnings need the simulator. FSA Companion connects to it by itself whenever it is running.
 
+FSA Companion suggests a parking stand at both ends of your flight and checks it against VATSIM. You hear the departure stand once, when it is first suggested, for example *"Suggested departure stand at Dublin Intl, EIDW: L 407, Gate Medium with jetway, free on VATSIM."*, and the arrival stand 200 nautical miles from your destination. You hear it again only if someone takes it before you get there. See [Stand suggestions](#stand-suggestions).
+
 When another pilot of the airline starts a flight or lands, FSA Companion says so, for example *"Robin Kipp has started BVI3480, Boston to Hong Kong, A350-900."* and *"Robin Kipp has landed in Hong Kong."* If a flight stops part-way and FS Airlines books it again, you hear *"Robin Kipp's flight BVI3480 to Hong Kong stopped before landing and is back in the hangar."* Pilots already flying when FSA Companion starts are not announced, and your own flight never is. Turn this off in Settings, General tab.
 
 ### The airline's policy
@@ -157,13 +160,13 @@ You can have one flight booked at a time, so while you have one, the booking cho
 
 Once a flight is booked, the Flight tab shows:
 
-- **Booked flight**: the route, times, aircraft and registration, passengers, cargo and any packages on board.
+- **Booked flight**: the route, times, aircraft and registration, the suggested departure stand (see [Stand suggestions](#stand-suggestions)), passengers, cargo and any packages on board.
 - **Ready list**: what still needs doing before Fly!, one line each. It says whether you are at the departure airport, whether the simulator's aircraft, fuel and weights match the booking, whether your SimBrief plan matches the booking (airports, aircraft type, passengers and cargo), and whether the FSAirlines client is open. Its name tells you how many things there are to check.
 - **Briefing**, from the FS Airlines website: estimated fuel, passengers by class, weights, and the destination's frequencies and runways.
 
 The buttons are:
 
-- **Brief me**: the flight in one sentence;
+- **Brief me**: the flight in one sentence, with the suggested departure stand;
 - **Weather at both airports**;
 - **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time);
 - **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
@@ -181,7 +184,8 @@ Once you press Fly!, the Flight tab answers one question: how is the flight goin
 Below it:
 
 - **In flight**: a short list, one line each:
-  - once you have landed, first of all, the policy check (see [The airline's policy](#the-airlines-policy));
+  - first, your arrival stand once it has been picked, 200 nautical miles out, for example *"Arrival stand at EKCH: A 14, Gate Medium with jetway, free on VATSIM at 15:20 UTC."* Once you have parked, it says *"At stand A 14."*, naming whichever stand you actually stopped on;
+  - once you have landed, the policy check (see [The airline's policy](#the-airlines-policy));
   - your touchdown rate as FS Airlines recorded it, saying *"A hard landing"* above 600 feet per minute. If the flight must not be submitted, the next line says the client will be exited;
   - where FS Airlines' live map shows you, for example *"Live map: FS Airlines shows you over Russia, 50 nautical miles south-east of Irkutsk"*. The map updates every minute or two, so it can be a little behind;
   - the airline's other pilots in the air, nearest first, each with their distance and direction from your aircraft, for example *"Also flying: Robin Kipp, BVI3480, Boston to Hong Kong, 1,240 nautical miles north-east of you"*. After five, the rest are counted, and the [Live flights](#live-flights) tab has them all;
@@ -273,6 +277,20 @@ The Fleet tab lists the airline's aircraft by exact type, for example Airbus A35
 
 The Logbook tab shows your career (rank, rating, flights, hours, average rating, and the distance, passengers, cargo and packages you have carried), then your recent flights. Press Enter on a flight to open its report, with its rating, penalties, touchdown, fuel and pay.
 
+## Stand suggestions
+
+FSA Companion suggests a stand your booked aircraft fits, at the departure airport and at your destination, and checks that nobody on VATSIM is using it. It needs the navigation database (see [The navigation database](#the-navigation-database)). It makes no FS Airlines requests, so it uses none of the airline's shared allowance.
+
+**How the stand is picked.** The stand must be big enough for the aircraft's wingspan. The span comes from the booked aircraft type, or from the simulator once you have loaded that type. For passengers, a gate with a jetway comes first, then any gate, then a ramp. For a cargo flight, a cargo ramp comes first. Stands kept for named airlines come after open ones. Among the rest it picks the tightest fit, so an A320 is not put on a stand for a 777. The stands are named exactly as MSFS Blind Assist's taxi and gate lists name them, so you can find the stand there.
+
+**How VATSIM is checked.** VATSIM publishes every connected pilot's position. A stand counts as taken when an aircraft is stopped within 25 metres of it, or when the wings of an aircraft parked next to it would overhang it. The 25 metres allows for other pilots' simulators and scenery putting a parked aircraft a little off where yours draws the stand. At UK airports, FSA Companion also reads VATSIM UK's stand system, which knows which stands are occupied, assigned to other pilots or blocked by a neighbour. Everything leans towards calling a stand taken. If VATSIM cannot be reached, the stand is never called free: you are told VATSIM could not be checked.
+
+**Departure.** The stand is a line in **Booked flight**, there before you load in or press Fly!, for example *"Departure stand: L 407, Gate Medium with jetway, free on VATSIM."* It is checked against VATSIM again each time FSA Companion starts and each time the booking is refreshed (at most once a minute). The same stand stays unless someone takes it. Then you hear the new one, for example *"Your departure stand L 407 at EIDW is now occupied by EIN123. New departure stand: L 409, Gate Medium with jetway, free on VATSIM."* Once you have loaded in parked on a stand at the departure airport, there is nothing to suggest, and the line says *"Departure stand: you are parked at L 407 at EIDW."*
+
+**Arrival.** 200 nautical miles from your destination, or from the airport you are diverting to, FSA Companion picks a stand and says it, for example *"Arrival stand at Kastrup, EKCH: A 14, Gate Medium with jetway, free on VATSIM."* It checks again as you descend through 10,000 feet. If the stand has been taken, you hear *"Your arrival stand A 14 is now occupied by SAS213. New arrival stand: …"*. If it is still free, you hear nothing. If you are connected to VATSIM at a UK destination and VATSIM UK has assigned your callsign a stand, that is your stand, for example *"VATSIM UK has assigned you stand 509 at Heathrow, EGLL."* The stand leads the **In flight** list. Once you park, the line changes to *"At stand A 14."*
+
+Both can be turned off on the General tab of Settings.
+
 ## Settings
 
 Open Settings with **File, Settings** or Ctrl+Comma.
@@ -297,6 +315,8 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).
 - **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
+- **Suggest a stand the booked aircraft fits, at departure and on arrival**: on by default. See [Stand suggestions](#stand-suggestions).
+- **Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested**: on by default. Without it, stands are suggested from the navigation database alone.
 - **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
@@ -308,6 +328,7 @@ With it, you get:
 
 - airport names instead of bare codes, in every list;
 - the landing-runway suggestion on the Flight tab;
+- the departure and arrival stand suggestions;
 - the list of nearby airports on the client's divert page;
 - the warning for flying low away from both airports.
 

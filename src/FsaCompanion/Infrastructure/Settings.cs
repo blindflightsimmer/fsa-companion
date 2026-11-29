@@ -62,6 +62,12 @@ public class UserSettings
     /// no API calls). The Live flights tab lists them either way.</summary>
     public bool SpeakLiveFlightNotices { get; set; } = true;
 
+    /// <summary>Suggest a stand the booked aircraft fits at both ends of the flight (StandAdvisor; needs the navigation database).</summary>
+    public bool SuggestStands { get; set; } = true;
+
+    /// <summary>Check the suggested stands against VATSIM's live traffic (and VATSIM UK's stand system at UK airports).</summary>
+    public bool CheckVatsimStands { get; set; } = true;
+
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 

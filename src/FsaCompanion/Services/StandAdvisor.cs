@@ -1,0 +1,362 @@
+using System.Text.Json;
+using FsaCompanion.Infrastructure;
+using FsaCompanion.NavData;
+using FsaCompanion.Sim;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// Suggests a stand at each end of the booked flight, checked against VATSIM (<see cref="StandPicker"/>,
+/// <see cref="VatsimStandData"/>). It makes NO FS Airlines calls: the booking it works from is the one the app has
+/// already read.
+/// <para>
+/// DEPARTURE: a line in the booked flight's details, there before the pilot loads in. It is saved per booking, so
+/// the same stand comes back after a restart; each app start (and each refresh of the booking, at most once a
+/// minute) checks VATSIM again, and only a stand that has been taken is replaced — and that is spoken. It is spoken
+/// once when first suggested. Once the sim shows the aircraft parked on a stand at the departure airport there is
+/// nothing to suggest: the line says where the aircraft is.
+/// </para>
+/// <para>
+/// ARRIVAL: picked and spoken 200 nm from the destination (a diversion's destination when the client shows one),
+/// checked again descending through 10,000 feet — and spoken only if it changed because the stand was taken.
+/// Where VATSIM UK has assigned the pilot's callsign a stand at the destination, that is the stand. It leads the
+/// In flight list; once parked, the line says which stand the aircraft is on.
+/// </para>
+/// </summary>
+public sealed class StandAdvisor
+{
+    public const double ArrivalPickNm = 200;
+    public const double ArrivalRecheckFt = 10_000;
+    private static readonly TimeSpan DepartureRecheck = TimeSpan.FromSeconds(60);
+
+    private readonly Func<IAirportDataProvider?> _airports;
+    private readonly SimConnectManager _sim;
+    private readonly Action<string> _say;
+    private readonly Func<(SimConnectManager.FsaGuardData frame, bool fresh)> _frame;
+    private readonly Action _changed;
+    private readonly VatsimStandData _vatsim = new();
+    private readonly string _stateFile = Path.Combine(AppPaths.DataFolder, "stands.json");
+    private SavedStands _saved;
+
+    public StandAdvisor(Func<IAirportDataProvider?> airports, SimConnectManager sim, Action<string> say,
+        Func<(SimConnectManager.FsaGuardData frame, bool fresh)> frame, Action changed)
+    {
+        _airports = airports;
+        _sim = sim;
+        _say = say;
+        _frame = frame;
+        _changed = changed;
+        _saved = Load();
+    }
+
+    private static UserSettings S => SettingsManager.Current;
+
+    // ---------------- departure ----------------
+
+    private string? _depLine;
+    private string? _depKey;
+    private DateTime _depAt = DateTime.MinValue;
+    private bool _depBusy;
+
+    /// <summary>The booked flight's departure-stand line, checking VATSIM again when it is a minute old (or the
+    /// booking changed). Null when stand suggestions are off or there is no navigation database.</summary>
+    public async Task<string?> DepartureLineAsync(FsaBookedFlight b)
+    {
+        if (!S.SuggestStands) return null;
+        string key = BookingKey(b);
+        if (key == _depKey && _depLine != null && (DateTime.UtcNow - _depAt < DepartureRecheck || _depBusy)) return _depLine;
+        if (_depBusy) return _depLine;
+        _depBusy = true;
+        try
+        {
+            _depLine = await ComputeDepartureAsync(b, key);
+            _depKey = key;
+            _depAt = DateTime.UtcNow;
+            return _depLine;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("stands", $"departure: {ex.Message}");
+            return _depLine;
+        }
+        finally { _depBusy = false; }
+    }
+
+    /// <summary>The last departure line worked out, without checking again (for Brief me).</summary>
+    public string? DepartureLine => S.SuggestStands ? _depLine : null;
+
+    private async Task<string?> ComputeDepartureAsync(FsaBookedFlight b, string key)
+    {
+        var db = _airports();
+        if (db == null) return null;
+        var airport = db.GetAirport(b.Dep);
+        var stands = db.GetStands(b.Dep);
+        if (airport == null || stands.Count == 0) return $"Departure stand: the navigation database has no stands for {b.Dep}.";
+
+        // loaded in and parked on a stand at the departure airport: nothing to suggest
+        var (f, fresh) = _frame();
+        if (fresh && f.OnGround > 0.5 && f.GroundSpeedKts < 2
+            && StandPicker.Metres(f.Latitude, f.Longitude, airport.Latitude, airport.Longitude) <= StandPicker.AirportRadiusNm * 1852
+            && StandPicker.StandAt(stands, f.Latitude, f.Longitude) is { } here)
+            return $"Departure stand: you are parked at {here.Identity} at {b.Dep}.";
+
+        var check = await CheckAsync(b, b.Dep, airport, stands, fresh ? f : null);
+        _saved.Departure.TryGetValue(key, out string? savedId);
+        var keep = savedId == null ? null : stands.FirstOrDefault(s => s.Identity == savedId);
+        var pick = StandPicker.Pick(stands, check.SpanM, IsCargo(b), b.Number + b.Dep, check.Blocked, check.UkStands, keep);
+        if (pick == null)
+            return $"Departure stand: no free stand at {b.Dep} fits {SizeWords(check)}.{check.VatsimNote}";
+
+        string line = $"Departure stand: {Describe(pick, check)}";
+        if (savedId == null)
+            _say($"Suggested departure stand at {AirportWords(db, b.Dep)}: {Speak(pick, check)}");
+        else if (savedId != pick.Stand.Identity)
+            _say($"Your departure stand {savedId} at {b.Dep} is {ReasonWords(keep, check)}. New departure stand: {Speak(pick, check)}");
+        if (savedId != pick.Stand.Identity)
+        {
+            _saved.Departure.Clear();   // one booking at a time
+            _saved.Departure[key] = pick.Stand.Identity;
+            Save();
+        }
+        return line;
+    }
+
+    // ---------------- arrival ----------------
+
+    private string? _arrKey;
+    private string? _arrDest;
+    private StandPick? _arrPick;
+    private string? _arrLine;
+    private bool _arrRechecked;
+    private bool _arrPickedAbove10k;
+    private bool _arrBusy;
+    private NavStand? _parkedOn;
+    private DateTime _slowSince = DateTime.MaxValue;
+
+    /// <summary>The In flight list's first line, or null before there is a stand to say.</summary>
+    public string? ArrivalLine => S.SuggestStands ? _arrLine : null;
+
+    /// <summary>Each 1 Hz sim frame while a flight is under way (<paramref name="b"/>: the booking; <paramref name="dest"/>:
+    /// where the flight is going, a diversion's airport once the client shows one).</summary>
+    public void OnFrame(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest)
+    {
+        if (!S.SuggestStands || _arrBusy) return;
+        string key = BookingKey(b);
+        if (key != _arrKey) ResetArrival(key);
+        var db = _airports();
+        var airport = db?.GetAirport(dest);
+        if (db == null || airport == null) return;
+        if (!string.Equals(_arrDest, dest, StringComparison.OrdinalIgnoreCase) && _arrDest != null)
+        {
+            // a diversion: the stand at the old destination means nothing now
+            _arrPick = null; _arrLine = null; _arrRechecked = false; _parkedOn = null;
+        }
+        _arrDest = dest;
+        bool onGround = f.OnGround > 0.5;
+        double nm = StandPicker.Metres(f.Latitude, f.Longitude, airport.Latitude, airport.Longitude) / 1852.0;
+
+        if (onGround && nm <= StandPicker.AirportRadiusNm) { WatchParking(f, db, dest); if (_parkedOn != null) return; }
+        else _slowSince = DateTime.MaxValue;
+
+        if (_arrPick == null && (!onGround ? nm <= ArrivalPickNm : nm <= StandPicker.AirportRadiusNm && f.GroundSpeedKts > 3))
+        {
+            _arrPickedAbove10k = !onGround && f.IndicatedAltitudeFt > ArrivalRecheckFt;
+            _ = ArrivalCheckAsync(b, dest, f, first: true);
+        }
+        else if (_arrPick != null && !_arrRechecked && _arrPickedAbove10k && !onGround && f.IndicatedAltitudeFt <= ArrivalRecheckFt)
+        {
+            _arrRechecked = true;
+            _ = ArrivalCheckAsync(b, dest, f, first: false);
+        }
+    }
+
+    private void WatchParking(SimConnectManager.FsaGuardData f, IAirportDataProvider db, string dest)
+    {
+        if (f.GroundSpeedKts >= 1) { _slowSince = DateTime.MaxValue; return; }
+        if (_slowSince == DateTime.MaxValue) _slowSince = DateTime.UtcNow;
+        if ((DateTime.UtcNow - _slowSince).TotalSeconds < 5) return;
+        var stand = StandPicker.StandAt(db.GetStands(dest), f.Latitude, f.Longitude);
+        if (stand == null || stand == _parkedOn) return;
+        _parkedOn = stand;
+        _arrLine = _arrPick == null || _arrPick.Stand == stand
+            ? $"At stand {stand.Identity}."
+            : $"At stand {stand.Identity}. The suggested stand was {_arrPick.Stand.Identity}.";
+        _changed();
+    }
+
+    private async Task ArrivalCheckAsync(FsaBookedFlight b, string dest, SimConnectManager.FsaGuardData f, bool first)
+    {
+        _arrBusy = true;
+        try
+        {
+            var db = _airports();
+            var airport = db?.GetAirport(dest);
+            if (db == null || airport == null) return;
+            var stands = db.GetStands(dest);
+            if (stands.Count == 0)
+            {
+                if (first) { _arrPick = null; _arrLine = $"Arrival stand: the navigation database has no stands for {dest}."; _changed(); }
+                _arrRechecked = true;
+                return;
+            }
+            var check = await CheckAsync(b, dest, airport, stands, f);
+            var old = _arrPick;
+
+            // VATSIM UK's assignment for our callsign at this airport wins
+            StandPick? pick = null;
+            bool assigned = false;
+            if (check.Assignment is { } a && a.Airfield.Equals(dest, StringComparison.OrdinalIgnoreCase)
+                && check.UkStands?.FirstOrDefault(u => u.Identifier.Equals(a.Identifier, StringComparison.OrdinalIgnoreCase)) is { } u)
+            {
+                var nav = stands.Where(s => s.IsParkable)
+                    .OrderBy(s => StandPicker.Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude)).FirstOrDefault();
+                if (nav != null && StandPicker.Metres(u.Latitude, u.Longitude, nav.Latitude, nav.Longitude) <= 25)
+                {
+                    pick = new StandPick(nav, a.Identifier);
+                    assigned = true;
+                }
+            }
+            pick ??= StandPicker.Pick(stands, check.SpanM, IsCargo(b), b.Number + dest, check.Blocked, check.UkStands, old?.Stand);
+            string where = AirportWords(db, dest);
+            string time = DateTime.UtcNow.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+            if (pick == null)
+            {
+                if (first || old != null) _say($"No free stand at {where} fits {SizeWords(check)}.{check.VatsimNote}");
+                _arrPick = null;
+                _arrLine = $"Arrival stand: no free stand at {dest} fits {SizeWords(check)}.{check.VatsimNote}";
+            }
+            else
+            {
+                string checkedNote = assigned ? $"assigned by VATSIM UK, checked {time} UTC" : check.Vatsim ? $"free on VATSIM at {time} UTC" : "VATSIM not checked";
+                _arrLine = $"Arrival stand at {dest}: {pick.Stand.Describe()}{UkName(pick)}, {checkedNote}.";
+                if (first)
+                    _say(assigned
+                        ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
+                        : $"Arrival stand at {where}: {Speak(pick, check)}");
+                else if (old != null && old.Stand != pick.Stand)
+                    _say(assigned
+                        ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
+                        : $"Your arrival stand {old.Stand.Identity} is {ReasonWords(old.Stand, check)}. New arrival stand: {Speak(pick, check)}");
+                _arrPick = pick;
+            }
+            Log.Info("stands", $"arrival {(first ? "pick" : "recheck")} {dest}: {pick?.Stand.Identity ?? "none"} (span {check.SpanM?.ToString("0.#") ?? "?"} m, {check.Blocked.Count} taken, vatsim {check.Vatsim}, assigned {assigned})");
+            _changed();
+        }
+        catch (Exception ex) { Log.Warn("stands", $"arrival: {ex.Message}"); }
+        finally { _arrBusy = false; }
+    }
+
+    private void ResetArrival(string key)
+    {
+        _arrKey = key;
+        _arrDest = null;
+        _arrPick = null;
+        _arrLine = null;
+        _arrRechecked = false;
+        _parkedOn = null;
+        _slowSince = DateTime.MaxValue;
+    }
+
+    // ---------------- shared ----------------
+
+    private sealed record Check(double? SpanM, string SpanSource, Dictionary<NavStand, StandBlock> Blocked, List<UkStand>? UkStands,
+        bool Vatsim, string VatsimNote, UkAssignment? Assignment);
+
+    private async Task<Check> CheckAsync(FsaBookedFlight b, string icao, Airport airport, List<NavStand> stands,
+        SimConnectManager.FsaGuardData? frame)
+    {
+        var (span, source) = Span(b);
+        List<VatsimPilot>? pilots = null;
+        List<UkStand>? uk = null;
+        UkAssignment? assignment = null;
+        string? own = null;
+        bool vatsim = false;
+        string note = "";
+        if (S.CheckVatsimStands)
+        {
+            pilots = await _vatsim.PilotsAsync();
+            uk = await _vatsim.UkStandsAsync(icao);
+            vatsim = pilots != null;
+            if (!vatsim) note = " VATSIM could not be reached, so it may be taken.";
+            if (frame is { } f && pilots != null)
+            {
+                own = StandPicker.OwnCallsign(pilots, f.Latitude, f.Longitude, f.IndicatedAltitudeFt, f.OnGround > 0.5);
+                if (own != null && VatsimStandData.UkCovers(icao)) assignment = await _vatsim.UkAssignmentAsync(own);
+            }
+        }
+        var blocked = StandPicker.Blocked(stands, airport, pilots, uk, own);
+        return new Check(span, source, blocked, uk, vatsim, note, assignment);
+    }
+
+    /// <summary>The span in metres: the sim's own aircraft when it is the booked type, else the type table.</summary>
+    private (double? span, string source) Span(FsaBookedFlight b)
+    {
+        string booked = b.Aircraft?.Icao ?? "";
+        if (_sim.IsConnected && _sim.CurrentAircraftWingspanFt > 0
+            && (booked.Length == 0 || booked.Equals(_sim.CurrentAircraftIcaoType, StringComparison.OrdinalIgnoreCase)))
+            return (_sim.CurrentAircraftWingspanFt * 0.3048, "sim");
+        return AircraftSizes.WingspanM(booked) is double m ? (m, booked) : (null, "");
+    }
+
+    private static bool IsCargo(FsaBookedFlight b) => b.Passengers == 0 && b.CargoKg > 0;
+
+    private static string BookingKey(FsaBookedFlight b) => $"{b.Number}|{b.Dep}|{b.Arr}|{b.AircraftId}";
+
+    private static string SizeWords(Check c) => c.SpanM is double m
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"a {m:0.#} metre wingspan")
+        : "this aircraft";
+
+    private static string Describe(StandPick p, Check c) =>
+        $"{p.Stand.Describe()}{UkName(p)}, " + (c.Vatsim ? "free on VATSIM." : S.CheckVatsimStands ? "VATSIM could not be checked." : "VATSIM not checked.")
+        + (c.SpanM == null ? " The aircraft's size is not known, so the stand was not checked for size." : "");
+
+    private static string Speak(StandPick p, Check c) =>
+        $"{p.Stand.Describe()}{UkName(p)}" + (c.Vatsim ? ", free on VATSIM." : ".") + c.VatsimNote;
+
+    private static string UkName(StandPick p) => p.UkIdentifier == null || SameName(p) ? "" : $" (VATSIM UK stand {p.UkIdentifier})";
+
+    /// <summary>Whether the VATSIM UK identifier is already what the stand is called ("Gate 5" and "5").</summary>
+    private static bool SameName(StandPick p) =>
+        p.UkIdentifier != null && p.Stand.Identity.EndsWith(" " + p.UkIdentifier, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(p.Stand.Identity, p.UkIdentifier, StringComparison.OrdinalIgnoreCase);
+
+    private static string ReasonWords(NavStand? s, Check c) =>
+        s != null && c.Blocked.TryGetValue(s, out var why)
+            ? why.Reason switch
+            {
+                "occupied" => why.Callsign != null ? $"now occupied by {why.Callsign}" : "now occupied",
+                "assigned" => why.Callsign != null ? $"now assigned to {why.Callsign}" : "now assigned to someone else",
+                "unavailable" => "now blocked by an aircraft next to it",
+                "closed" => "closed",
+                _ => "taken",
+            }
+            : "no longer usable";
+
+    private static string AirportWords(IAirportDataProvider db, string icao) =>
+        db.GetAirport(icao) is { Name.Length: > 0 } a ? $"{a.Name}, {icao}" : icao;
+
+    // ---------------- saved departure picks ----------------
+
+    private sealed class SavedStands
+    {
+        public Dictionary<string, string> Departure { get; set; } = new();
+    }
+
+    private SavedStands Load()
+    {
+        try
+        {
+            if (File.Exists(_stateFile))
+                return JsonSerializer.Deserialize<SavedStands>(File.ReadAllText(_stateFile)) ?? new SavedStands();
+        }
+        catch (Exception ex) { Log.Info("stands", $"stands.json: {ex.Message}"); }
+        return new SavedStands();
+    }
+
+    private void Save()
+    {
+        try { File.WriteAllText(_stateFile, JsonSerializer.Serialize(_saved)); }
+        catch (Exception ex) { Log.Info("stands", $"stands.json: {ex.Message}"); }
+    }
+}

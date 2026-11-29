@@ -15,6 +15,9 @@ public interface IAirportDataProvider
     /// <summary>The nearest open airport within the radius with a runway at least this long; null when none
     /// (and for providers that cannot search by position).</summary>
     Airport? NearestAirport(double latitude, double longitude, double radiusNm, int minRunwayFt) => null;
+
+    /// <summary>The airport's parking positions (empty when unknown, and for providers without them).</summary>
+    List<NavStand> GetStands(string icao) => new();
 }
 
 /// <summary>
@@ -155,6 +158,37 @@ public sealed class NavDatabase : IAirportDataProvider
         catch (Exception ex)
         {
             Log.Warn("NavData", $"GetNearbyAirportICAOs: {ex.Message}");
+        }
+        return list;
+    }
+
+    public List<NavStand> GetStands(string icao)
+    {
+        var list = new List<NavStand>();
+        if (!DatabaseExists || string.IsNullOrWhiteSpace(icao)) return list;
+        try
+        {
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = @"SELECT p.type, p.name, p.number, p.suffix, p.heading, p.laty, p.lonx, p.radius, p.has_jetway, p.airline_codes
+                                FROM parking p JOIN airport a ON a.airport_id = p.airport_id
+                                WHERE a.airport_id = (SELECT airport_id FROM airport WHERE UPPER(icao) = UPPER(@i) OR UPPER(ident) = UPPER(@i)
+                                                      ORDER BY (UPPER(ident) = UPPER(@i)) DESC LIMIT 1)
+                                ORDER BY p.name, p.number, p.suffix";
+            cmd.Parameters.AddWithValue("@i", icao);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new NavStand(
+                    r["name"] as string ?? "", r["number"] is DBNull ? 0 : Convert.ToInt32(r["number"]), r["suffix"] as string ?? "",
+                    (r["type"] as string ?? "").ToUpperInvariant(), D(r["laty"]), D(r["lonx"]), D(r["heading"]), D(r["radius"]),
+                    !(r["has_jetway"] is DBNull) && Convert.ToInt32(r["has_jetway"]) == 1, r["airline_codes"] as string ?? ""));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"GetStands({icao}): {ex.Message}");
         }
         return list;
     }

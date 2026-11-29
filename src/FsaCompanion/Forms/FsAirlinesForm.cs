@@ -688,10 +688,30 @@ public sealed partial class FsAirlinesForm : Form
             }
         }
         if (_svc.Pilot is { } p) lines.Add($"You are at {p.Location}" + (p.Location != b.Dep ? $"; the flight departs {b.Dep}" : ""));
+        // the departure stand goes in with the booking's own details, there before the pilot loads in; VATSIM can
+        // take a moment, so the line is filled in when it answers (rechecked at most once a minute, and at every start)
+        int standAt = -1;
+        if (Settings.SuggestStands && b.InProgressState == null && !IsFlying())
+        {
+            standAt = 3;
+            lines.Insert(standAt, _svc.Stands.DepartureLine ?? "Departure stand: checking...");
+        }
         _flightList.SetLines(lines);
+        if (standAt >= 0) _ = FillDepartureStandAsync(b, standAt);
         _ = LoadBriefingAsync();
         _flightStatus.Text = BookedStatus(b);
         ApplyStage();
+    }
+
+    private async Task FillDepartureStandAsync(FsaBookedFlight b, int at)
+    {
+        string? line = await _svc.Stands.DepartureLineAsync(b);
+        if (IsDisposed || _svc.Booked != b) return;
+        // the list may have been rewritten meanwhile: only replace the stand line still standing where it was put
+        var now = _flightList.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
+        if (at >= now.Count || !now[at].StartsWith("Departure stand:", StringComparison.Ordinal)) return;
+        if (line == null) now.RemoveAt(at); else now[at] = line;
+        _flightList.SetLines(now);
     }
 
     private async Task LoadBriefingAsync()
@@ -728,6 +748,8 @@ public sealed partial class FsAirlinesForm : Form
         if (b.Route is { } rt) text += $" Departs {Hhmm(rt.DepTime)}, block time {Duration(rt.DurationMinutes)}.";
         if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
         text += FormattableString.Invariant($" {b.Passengers} passengers, {b.CargoKg:0} kilograms of cargo.");
+        if (!IsFlying() && b.InProgressState == null && _svc.Stands.DepartureLine is { } dep) text += " " + dep;
+        else if (IsFlying() && _svc.Stands.ArrivalLine is { } arr) text += " " + arr;
         SayResult(text);
     }
 

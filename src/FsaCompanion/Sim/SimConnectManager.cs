@@ -42,6 +42,7 @@ public sealed class SimConnectManager : IDisposable
     {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string AtcModel;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Title;
+        public double WingSpanFt;
     }
 
     private const int WM_USER_SIMCONNECT = 0x0402;
@@ -54,6 +55,8 @@ public sealed class SimConnectManager : IDisposable
     public bool IsConnected { get; private set; }
     public string CurrentAircraftIcaoType { get; private set; } = "";
     public string CurrentAircraftTitle { get; private set; } = "";
+    /// <summary>The loaded aircraft's WING SPAN in feet (0 until known): which stands it fits.</summary>
+    public double CurrentAircraftWingspanFt { get; private set; }
 
     public event EventHandler<FsaGuardData>? FsaGuardDataReceived;
     /// <summary>True on connect, false on disconnect.</summary>
@@ -130,6 +133,7 @@ public sealed class SimConnectManager : IDisposable
 
             sc.AddToDataDefinition(Definitions.AircraftInfo, "ATC MODEL", null, SIMCONNECT_DATATYPE.STRING256, 0.0f, 0);
             sc.AddToDataDefinition(Definitions.AircraftInfo, "TITLE", null, SIMCONNECT_DATATYPE.STRING256, 0.0f, 1);
+            sc.AddToDataDefinition(Definitions.AircraftInfo, "WING SPAN", "feet", SIMCONNECT_DATATYPE.FLOAT64, 0.0f, 2);
             sc.RegisterDataDefineStruct<AircraftInfo>(Definitions.AircraftInfo);
             sc.RequestDataOnSimObject(Requests.AircraftInfo, Definitions.AircraftInfo, SIMCONNECT_OBJECT_ID_USER,
                 SIMCONNECT_PERIOD.SECOND, SIMCONNECT_DATA_REQUEST_FLAG.CHANGED, 0, 0, 0);
@@ -156,6 +160,7 @@ public sealed class SimConnectManager : IDisposable
                 var info = (AircraftInfo)data.dwData[0];
                 CurrentAircraftTitle = info.Title?.Trim() ?? "";
                 CurrentAircraftIcaoType = ExtractIcaoFromAtcModel(info.AtcModel);
+                CurrentAircraftWingspanFt = info.WingSpanFt > 0 && info.WingSpanFt < 400 ? info.WingSpanFt : 0;
                 Log.Debug("SimConnect", $"aircraft '{CurrentAircraftTitle}', ATC MODEL '{info.AtcModel}' -> '{CurrentAircraftIcaoType}'");
                 break;
         }
@@ -198,6 +203,7 @@ public sealed class SimConnectManager : IDisposable
         try { _sc?.Dispose(); } catch { }
         _sc = null;
         CurrentAircraftIcaoType = "";
+        CurrentAircraftWingspanFt = 0;
         Log.Info("SimConnect", $"disconnected: {why}");
         if (was) ConnectionChanged?.Invoke(false);
     }

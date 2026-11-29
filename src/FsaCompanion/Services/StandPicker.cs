@@ -1,0 +1,187 @@
+using FsaCompanion.NavData;
+
+namespace FsaCompanion.Services;
+
+/// <summary>A VATSIM pilot from the live data feed: where they are and how fast they move.</summary>
+public sealed record VatsimPilot(string Callsign, double Latitude, double Longitude, int AltitudeFt, int GroundSpeedKts,
+    string AircraftType = "");
+
+/// <summary>A stand from VATSIM UK's stand system (UKCP): its real identifier, position, the largest aircraft it
+/// takes and whether it is free. Status is "available", "occupied", "assigned", "unavailable" (blocked by a
+/// neighbour) or "closed"; <see cref="Callsign"/> is whoever it is occupied by or assigned to.</summary>
+public sealed record UkStand(string Identifier, double Latitude, double Longitude, char? CodeLetter, double? MaxWingspanM,
+    string? Type, string Status, string? Callsign)
+{
+    public bool Free => Status.Equals("available", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Why a stand is not free.</summary>
+public sealed record StandBlock(string Reason, string? Callsign);
+
+/// <summary>The stand chosen, and what it was checked against.</summary>
+public sealed record StandPick(NavStand Stand, string? UkIdentifier);
+
+/// <summary>
+/// Picks a parking stand the aircraft fits and nobody is using. Pure: the stands come from the navigation
+/// database, the traffic from VATSIM, so all of it is tested without a network or a sim.
+/// <para>
+/// FITS: the navdata radius holds half the span, with BA's 2 % tolerance (<c>ParkingSpot.FitToleranceFraction</c>:
+/// navdata radii are round metre buckets that land just under the ICAO code they stand for). Where VATSIM UK knows
+/// the stand, its aerodrome reference code and stated maximum span must take the aircraft too.
+/// </para>
+/// <para>
+/// TAKEN — and every rule leans towards "taken", because suggesting a stand another pilot is sitting on is the one
+/// mistake this must never make: a VATSIM pilot stopped (or pushing) on the ground near the airport blocks the stand
+/// nearest them within its radius, EVERY stand whose centre is within <see cref="OccupiedMinMetres"/> (25 m) or three
+/// quarters of that stand's radius of them — another simulator or another scenery can put a parked aircraft 10-20 m
+/// from where ours draws the stand, and a navdata stand is often drawn three times (70, 70L, 70R) on one piece of
+/// concrete — and every stand their wings would overhang (their type from the flight plan). VATSIM UK's own status,
+/// where it covers the airport, blocks every stand it does not call available (occupied, assigned to someone else,
+/// blocked by a neighbour, closed). The pilot's own aircraft is excluded only by its callsign, found by position
+/// (<see cref="OwnCallsign"/>, 25 m on the ground), never by "anything near me".
+/// </para>
+/// <para>
+/// CHOICE: for passengers a gate with a jetway, then any gate, then a ramp, then a cargo ramp; for cargo the
+/// reverse at the ends; for a small aircraft (under 20 m) GA ramps first. Within one kind, stands reserved for
+/// named airlines come after open ones, then the TIGHTEST fit (an A320 is not put on a heavy stand), and among
+/// equally good stands a fixed shuffle seeded by the flight, so the pick is stable for one flight but two pilots
+/// do not all get the first gate in the list.
+/// </para>
+/// </summary>
+public static class StandPicker
+{
+    public const double FitToleranceFraction = 0.02;
+
+    /// <summary>A VATSIM aircraft slower than this on the ground is parked (or pushing, which still holds the stand).</summary>
+    public const int ParkedMaxGroundSpeedKts = 5;
+
+    /// <summary>How far from the airport reference point traffic is considered.</summary>
+    public const double AirportRadiusNm = 5;
+
+    /// <summary>A parked VATSIM aircraft blocks every stand whose centre is at least this close.</summary>
+    public const double OccupiedMinMetres = 25;
+
+    /// <summary>On the ground, the VATSIM pilot this close to the sim's own aircraft is us (same simulator, same position).</summary>
+    public const double OwnAircraftGroundMetres = 25;
+
+    /// <summary>Spans below this prefer GA ramps over gates.</summary>
+    public const double SmallAircraftSpanM = 20;
+
+    public static bool Fits(NavStand s, double? spanM) =>
+        spanM is not double span || s.RadiusFt * 0.3048 * (1.0 + FitToleranceFraction) >= span / 2.0;
+
+    /// <summary>Which stands are taken, and by whom. <paramref name="ownCallsign"/> is the pilot's VATSIM callsign
+    /// when known: excluded, and a VATSIM UK stand assigned to it is the pilot's own, not someone else's.</summary>
+    public static Dictionary<NavStand, StandBlock> Blocked(IReadOnlyList<NavStand> stands, Airport airport,
+        IEnumerable<VatsimPilot>? pilots, IEnumerable<UkStand>? ukStands, string? ownCallsign)
+    {
+        var blocked = new Dictionary<NavStand, StandBlock>();
+        foreach (var p in pilots ?? Enumerable.Empty<VatsimPilot>())
+        {
+            if (p.GroundSpeedKts > ParkedMaxGroundSpeedKts) continue;
+            // a slow aircraft well above the field is holding or flying, not parked (generous: some clients send odd altitudes)
+            if (p.AltitudeFt > airport.Altitude + 1000) continue;
+            if (Metres(p.Latitude, p.Longitude, airport.Latitude, airport.Longitude) > AirportRadiusNm * 1852) continue;
+            if (ownCallsign != null && p.Callsign.Equals(ownCallsign, StringComparison.OrdinalIgnoreCase)) continue;
+            double theirHalfSpan = (AircraftSizes.WingspanM(p.AircraftType) ?? 0) / 2.0;
+            NavStand? nearest = null;
+            double nearestM = double.MaxValue;
+            foreach (var s in stands)
+            {
+                double m = Metres(p.Latitude, p.Longitude, s.Latitude, s.Longitude);
+                if (m <= s.RadiusM && m < nearestM) { nearest = s; nearestM = m; }
+                // on it (allowing for another sim's or scenery's offset), or their wings overhang it
+                if (m <= Math.Max(OccupiedMinMetres, s.RadiusM * 0.75) || m < s.RadiusM + theirHalfSpan - 3)
+                    blocked.TryAdd(s, new StandBlock("occupied", p.Callsign));
+            }
+            if (nearest != null) blocked.TryAdd(nearest, new StandBlock("occupied", p.Callsign));
+        }
+        foreach (var u in ukStands ?? Enumerable.Empty<UkStand>())
+        {
+            if (u.Free) continue;
+            if (ownCallsign != null && string.Equals(u.Callsign, ownCallsign, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var s in stands)
+                if (Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude) <= Math.Max(10, s.RadiusM * 0.75))
+                    blocked.TryAdd(s, new StandBlock(u.Status.ToLowerInvariant(), u.Callsign));
+        }
+        return blocked;
+    }
+
+    /// <summary>The VATSIM UK stand at the same place as a navdata stand (within 15 m), or null.</summary>
+    public static UkStand? UkStandAt(NavStand s, IEnumerable<UkStand>? ukStands) =>
+        ukStands?.Select(u => (u, m: Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude)))
+            .Where(x => x.m <= 15).OrderBy(x => x.m).Select(x => x.u).FirstOrDefault();
+
+    /// <summary>The best free stand, or null when none fits. <paramref name="keep"/> is the stand already given to
+    /// the pilot: while it still fits and is free it stays the answer, so a recheck never moves a pilot for nothing.</summary>
+    public static StandPick? Pick(IReadOnlyList<NavStand> stands, double? spanM, bool cargo, string seed,
+        IReadOnlyDictionary<NavStand, StandBlock> blocked, IReadOnlyList<UkStand>? ukStands, NavStand? keep = null)
+    {
+        bool Usable(NavStand s)
+        {
+            if (!s.IsParkable || !Fits(s, spanM) || blocked.ContainsKey(s)) return false;
+            if (UkStandAt(s, ukStands) is { } u && spanM is double span)
+            {
+                if (u.CodeLetter is char code && AircraftSizes.CodeLetter(span) > code) return false;
+                if (u.MaxWingspanM is double max && max * (1.0 + FitToleranceFraction) < span) return false;
+                if (span > 30 && u.Type != null && u.Type.Contains("BUSINESS", StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            return true;
+        }
+
+        if (keep != null && stands.Contains(keep) && Usable(keep)) return new StandPick(keep, UkStandAt(keep, ukStands)?.Identifier);
+        double half = (spanM ?? 0) / 2.0;
+        var best = stands.Where(Usable)
+            .OrderBy(s => KindRank(s, spanM, cargo))
+            .ThenBy(s => string.IsNullOrWhiteSpace(s.AirlineCodes) ? 0 : 1)
+            .ThenBy(s => spanM == null ? 0 : Math.Floor((s.RadiusM - half) / 3.0))   // tightest fit, in 3 m steps
+            .ThenBy(s => StableHash(seed + "|" + s.Identity))
+            .FirstOrDefault();
+        return best == null ? null : new StandPick(best, UkStandAt(best, ukStands)?.Identifier);
+    }
+
+    private static int KindRank(NavStand s, double? spanM, bool cargo)
+    {
+        if (spanM is double span && span < SmallAircraftSpanM)
+            return s.IsGaRamp ? 0 : s.IsGate ? 1 : 2;
+        if (cargo)
+            return s.IsCargo ? 0 : s.IsGate && !s.HasJetway ? 1 : s.IsGaRamp ? 2 : 3;
+        return s.IsGate && s.HasJetway ? 0 : s.IsGate ? 1 : s.IsGaRamp ? 2 : 3;
+    }
+
+    /// <summary>The stand the aircraft is standing on: within that stand's radius (plus 5 m), nearest first.</summary>
+    public static NavStand? StandAt(IReadOnlyList<NavStand> stands, double lat, double lon) =>
+        stands.Where(s => s.IsParkable)
+            .Select(s => (s, m: Metres(lat, lon, s.Latitude, s.Longitude)))
+            .Where(x => x.m <= x.s.RadiusM + 5).OrderBy(x => x.m).Select(x => x.s).FirstOrDefault();
+
+    /// <summary>
+    /// The pilot's own VATSIM connection, told by position (the FS Airlines flight number need not be the VATSIM
+    /// callsign): the one pilot within 1 nm of the sim's aircraft, at a similar altitude when airborne. Two or more
+    /// candidates (a busy apron) is not an answer, so nothing is excluded or assigned on a guess.
+    /// </summary>
+    public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround)
+    {
+        var near = (pilots ?? Enumerable.Empty<VatsimPilot>())
+            .Where(p => Metres(p.Latitude, p.Longitude, lat, lon) <= (onGround ? OwnAircraftGroundMetres : 1852)
+                        && (onGround || Math.Abs(p.AltitudeFt - altitudeFt) <= 1000))
+            .Take(2).ToList();
+        return near.Count == 1 ? near[0].Callsign : null;
+    }
+
+    public static double Metres(double lat1, double lon1, double lat2, double lon2)
+    {
+        double r = Math.PI / 180;
+        double dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+        double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(lat1 * r) * Math.Cos(lat2 * r) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return 6371000 * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+    }
+
+    /// <summary>FNV-1a: the same everywhere and on every run (string.GetHashCode is randomised per process).</summary>
+    internal static uint StableHash(string s)
+    {
+        uint h = 2166136261;
+        foreach (char c in s) { h ^= c; h *= 16777619; }
+        return h;
+    }
+}
