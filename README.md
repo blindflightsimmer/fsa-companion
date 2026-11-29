@@ -175,35 +175,34 @@ The buttons are:
 - **Refresh**;
 - **Cancel booking**: FS Airlines charges a fine. If you loaded packages onto the aircraft, you are offered the chance to unload them first.
 
-Once you press Fly! in the client, **Plan in SimBrief**, **Load packages for this flight**, **Unload my packages** and **Cancel booking** are hidden, since they belong before the flight. They come back if you abort the flight, when it ends, or if the client closes mid-flight.
+Once you press Fly! in the client, **Plan in SimBrief**, **Load packages for this flight** and **Unload my packages** are hidden, since they belong before the flight, and the Booked flight and Briefing lists give way to the In flight list (see [Flying](#flying)). They come back if you abort the flight, when it ends, or if the client closes mid-flight.
 
 When the FSAirlines client is open, its page appears below these: see [The client's page](#the-clients-page).
 
 #### Flying
 
-Once you press Fly!, the Flight tab answers one question: how is the flight going? The **Status** box says it in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available. Once you have landed, it starts with your touchdown rate as FS Airlines recorded it, for example *"Touchdown 497 feet per minute. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far."* That stays at the top until the report is uploaded, even if the client's window stops showing it after you set the parking brake. Then **Last flight** has it.
+Once you press Fly!, the Flight tab answers one question: how is the flight going? It is laid out for that, from the top:
 
-Below it:
-
-- **In flight**: a short list, one line each:
-  - first, your arrival stand once it has been picked, 200 nautical miles out, for example *"Arrival stand at EKCH: A 14, Gate Medium with jetway, free on VATSIM at 15:20 UTC."* Once you have parked, it says *"At stand A 14."*, naming whichever stand you actually stopped on;
-  - once you have landed, the policy check (see [The airline's policy](#the-airlines-policy));
-  - your touchdown rate as FS Airlines recorded it, saying *"A hard landing"* above 600 feet per minute. If the flight must not be submitted, the next line says the client will be exited;
-  - where FS Airlines' live map shows you, for example *"Live map: FS Airlines shows you over Russia, 50 nautical miles south-east of Irkutsk"*. The map updates every minute or two, so it can be a little behind;
-  - the airline's other pilots in the air, nearest first, each with their distance and direction from your aircraft, for example *"Also flying: Robin Kipp, BVI3480, Boston to Hong Kong, 1,240 nautical miles north-east of you"*. After five, the rest are counted, and the [Live flights](#live-flights) tab has them all;
+- **In flight**: a short list, one line each, in this order:
   - the phase the client has recorded, such as Climb or Cruise;
-  - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
-  - the last three warnings FSA Companion gave you, newest first, with how long ago;
   - your destination with its distance and bearing (or the airport you are diverting to);
+  - your arrival stand once it has been picked, 200 nautical miles out, for example *"Arrival stand at EKCH: A 14, Gate Medium with jetway, free on VATSIM at 15:20 UTC."*;
   - the fuel on board;
   - the sim rate, only when it is above 1, with the route's limit;
-  - a reminder once End flight is available.
+  - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
+  - the last three warnings FSA Companion gave you, newest first, with how long ago;
+  - the booking: the flight and its two airports, the scheduled arrival and departure in UTC with the block time, the aircraft and its registration, passengers and cargo, and the packages on board;
+  - where FS Airlines' live map shows you, for example *"Live map: FS Airlines shows you over Russia, 50 nautical miles south-east of Irkutsk"*. The map updates every minute or two, so it can be a little behind;
+  - the airline's other pilots in the air, nearest first, each with their distance and direction from your aircraft, for example *"Also flying: Robin Kipp, BVI3480, Boston to Hong Kong, 1,240 nautical miles north-east of you"*. After five, the rest are counted, and the [Live flights](#live-flights) tab has them all.
+
+  Once you have landed, what the landing settled moves to the top: the policy check (see [The airline's policy](#the-airlines-policy)), your touchdown rate as FS Airlines recorded it (saying *"A hard landing"* above 600 feet per minute; if the flight must not be submitted, the next line says the client will be exited), then your stand and a reminder once End flight is available. Once you have parked, the stand line says *"At stand A 14."*, naming whichever stand you actually stopped on.
 
   Distance, fuel and sim rate come from the simulator, the rest from the client. Fuel and weights, here and everywhere else in FSA Companion, are in the unit your FS Airlines account uses, kilograms or pounds, the same as the client's own pages. The touchdown rate is read from the client's own log, the same figure the report uses. The line you are on is not rewritten while you read it; it updates when you move off it.
 
   If you restart FSA Companion during a flight, it reads the flight so far back from the client's log, so your touchdown rate, phase and penalties are still there. It does this only when the FS Airlines website shows your flight in progress.
 - **Flight actions**: the client's buttons, with End flight, Divert! and High Speed Approved first and Exit last. A question the client asks appears first, with its buttons.
-- **Booked flight** and **Briefing**, with their buttons, so the frequencies and runways are still to hand.
+- **Status**: the flight in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available. Once you have landed, it starts with your touchdown rate as FS Airlines recorded it, for example *"Touchdown 497 feet per minute. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far."* That stays until the report is uploaded, even if the client's window stops showing it after you set the parking brake. Then **Last flight** has it.
+- The flight's buttons: **Briefing** opens the briefing (frequencies, runways, weights) in a window of its own; Escape closes it. **Brief me**, **Weather at both airports** (the two reports open in a window while you are flying), **Suggest landing runway**, **Refresh** and **Cancel booking** are there as before.
 
 The client's own Flying page is not shown: its speeds, altitudes and gear are what your aircraft already tells you. The ready list and your pilot details are hidden until the flight is over. If the client moves to another page during the flight, such as Divert or the report, that page appears in full, because you work it: see [The client's page](#the-clients-page).
 
@@ -301,7 +300,7 @@ FSA Companion suggests a stand your booked aircraft fits, at the departure airpo
 
 **Departure.** The stand is a line in **Booked flight**, there before you load in or press Fly!, for example *"Departure stand: L 407, Gate Medium with jetway, free on VATSIM."* It is checked against VATSIM again each time FSA Companion starts and each time the booking is refreshed (at most once a minute). The same stand stays unless someone takes it. Then you hear the new one, for example *"Your departure stand L 407 at EIDW is now occupied by EIN123. New departure stand: L 409, Gate Medium with jetway, free on VATSIM."* Once you have loaded in parked on a stand at the departure airport, there is nothing to suggest, and the line says *"Departure stand: you are parked at L 407 at EIDW."*
 
-**Arrival.** 200 nautical miles from your destination, or from the airport you are diverting to, FSA Companion picks a stand and says it, for example *"Arrival stand at Kastrup, EKCH: A 14, Gate Medium with jetway, free on VATSIM."* It checks again as you descend through 10,000 feet. If the stand has been taken, you hear *"Your arrival stand A 14 is now occupied by SAS213. New arrival stand: …"*. If it is still free, you hear nothing. If you are connected to VATSIM at a UK destination and VATSIM UK has assigned your callsign a stand, that is your stand, for example *"VATSIM UK has assigned you stand 509 at Heathrow, EGLL."* The stand leads the **In flight** list. Once you park, the line changes to *"At stand A 14."*
+**Arrival.** 200 nautical miles from your destination, or from the airport you are diverting to, FSA Companion picks a stand and says it, for example *"Arrival stand at Kastrup, EKCH: A 14, Gate Medium with jetway, free on VATSIM."* It checks again as you descend through 10,000 feet. If the stand has been taken, you hear *"Your arrival stand A 14 is now occupied by SAS213. New arrival stand: …"*. If it is still free, you hear nothing. If you are connected to VATSIM at a UK destination and VATSIM UK has assigned your callsign a stand, that is your stand, for example *"VATSIM UK has assigned you stand 509 at Heathrow, EGLL."* The stand is in the **In flight** list, under your destination. Once you park, the line changes to *"At stand A 14."*
 
 Both can be turned off on the General tab of Settings.
 

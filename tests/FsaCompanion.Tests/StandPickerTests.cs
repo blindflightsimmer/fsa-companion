@@ -230,10 +230,16 @@ public class StandPickerTests
     }
 
     [Fact]
-    public void The_arrival_stand_leads_the_in_flight_list()
+    public void The_arrival_stand_follows_the_destination_in_the_air_and_the_touchdown_once_landed()
     {
         var input = new FsaInFlightInput("BVI100", "EIDW", "EKCH", "Cruise", Array.Empty<string>(), Array.Empty<(DateTime, string)>(),
             "EKCH", "Copenhagen", 150, 90, null, null, null, null, false, null, DateTime.UtcNow, Stand: "Arrival stand at EKCH: Gate C 32, Gate Medium.");
-        Assert.Equal("Arrival stand at EKCH: Gate C 32, Gate Medium.", FsaInFlight.Lines(input)[0]);
+        var lines = FsaInFlight.Lines(input);
+        Assert.StartsWith("Phase: ", lines[0]);
+        Assert.StartsWith("Destination Copenhagen", lines[1]);
+        Assert.Equal("Arrival stand at EKCH: Gate C 32, Gate Medium.", lines[2]);
+        var landed = FsaInFlight.Lines(input with { Phase = "Landed", TouchdownFpm = -300 });
+        Assert.StartsWith("Touchdown 300", landed[0]);
+        Assert.Equal("Arrival stand at EKCH: Gate C 32, Gate Medium.", landed[1]);
     }
 }

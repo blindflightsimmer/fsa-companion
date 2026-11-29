@@ -41,9 +41,9 @@ public class FsaInFlightTests
         Assert.Equal(new[]
         {
             "Phase: Cruise",
-            "Penalties and events: none so far",
             "Destination Halifax Stanfield (CYHZ): 123 nautical miles, bearing 045 degrees true",
             "Fuel on board: 5,433 kg",
+            "Penalties and events: none so far",
         }, FsaInFlight.Lines(Input()));
     }
 
@@ -55,12 +55,12 @@ public class FsaInFlightTests
             (Now.AddMinutes(-40), "w1"), (Now.AddMinutes(-20), "w2"), (Now.AddMinutes(-5), "w3"), (Now.AddSeconds(-10), "w4"),
         };
         var lines = FsaInFlight.Lines(Input(penalties: new[] { "Hard landing", "Low altitude" }, warnings: warnings));
-        Assert.Equal("Penalties and events so far: 2", lines[1]);
-        Assert.Equal("Penalty or event 1: Hard landing", lines[2]);
-        Assert.Equal("Penalty or event 2: Low altitude", lines[3]);
-        Assert.Equal("Warning just now: w4", lines[4]);
-        Assert.Equal("Warning 5 minutes ago: w3", lines[5]);
-        Assert.Equal("Warning 20 minutes ago: w2", lines[6]);
+        Assert.Equal("Penalties and events so far: 2", lines[3]);
+        Assert.Equal("Penalty or event 1: Hard landing", lines[4]);
+        Assert.Equal("Penalty or event 2: Low altitude", lines[5]);
+        Assert.Equal("Warning just now: w4", lines[6]);
+        Assert.Equal("Warning 5 minutes ago: w3", lines[7]);
+        Assert.Equal("Warning 20 minutes ago: w2", lines[8]);
         Assert.DoesNotContain(lines, l => l.Contains("w1"));
     }
 
@@ -86,8 +86,8 @@ public class FsaInFlightTests
     {
         var lines = FsaInFlight.Lines(Input(touchdown: -650, endFlight: true, problem: "Could not read the FS Airlines client's window."));
         Assert.Equal("Touchdown 650 feet per minute, as FS Airlines recorded it. A hard landing", lines[0]);
-        Assert.Equal("Phase: Cruise", lines[1]);
-        Assert.Contains(lines, l => l.StartsWith("End flight is available"));
+        Assert.StartsWith("End flight is available", lines[1]);   // once landed, what the pilot does next leads
+        Assert.Equal("Phase: Cruise", lines[2]);
         Assert.Equal("The client's screen could not be read (Could not read the FS Airlines client's window), so penalties come from its log only.", lines[^1]);
         Assert.Equal("Touchdown 230 feet per minute, as FS Airlines recorded it", FsaInFlight.Lines(Input(touchdown: -230))[0]);
     }
@@ -125,7 +125,17 @@ public class FsaInFlightTests
     [Fact]
     public void A_diversion_names_the_new_airport()
     {
-        Assert.StartsWith("Diverting to Elsewhere (CYQM)", FsaInFlight.Lines(Input(dest: "CYQM"))[2]);
+        Assert.StartsWith("Diverting to Elsewhere (CYQM)", FsaInFlight.Lines(Input(dest: "CYQM"))[1]);
+    }
+
+    [Fact]
+    public void In_the_air_the_booking_facts_follow_the_live_figures()
+    {
+        var booking = new[] { "Flight BVI3479: Boston to Halifax", "Passengers 120, cargo 800 kg" };
+        var lines = FsaInFlight.Lines(Input(penalties: new[] { "Low altitude" }) with { Booking = booking });
+        Assert.Equal("Phase: Cruise", lines[0]);
+        int penalty = lines.IndexOf("Penalty or event 1: Low altitude");
+        Assert.Equal(booking, lines.Skip(penalty + 1).Take(2));
     }
 
     private const string L = "2026-11-28 - 14:00:00 Debug: ";

@@ -237,7 +237,7 @@ public sealed partial class FsAirlinesForm : Form
     private void UpdateInFlight(string? screenProblem)
     {
         if (_svc.Booked is not { } b) return;
-        var input = _svc.InFlight(b, screenProblem);
+        var input = _svc.InFlight(b, screenProblem) with { Booking = BookingFacts(b) };
         var lines = FsaInFlight.Lines(input);
         // the line the pilot is on is not rewritten while it is about the same thing (the screen reader would read
         // it again every poll); it refreshes when they move off it
@@ -590,19 +590,25 @@ public sealed partial class FsAirlinesForm : Form
     private readonly DisplayListBox _readyList = List("Ready list", 120);
     private readonly Label _readyHeading = Heading("Ready list");
     private readonly DisplayListBox _briefingList = List("Briefing", 260);
+    private readonly Label _bookedHeading = Heading("Booked flight");
+    private readonly Label _briefingHeading = Heading("Briefing (from the FS Airlines website)");
+    /// <summary>In the air the booked flight and briefing lists give way to the In flight list; this opens the briefing.</summary>
+    private readonly Button _detailsButton = new() { Text = "Briefin&g", AutoSize = true, Visible = false };
     private FsaBriefing? _briefing;
 
     /// <summary>The booked (or flying) flight: its details, the ready list, the briefing and its buttons.</summary>
     private void BuildBookedPanel(FlowLayoutPanel col)
     {
-        col.Controls.Add(Heading("Booked flight"));
+        col.Controls.Add(_bookedHeading);
         col.Controls.Add(_flightList);
         col.Controls.Add(_readyHeading);
         col.Controls.Add(_readyList);
-        col.Controls.Add(Heading("Briefing (from the FS Airlines website)"));
+        col.Controls.Add(_briefingHeading);
         col.Controls.Add(_briefingList);
         var buttons = Row();
         Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
+        buttons.Controls.Add(_detailsButton);
+        _detailsButton.Click += (_, _) => ShowDetails();
         buttons.Controls.Add(B("&Brief me", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
         buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
@@ -622,13 +628,13 @@ public sealed partial class FsAirlinesForm : Form
         buttons.Controls.Add(_startClientButton);
         _startClientButton.Click += (_, _) => StartClient();
         buttons.Controls.Add(B("&Refresh", RefreshFlightAsync));
-        buttons.Controls.Add(_cancelBookingButton = B("&Cancel booking", CancelAsync));
+        buttons.Controls.Add(B("&Cancel booking", CancelAsync));
         col.Controls.Add(buttons);
     }
 
     // the buttons that belong before Fly!: hidden while the flight is under way (ApplyStage), so the row holds only
     // what is any use in the air
-    private Button? _simBriefButton, _loadPackagesButton, _unloadPackagesButton, _cancelBookingButton;
+    private Button? _simBriefButton, _loadPackagesButton, _unloadPackagesButton;
 
     /// <summary>Shown while the client is closed (an aborted flight needs it back to be continued or deleted).</summary>
     private readonly Button _startClientButton = new()
@@ -805,8 +811,45 @@ public sealed partial class FsAirlinesForm : Form
         lines.Add($"METAR {b.Dep}: {(dep.Ok && dep.Data?.Length > 0 ? dep.Data : "not available")}");
         lines.Add($"METAR {b.Arr}: {(arr.Ok && arr.Data?.Length > 0 ? arr.Data : "not available")}");
         _flightList.SetLines(lines);
+        if (!_flightList.Visible)
+        {
+            // in the air the booked flight list is folded away: the two reports in a window of their own
+            ShowLines($"Weather at {b.Dep} and {b.Arr}", "Weather", lines.Skip(lines.Count - 2).ToList());
+            return;
+        }
         _flightList.Focus();
         _flightList.SelectedIndex = lines.Count - 2;
+    }
+
+    /// <summary>The briefing in a window of its own (the Briefing button, in the air, where the list is folded away).</summary>
+    private void ShowDetails()
+    {
+        var lines = _briefingList.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
+        if (lines.Count == 0) { SayResult("No briefing yet."); return; }
+        ShowLines("Briefing", _briefingList.AccessibleName ?? "Briefing", lines);
+    }
+
+    /// <summary>The booking's facts for the In flight list, which stands in for the Booked flight list in the air:
+    /// the route, the scheduled times, the aircraft and the load.</summary>
+    private List<string> BookingFacts(FsaBookedFlight b)
+    {
+        var db = _svc.Airports;
+        var facts = new List<string>
+        {
+            $"Flight {(b.IsCharter ? "charter" : b.Number)}: {FsAirlinesService.AirportName(db, b.Dep)} to {FsAirlinesService.AirportName(db, b.Arr)}",
+        };
+        if (b.Route is { } rt)
+            facts.Add($"Scheduled arrival {Hhmm(rt.ArrTime)} UTC (departure {Hhmm(rt.DepTime)}, block time {Duration(rt.DurationMinutes)})");
+        if (b.Aircraft is { } ac) facts.Add($"Aircraft {_svc.TypeName(ac)}, {ac.Registration}");
+        facts.Add(FormattableString.Invariant($"Passengers {b.Passengers}, cargo {FsaWeight.Text(b.CargoKg)}"));
+        if (_onBoardFor == b.AircraftId && _onBoardLine != null) facts.Add(_onBoardLine);
+        return facts;
+    }
+
+    private void ShowLines(string title, string listName, IReadOnlyList<string> lines)
+    {
+        using var dlg = new FsaNoticeDialog(title, listName, lines);
+        dlg.ShowDialog(this);
     }
 
     private async Task PlanInSimBriefAsync()

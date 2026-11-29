@@ -13,7 +13,9 @@ namespace FsaCompanion.Services;
 /// <param name="ScreenProblem">Why the client's window could not be read, or null.</param>
 /// <param name="RuleNote">What the airline's never-submit rule is doing about this flight, or null.</param>
 /// <param name="PolicyCheck">The after-landing policy check (<see cref="FsaPolicy.Check"/>), or null before there is anything to judge.</param>
-/// <param name="Stand">The arrival stand (<see cref="StandAdvisor.ArrivalLine"/>), or "At stand X." once parked; first in the list.</param>
+/// <param name="Stand">The arrival stand (<see cref="StandAdvisor.ArrivalLine"/>), or "At stand X." once parked.</param>
+/// <param name="Booking">The booking's facts (route, scheduled arrival, aircraft, load): the Booked flight list's
+/// useful lines, which the In flight view replaces in the air. Listed after the live figures.</param>
 public sealed record FsaInFlightInput(
     string Flight,
     string Dep,
@@ -36,7 +38,8 @@ public sealed record FsaInFlightInput(
     string? PolicyCheck = null,
     string? LiveMap = null,
     IReadOnlyList<string>? OthersFlying = null,
-    string? Stand = null);
+    string? Stand = null,
+    IReadOnlyList<string>? Booking = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -88,27 +91,27 @@ public static class FsaInFlight
         _ => $"{n} penalties or events so far.",
     };
 
+    /// <summary>
+    /// The In flight list, in the order a pilot wants it. In the air: the phase, where the flight is going and how
+    /// far, the arrival stand, fuel, a raised sim rate, what has been recorded against the flight, the booking's
+    /// facts, then the airline (the live map, other pilots). Once landed, what the landing settled leads (the
+    /// policy check, the touchdown, the rule's note) with the stand and End flight straight after, because those
+    /// are what the pilot does next. The never-submit rule's note leads in the air too: it is an alert.
+    /// </summary>
     public static List<string> Lines(FsaInFlightInput i)
     {
         var lines = new List<string>();
-        if (i.Stand != null) lines.Add(i.Stand);                              // the arrival stand leads (the pilot's ask)
-        if (i.PolicyCheck != null) lines.Add(i.PolicyCheck);                  // the policy first: the after-landing check, done
-        if (i.TouchdownFpm is int) lines.Add(Touchdown(i, recorded: true));
+        bool landed = i.TouchdownFpm is int;
+        if (i.PolicyCheck != null) lines.Add(i.PolicyCheck);
+        if (landed) lines.Add(Touchdown(i, recorded: true));
         if (i.RuleNote != null) lines.Add(i.RuleNote);
-        // where FS Airlines' public map shows the flight, and who else from the airline is up (the Live flights tab)
-        if (i.LiveMap != null) lines.Add(i.LiveMap);
-        if (i.OthersFlying != null) lines.AddRange(i.OthersFlying);
-        lines.Add("Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase));
-
-        if (i.Penalties.Count == 0) lines.Add("Penalties and events: none so far");
-        else
+        if (landed)
         {
-            lines.Add($"Penalties and events so far: {i.Penalties.Count}");
-            for (int n = 0; n < i.Penalties.Count; n++) lines.Add($"Penalty or event {n + 1}: {i.Penalties[n]}");
+            if (i.Stand != null) lines.Add(i.Stand);
+            if (i.EndFlightAvailable) lines.Add(EndFlightLine);
         }
 
-        foreach (var (utc, text) in i.Warnings.Reverse().Take(MaxWarningsShown))
-            lines.Add($"Warning {Ago(i.NowUtc - utc)}: {text}");
+        lines.Add("Phase: " + (string.IsNullOrWhiteSpace(i.Phase) ? "not reported by the client yet" : i.Phase));
 
         string where = (SameIcao(i.DestIcao, i.Arr) ? "Destination " : "Diverting to ") + i.DestName;
         if (i.DistanceNm is double d)
@@ -117,6 +120,7 @@ public static class FsaInFlight
             if (i.BearingTrue is double b) where += string.Create(CultureInfo.InvariantCulture, $", bearing {Math.Round(b) % 360:000} degrees true");
         }
         lines.Add(where);
+        if (!landed && i.Stand != null) lines.Add(i.Stand);
 
         if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {FsaWeight.Text(f)}"));
 
@@ -128,13 +132,30 @@ public static class FsaInFlight
             lines.Add(rate);
         }
 
-        if (i.EndFlightAvailable)
-            lines.Add("End flight is available: once parked with the parking brake set, press End flight in Flight actions.");
+        if (i.Penalties.Count == 0) lines.Add("Penalties and events: none so far");
+        else
+        {
+            lines.Add($"Penalties and events so far: {i.Penalties.Count}");
+            for (int n = 0; n < i.Penalties.Count; n++) lines.Add($"Penalty or event {n + 1}: {i.Penalties[n]}");
+        }
+
+        foreach (var (utc, text) in i.Warnings.Reverse().Take(MaxWarningsShown))
+            lines.Add($"Warning {Ago(i.NowUtc - utc)}: {text}");
+
+        if (i.Booking != null) lines.AddRange(i.Booking);
+
+        // where FS Airlines' public map shows the flight, and who else from the airline is up (the Live flights tab)
+        if (i.LiveMap != null) lines.Add(i.LiveMap);
+        if (i.OthersFlying != null) lines.AddRange(i.OthersFlying);
+
+        if (!landed && i.EndFlightAvailable) lines.Add(EndFlightLine);
 
         if (i.ScreenProblem != null)
             lines.Add($"The client's screen could not be read ({i.ScreenProblem.TrimEnd('.')}), so penalties come from its log only.");
         return lines;
     }
+
+    private const string EndFlightLine = "End flight is available: once parked with the parking brake set, press End flight in Flight actions.";
 
     /// <summary>
     /// The penalties and events listed under "Penalties/Events:" on the client's Flying page, made speakable: the

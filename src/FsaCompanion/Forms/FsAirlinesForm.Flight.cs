@@ -167,24 +167,32 @@ public sealed partial class FsAirlinesForm
         _flightCol.SuspendLayout();
         // the ready list is about getting ready; while flying it has nothing to say
         _readyHeading.Visible = _readyList.Visible = !flying;
-        // planning, packages and cancelling belong before Fly!; in the air they only lengthen the row. They come back
-        // with an abort (IsFlying goes false) and when the client closes mid-flight (the booking may need cancelling)
+        // planning and packages belong before Fly!; in the air they only lengthen the row. They come back with an
+        // abort (IsFlying goes false) and when the client closes mid-flight
         bool underWay = flying && _svc.ClientRunning;
-        foreach (var btn in new[] { _simBriefButton, _loadPackagesButton, _unloadPackagesButton, _cancelBookingButton })
+        foreach (var btn in new[] { _simBriefButton, _loadPackagesButton, _unloadPackagesButton })
             if (btn != null) btn.Visible = !underWay;
+        // in the air the In flight list leads and carries the booking's facts; the briefing folds into a button
+        _bookedHeading.Visible = _flightList.Visible = _briefingHeading.Visible = _briefingList.Visible = !underWay;
+        _detailsButton.Visible = underWay;
         if (!flying && _inFlightView) SetInFlightView(false);   // the flight ended: the client's page shows in full again
         _bookPanel.Visible = !_hasFlight;
         _debriefPanel.Visible = !_hasFlight && _debriefShown;
         _bookedPanel.Visible = _hasFlight;
         _clientPanel.Visible = ClientPanelWanted();
         _startClientButton.Visible = !_svc.ClientRunning;
-        // flying: the client's page first (its controls are what the pilot needs then); otherwise the flight first
+        // flying: the client's page (the In flight list and its actions) at the very top, above the status; otherwise
+        // the flight first and the client's page after it
         int booked = _flightCol.Controls.GetChildIndex(_bookedPanel), client = _flightCol.Controls.GetChildIndex(_clientPanel);
-        if (flying && client > booked) _flightCol.Controls.SetChildIndex(_clientPanel, booked);
-        else if (!flying && client < booked) _flightCol.Controls.SetChildIndex(_bookedPanel, client);
+        if (flying && client != 0) _flightCol.Controls.SetChildIndex(_clientPanel, 0);
+        else if (!flying && client < booked) _flightCol.Controls.SetChildIndex(_clientPanel, booked);
         _flightCol.ResumeLayout();
         if (_hasFlight && _svc.Booked is { } b) _flightStatus.Text = BookedStatus(b);   // it names the client's state too
-        if (focused != null && !focused.Visible && _tabs.SelectedIndex == FlightTab) _flightStatus.Focus();
+        if (focused != null && !focused.Visible && _tabs.SelectedIndex == FlightTab)
+        {
+            if (_inFlightList.Visible) _inFlightList.Focus();
+            else _flightStatus.Focus();
+        }
     }
 
     private Control? DeepFocused()

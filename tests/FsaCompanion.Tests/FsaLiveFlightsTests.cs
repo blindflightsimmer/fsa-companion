@@ -272,16 +272,16 @@ public class FsaLiveFlightsTests
     }
 
     [Fact]
-    public void The_in_flight_list_carries_the_live_map_line_near_the_top()
+    public void The_in_flight_list_carries_the_live_map_line_after_the_flights_own_figures()
     {
         var input = new FsaInFlightInput("BVI3480", "KBOS", "VHHH", "Cruise", Array.Empty<string>(), Array.Empty<(DateTime, string)>(),
             "VHHH", "Hong Kong Intl (VHHH)", 1897, 160, null, null, null, null, false, null, DateTime.UtcNow,
             LiveMap: "Live map: FS Airlines shows you 46 nautical miles north of Irkutsk (UIII), Russia",
             OthersFlying: new[] { "Also flying: Gus Pacleb, CHARTER, Dallas-Ft Worth to Shanghai, 5 nautical miles east of you" });
         var lines = FsaInFlight.Lines(input);
-        Assert.Equal("Live map: FS Airlines shows you 46 nautical miles north of Irkutsk (UIII), Russia", lines[0]);
-        Assert.Equal("Also flying: Gus Pacleb, CHARTER, Dallas-Ft Worth to Shanghai, 5 nautical miles east of you", lines[1]);
-        Assert.StartsWith("Phase: ", lines[2]);
+        Assert.StartsWith("Phase: ", lines[0]);
+        Assert.Equal("Live map: FS Airlines shows you 46 nautical miles north of Irkutsk (UIII), Russia", lines[^2]);
+        Assert.Equal("Also flying: Gus Pacleb, CHARTER, Dallas-Ft Worth to Shanghai, 5 nautical miles east of you", lines[^1]);
     }
 
     [Fact]
