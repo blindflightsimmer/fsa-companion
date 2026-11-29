@@ -40,6 +40,21 @@ public class WebsitePageProbe(ITestOutputHelper output)
             }
             if (queries == "-") return;
         }
+        // FSA_PROBE_POST="query|k=v&k=v": posts one crew-centre form (CHANGES something: only when asked for)
+        if (Environment.GetEnvironmentVariable("FSA_PROBE_POST") is { Length: > 0 } post)
+        {
+            await signIn();
+            var http = (System.Net.Http.HttpClient)typeof(FsaWebsite).GetField("_http", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(web)!;
+            var parts = post.Split('|', 2);
+            var fields = parts[1].Split('&').Select(kv => kv.Split('=', 2)).Select(kv => new KeyValuePair<string, string>(kv[0], Uri.UnescapeDataString(kv.Length > 1 ? kv[1] : "")));
+            string url = $"https://www.fsairlines.net/crewcenter/index.php?{parts[0]}&status2=logged&va={FsaDefaults.VaId}&p={pilot}";
+            using var r = await http.PostAsync(url, new System.Net.Http.FormUrlEncodedContent(fields));
+            string text = await r.Content.ReadAsStringAsync();
+            string file = Path.Combine(dir, $"post{n++}.html");
+            File.WriteAllText(file, text);
+            output.WriteLine($"POST {parts[0]} -> {file} ({text.Length} chars)");
+            return;
+        }
         foreach (string q in queries.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             var task = (Task<(string? html, string? error)>)get.Invoke(web, new object[] { FsaDefaults.VaId, pilot, q, signIn })!;

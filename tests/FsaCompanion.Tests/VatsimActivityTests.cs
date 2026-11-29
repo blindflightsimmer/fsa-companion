@@ -112,4 +112,19 @@ public class VatsimActivityTests(ITestOutputHelper output)
         Assert.NotEmpty(busy!);
         foreach (var b in busy!.Take(12)) output.WriteLine(VatsimTraffic.Describe(b, i => i));
     }
+
+    [Fact]
+    public void The_transfer_quote_is_read_from_the_website_page()
+    {
+        // the answer to step 1, read live 2026-11-29 (ZS-BVI, HKJK to FACT)
+        const string page = "<h3>Destination</h3><form method='post'><table class='table_filled_sm'><tr><td>ICAO</td><td>FACT</td></tr><tr><td>City</td><td>Cape Town</td></tr>" +
+            "<tr><td>Distance</td><td>2217 nm</td></tr><tr><td>Transfer time</td><td>9.8 Hours</td></tr><tr><td>Standard Cost</td><td>18.816v$</tr><tr><td>Instant Transfer</td><td>75.264v$</tr>" +
+            "<tr><td>Transfer type</td><td><select name='instant_transfer'><option value='0'>Standard Transfer<option value='2'>Instant Transfer</select></tr></table>" +
+            "<input type='hidden' name='airport' value='FACT'><p><input type='submit' name='confirm' value='transfer'></p></form>";
+        Assert.Equal(new FsaAircraftTransferQuote("FACT", "Cape Town", 2217, 9.8, 18816, 75264), FsaAircraftTransferParser.Quote(page));
+        Assert.Null(FsaAircraftTransferParser.Quote("<p>Please choose destination airport</p>"));
+        Assert.Equal(1234567, FsaAircraftTransferParser.Money("1.234.567 v$"));
+        Assert.Equal("Transfer aircraft The transfer costs were 75.264v$.",
+            FsaAircraftTransferParser.MainText("<div id=\"MainText\"><h2>Transfer aircraft</h2><p>The transfer costs were 75.264v$.</p><div class='linkarea'>x"));
+    }
 }

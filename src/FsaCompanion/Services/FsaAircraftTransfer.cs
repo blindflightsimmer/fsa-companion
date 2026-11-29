@@ -1,0 +1,113 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>What moving an aircraft to an airport would take, as the website quotes it.</summary>
+public sealed record FsaAircraftTransferQuote(string Icao, string City, int DistanceNm, double Hours, long StandardCost, long InstantCost);
+
+/// <summary>
+/// Moving one of the airline's aircraft: the crew centre's Transfer Aircraft page (status=aircraft_transfer&amp;id=N,
+/// an airline admin page most BVI ranks have). Measured live 2026-11-29 on ZS-BVI (HKJK to FACT): step 1 posts the
+/// destination ("ap_select" from the airline's airports, or "airport" typed; submit "transfer"); the answer quotes the
+/// distance, the transfer time, the standard and the instant cost ("18.816v$" — the dot is a thousands separator) and
+/// offers "instant_transfer" 0 (standard) or 2 (instant), with "airport" hidden and submit "confirm". Step 1 changes
+/// nothing; step 2 does the transfer.
+/// </summary>
+public sealed partial class FsaWebsite
+{
+    public async Task<(FsaAircraftTransferQuote? quote, string? error)> QuoteAircraftTransferAsync(int vaId, int pilotId, int aircraftId, string icao, Func<Task<bool>> signIn)
+    {
+        string query = "status=aircraft_transfer&id=" + aircraftId.ToString(CultureInfo.InvariantCulture);
+        var (page, error) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);   // also signs in
+        if (page == null) return (null, error);
+        if (!page.Contains("name=\"transfer\"", StringComparison.Ordinal) && !page.Contains("name='transfer'", StringComparison.Ordinal))
+            return (null, FsaAircraftTransferParser.Problem(page) ?? "FS Airlines did not offer to transfer this aircraft (your rank may not allow it)");
+        try
+        {
+            string html = await PostAsync(CrewUrl(vaId, pilotId, query), new Dictionary<string, string>
+            {
+                ["ap_select"] = "", ["airport"] = icao.ToUpperInvariant(), ["transfer"] = "transfer",
+            }).ConfigureAwait(false);
+            return FsaAircraftTransferParser.Quote(html) is { } q
+                ? (q, null)
+                : (null, FsaAircraftTransferParser.Problem(html) ?? "FS Airlines did not quote the transfer");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Warn("fsairlines", $"aircraft transfer quote: {ex.Message}");
+            return (null, "The FS Airlines website could not be reached");
+        }
+    }
+
+    /// <summary>Step 2: the transfer itself, standard or instant. The answer's words are returned; whether the aircraft
+    /// moved is checked by the caller against the fleet list.</summary>
+    public async Task<(bool sent, string message)> ConfirmAircraftTransferAsync(int vaId, int pilotId, int aircraftId, string icao, bool instant, Func<Task<bool>> signIn)
+    {
+        string query = "status=aircraft_transfer&id=" + aircraftId.ToString(CultureInfo.InvariantCulture);
+        try
+        {
+            string html = await PostAsync(CrewUrl(vaId, pilotId, query), new Dictionary<string, string>
+            {
+                ["instant_transfer"] = instant ? "2" : "0", ["airport"] = icao.ToUpperInvariant(), ["confirm"] = "transfer",
+            }).ConfigureAwait(false);
+            string words = FsaAircraftTransferParser.MainText(html);
+            Log.Info("fsairlines", $"aircraft transfer {aircraftId} to {icao} ({(instant ? "instant" : "standard")}): {words[..Math.Min(300, words.Length)]}");
+            return (true, words);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Warn("fsairlines", $"aircraft transfer: {ex.Message}");
+            return (false, "The FS Airlines website could not be reached");
+        }
+    }
+}
+
+/// <summary>Pure: reading the Transfer Aircraft pages.</summary>
+public static class FsaAircraftTransferParser
+{
+    public static FsaAircraftTransferQuote? Quote(string html)
+    {
+        if (!html.Contains("instant_transfer", StringComparison.Ordinal)) return null;
+        string? Cell(string label)
+        {
+            var m = Regex.Match(html, $@"<td>\s*{Regex.Escape(label)}\s*</td>\s*<td>(.*?)</(?:td|tr)>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            return m.Success ? WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value, "<[^>]+>", "")).Trim() : null;
+        }
+        string icao = Cell("ICAO") ?? "";
+        if (icao.Length < 3) return null;
+        int nm = int.TryParse(Regex.Match(Cell("Distance") ?? "", @"\d+").Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ? d : 0;
+        double hours = double.TryParse(Regex.Match(Cell("Transfer time") ?? "", @"[\d.]+").Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double h) ? h : 0;
+        return new FsaAircraftTransferQuote(icao, Cell("City") ?? "", nm, hours, Money(Cell("Standard Cost")), Money(Cell("Instant Transfer")));
+    }
+
+    /// <summary>"18.816v$" or "1,234,567 v$" as a whole number: the website separates thousands with dots.</summary>
+    public static long Money(string? text)
+    {
+        string digits = Regex.Replace(Regex.Match(text ?? "", @"[\d.,]+").Value, @"[.,]", "");
+        return long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : 0;
+    }
+
+    /// <summary>The page's own message when it refuses (an error or notice box), or null.</summary>
+    public static string? Problem(string html)
+    {
+        var m = Regex.Match(html, @"class=['""](?:error|errorMessage|alert|warning|notice)[^'""]*['""][^>]*>(.*?)</(?:div|p|span|td)>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!m.Success) return null;
+        string t = WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value, "<[^>]+>", " ")).Trim();
+        return t.Length > 0 ? Regex.Replace(t, @"\s+", " ") : null;
+    }
+
+    /// <summary>The page's main content as plain text (for the log and for showing a refusal).</summary>
+    public static string MainText(string html)
+    {
+        int i = html.IndexOf("id=\"MainText\"", StringComparison.Ordinal);
+        int j = html.IndexOf("<div class='linkarea'", StringComparison.Ordinal);
+        if (i >= 0) i = html.IndexOf('>', i) + 1;
+        string main = i > 0 ? html[i..(j > i ? j : html.Length)] : html;
+        main = Regex.Replace(main, @"<script.*?</script>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        return Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(main, "<[^>]+>", " ")), @"\s+", " ").Trim();
+    }
+}

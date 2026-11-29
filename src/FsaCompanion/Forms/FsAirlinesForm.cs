@@ -1232,14 +1232,18 @@ public sealed partial class FsAirlinesForm : Form
         bool trainingAircraftOnly = false)
     {
         var acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
-        if (!acs.Ok || acs.Data is not { Count: > 0 } aircraft)
+        if (!acs.Ok || acs.Data is not { Count: > 0 })
         {
             bool none = acs.Ok || acs.Status == "NOT FOUND";
-            if (none && !trainingAircraftOnly && await OfferAircraftMoveAsync(route.Dep, route.Arr, $"No aircraft is available at {route.Dep} for {route.Number}."))
-                return false;
-            SayResult(lead + (none ? $"No aircraft is available for {route.Number}." : acs.Explain()));
-            return false;
+            if (!none) { SayResult(lead + acs.Explain()); return false; }
+            // none free there: offer to move one of the airline's aircraft, then carry on with it
+            var (handled, arrived) = trainingAircraftOnly ? (false, null) : await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is available at {route.Dep} for {route.Number}.");
+            if (arrived == null) { if (!handled) SayResult(lead + $"No aircraft is available for {route.Number}."); return false; }
+            using (FsaCallGate.Fresh()) acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
+            if (!acs.Ok || acs.Data is not { Count: > 0 }) { SayResult(lead + $"{arrived.Registration} is at {route.Dep}, but FS Airlines does not offer it for {route.Number} yet. Try booking again in a moment."); return false; }
+            preferAircraftId = arrived.Id;
         }
+        var aircraft = acs.Data!;
         if (trainingAircraftOnly)
         {
             // a training flight is flown in the training fleet (the airline's rule): only those are offered
@@ -1461,6 +1465,22 @@ public sealed partial class FsAirlinesForm : Form
             _charterDest.Focus();
         };
         buttons.Controls.Add(charterThis);
+        // move the aircraft itself (the website's Transfer Aircraft: instant or standard), by default to where you are
+        var moveAircraft = new Button { Text = "Mo&ve this aircraft", AutoSize = true };
+        moveAircraft.Click += async (_, _) =>
+        {
+            if (await CurrentAircraftAsync() is not { } a) return;
+            string here = _svc.Pilot?.Location ?? "";
+            string? to = FsaInputBox.Ask(this, $"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
+                Same(here, a.Location) ? "" : here);
+            if (string.IsNullOrWhiteSpace(to)) return;
+            to = to.Trim().ToUpperInvariant();
+            if (to.Length < 3 || _svc.Airports?.GetAirport(to) == null && to.Length != 4) { SayResult($"{to} is not an airport code."); return; }
+            if (await MoveAircraftToAsync(a, to) == null && !Same(a.Location, to)) return;
+            await LoadFleetAsync();   // the move refreshed the aircraft list: show it
+            _fleetList.Focus();
+        };
+        buttons.Controls.Add(moveAircraft);
         var details = new Button { Text = "Aircraft &details", AutoSize = true };
         details.Click += async (_, _) => await ShowAircraftDetailsAsync();
         buttons.Controls.Add(details);

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using FsaCompanion.Infrastructure;
 using FsaCompanion.Services;
 
@@ -223,9 +222,11 @@ public sealed partial class FsAirlinesForm
         if (_charterList.Count == 0)
         {
             string at = dep ?? _svc.Pilot?.Location ?? "your airport";
-            if (await OfferAircraftMoveAsync(at, dest, $"No aircraft can be chartered from {at}.")) return;
-            SayResult($"No aircraft can be chartered from {at} right now.");
-            return;
+            var (handled, arrived) = await OfferAircraftMoveAsync(at, null, dest, $"No aircraft can be chartered from {at}.");
+            if (arrived == null) { if (!handled) SayResult($"No aircraft can be chartered from {at} right now."); return; }
+            _charterPreselect = arrived.Id;
+            await LoadCharterAircraftAsync();
+            if (_charterList.Count == 0) { SayResult($"{arrived.Registration} is at {at}, but the charter list does not show it yet. Press Refresh charter aircraft list in a moment."); return; }
         }
         _charterAircraft.Focus();
         SayResult($"Charter to {Name(dest)} ready. Choose the aircraft and press Book charter.");
@@ -257,46 +258,76 @@ public sealed partial class FsAirlinesForm
     }
 
     /// <summary>
-    /// No aircraft free where the flight leaves: offers the airline's free aircraft that can fly it (nearest first) and
-    /// opens the chosen one's Transfer Aircraft page on the FS Airlines website with that airport to type in, where the
-    /// transfer (or instant transfer) is confirmed. True when a page was opened.
+    /// No aircraft free where the flight leaves: offers the airline's free aircraft that can fly it (the route allows its
+    /// type, it has the range; nearest first), asks the website what moving the chosen one costs, and offers the instant
+    /// transfer (there now) or the standard one (there in some hours), then moves it and checks it moved (the website's
+    /// aircraft list). Handled is true once the pilot was asked (nothing more to say); Arrived is the aircraft when it is
+    /// now at <paramref name="at"/>, so the booking can go on with it.
     /// </summary>
-    private async Task<bool> OfferAircraftMoveAsync(string at, string? to, string lead)
+    private async Task<(bool handled, FsaAircraft? arrived)> OfferAircraftMoveAsync(string at, FsaRoute? route, string? to, string lead)
     {
         var fleet = await _svc.FleetListAsync();
         var db = _svc.Airports;
-        if (fleet == null || db?.GetAirport(at) is not { } here) return false;
+        if (fleet == null || db?.GetAirport(at) is not { } here) return (false, null);
         double trip = to != null && db.GetAirport(to) is { } dest ? FlightDebrief.Metres(here.Latitude, here.Longitude, dest.Latitude, dest.Longitude) / 1852 : 0;
-        var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip))
+        var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)))
             .Select(a => (a, nm: db.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
             .OrderBy(x => x.nm).Take(30).ToList();
-        if (candidates.Count == 0) return false;
-        if (MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}?", "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return false;
-        using var pick = new FsaPickDialog($"Aircraft to move to {at}", "Aircraft",
-            candidates.Select(x => FormattableString.Invariant($"{_svc.TypeName(x.a)}, {x.a.Registration}, at {x.a.Location}{(x.nm < double.MaxValue ? $", {x.nm:N0} nautical miles away" : "")}, condition {x.a.Condition:0} percent")).ToList(),
-            "&Open its transfer page");
-        if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return false;
-        var ac = candidates[pick.ChosenIndex].a;
-        if (_svc.AircraftTransferPageUrl(ac.Id) is not { } url) return false;
-        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        SayResult($"Opened {ac.Registration}'s Transfer Aircraft page on the FS Airlines website. Type {at} as the ICAO code and choose the transfer there; then book again here.");
-        return true;
+        if (candidates.Count == 0) return (false, null);
+        if (MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}?", "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return (true, null);
+        FsaAircraft ac;
+        using (var pick = new FsaPickDialog($"Aircraft to move to {at}", "Aircraft",
+                   candidates.Select(x => FormattableString.Invariant($"{_svc.TypeName(x.a)}, {x.a.Registration}, at {Name(x.a.Location)}{(x.nm < double.MaxValue ? $", {x.nm:N0} nautical miles away" : "")}, condition {x.a.Condition:0} percent")).ToList(),
+                   "&Next"))
+        {
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return (true, null);
+            ac = candidates[pick.ChosenIndex].a;
+        }
+        return (true, await MoveAircraftToAsync(ac, at));
+    }
+
+    /// <summary>One aircraft to <paramref name="at"/>: the website's quote, instant (there now) or standard (there in
+    /// some hours), the move and the check that it moved; every outcome is spoken. The aircraft when it is now there.
+    /// Shared by the offers above and the Fleet tab's Move this aircraft.</summary>
+    private async Task<FsaAircraft?> MoveAircraftToAsync(FsaAircraft ac, string at)
+    {
+        if (Same(ac.Location, at)) { SayResult($"{ac.Registration} is already at {at}."); return ac; }
+        var (quote, error) = await _svc.QuoteAircraftTransferAsync(ac.Id, at);
+        if (quote == null) { SayResult($"{ac.Registration} cannot be moved: {error}."); return null; }
+        string hours = quote.Hours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        var choices = new List<string>
+        {
+            FormattableString.Invariant($"Instant transfer: {ac.Registration} is at {at} straight away, for {quote.InstantCost:N0} v$"),
+            FormattableString.Invariant($"Standard transfer: {ac.Registration} arrives in {hours} hours, for {quote.StandardCost:N0} v$"),
+        };
+        bool instant;
+        using (var how = new FsaPickDialog(FormattableString.Invariant($"Move {ac.Registration} from {ac.Location} to {at}, {quote.DistanceNm:N0} nautical miles"), "Transfer", choices, "&Move it"))
+        {
+            if (how.ShowDialog(this) != DialogResult.OK || how.ChosenIndex < 0) return null;
+            instant = how.ChosenIndex == 0;
+        }
+        var (ok, message) = await _svc.TransferAircraftAsync(ac, at, instant);
+        if (!ok) { SayResult(message + "."); return null; }
+        if (!instant) { SayResult($"{message}, in about {hours} hours. Book once it has arrived."); return null; }
+        SayResult(FormattableString.Invariant($"Moved {ac.Registration} to {Name(at)}, for {quote.InstantCost:N0} v$."));
+        return ac with { Location = at.ToUpperInvariant() };
     }
 }
 
 /// <summary>A one-line question with OK and Cancel.</summary>
 internal static class FsaInputBox
 {
-    public static string? Ask(IWin32Window owner, string title, string prompt)
+    public static string? Ask(IWin32Window owner, string title, string prompt, string initial = "")
     {
         using var f = new Form { Text = title, StartPosition = FormStartPosition.CenterParent, Size = new Size(460, 160), FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false };
         var label = new Label { Text = prompt, AutoSize = false, Dock = DockStyle.Top, Height = 40, Padding = new Padding(6) };
-        var box = new TextBox { Dock = DockStyle.Top, AccessibleName = prompt, CharacterCasing = CharacterCasing.Upper };
+        var box = new TextBox { Dock = DockStyle.Top, AccessibleName = prompt, CharacterCasing = CharacterCasing.Upper, Text = initial };
         var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
         f.Controls.Add(box); f.Controls.Add(label); f.Controls.Add(ok); f.Controls.Add(cancel);
         f.AcceptButton = ok; f.CancelButton = cancel;
-        f.Shown += (_, _) => box.Focus();
+        f.Shown += (_, _) => { box.Focus(); box.SelectAll(); };
         return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
     }
 }

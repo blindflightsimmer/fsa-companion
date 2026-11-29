@@ -1695,10 +1695,37 @@ public sealed class FsAirlinesService : IDisposable
     /// <summary>VATSIM's events and live traffic (VATSIM's public data, none of the FS Airlines allowance).</summary>
     public VatsimActivity Vatsim { get; } = new();
 
-    /// <summary>The crew centre's Transfer Aircraft page for one of the airline's aircraft (the pilot's website
-    /// sign-in in their browser), or null before the sign-in is known.</summary>
-    public string? AircraftTransferPageUrl(int aircraftId) =>
-        Pilot is { } p ? $"https://www.fsairlines.net/crewcenter/index.php?status=aircraft_transfer&id={aircraftId}&status2=logged&va={Credentials().vaId}&p={p.PilotId}" : null;
+    /// <summary>The website's quote for moving an aircraft to <paramref name="icao"/> (nothing changes yet).</summary>
+    public async Task<(FsaAircraftTransferQuote? quote, string? error)> QuoteAircraftTransferAsync(int aircraftId, string icao)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        return await Web.QuoteAircraftTransferAsync(Credentials().vaId, Pilot!.PilotId, aircraftId, icao, WebSignIn);
+    }
+
+    /// <summary>
+    /// Moves an aircraft (standard or instant), then checks with the website's aircraft list (no API) — or, without
+    /// it, the API's list read fresh — that it is there (instant) or on its way (standard). Ok only when confirmed.
+    /// </summary>
+    public async Task<(bool ok, string message)> TransferAircraftAsync(FsaAircraft aircraft, string icao, bool instant)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (false, login.Explain());
+        var (sent, words) = await Web.ConfirmAircraftTransferAsync(Credentials().vaId, Pilot!.PilotId, aircraft.Id, icao, instant, WebSignIn);
+        if (!sent) return (false, words);
+        List<FsaAircraft>? now;
+        using (FsaCallGate.Fresh()) now = await FleetListAsync(refresh: true);
+        var after = now?.FirstOrDefault(a => a.Id == aircraft.Id);
+        Api.Gate.Forget("getBookableAircraft");
+        if (after == null) return (false, $"FS Airlines was asked to move {aircraft.Registration}, but its aircraft list could not be read to check it");
+        bool there = string.Equals(after.Location, icao, StringComparison.OrdinalIgnoreCase);
+        bool going = !there && !after.FreeForBooking && after.StatusText.Contains("Transfer", StringComparison.OrdinalIgnoreCase);
+        if (instant ? there : there || going)
+            return (true, there ? $"{aircraft.Registration} is now at {icao}" : $"{aircraft.Registration} is on its way to {icao}");
+        string page = words.Length > 200 ? words[..200] : words;
+        return (false, $"{aircraft.Registration} is still at {after.Location}. FS Airlines said: {page}");
+    }
+
 
     /// <summary>Fleet name to fleet number; a name two fleets share is left out (its aircraft keep no number rather
     /// than the wrong one).</summary>
