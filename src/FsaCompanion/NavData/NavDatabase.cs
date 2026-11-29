@@ -122,6 +122,7 @@ public sealed class NavDatabase : IAirportDataProvider
                     Width = D(rd["width"]),
                     ILSFreq = freq,
                     ILSHasGlideslope = freq > 0 && rd["ils_gs"] is not DBNull && D(rd["ils_gs"]) > 0,
+                    GlideslopeAngleDeg = freq > 0 && rd["ils_gs"] is not DBNull ? D(rd["ils_gs"]) : 0,
                 });
             }
         }

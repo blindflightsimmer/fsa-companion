@@ -35,6 +35,13 @@ public sealed class SimConnectManager : IDisposable
         public double TotalWeightLbs;
         public double GearHandle;
         public double PressureAltitudeFt;
+        // the flight recorder's (FlightRecorder): added after the guard's own fields, in the same order as OnOpen's list
+        public double VerticalSpeedFpm;
+        public double BankDeg;
+        public double HeadingTrueDeg;
+        public double FlapsPercent;
+        public double GForce;
+        public double PitchDeg;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -126,6 +133,8 @@ public sealed class SimConnectManager : IDisposable
                 ("SIMULATION RATE", "number"), ("PLANE LATITUDE", "degrees"), ("PLANE LONGITUDE", "degrees"),
                 ("FUEL TOTAL QUANTITY WEIGHT", "pounds"), ("MAX GROSS WEIGHT", "pounds"),
                 ("TOTAL WEIGHT", "pounds"), ("GEAR HANDLE POSITION", "Bool"), ("PRESSURE ALTITUDE", "feet"),
+                ("VERTICAL SPEED", "feet per minute"), ("PLANE BANK DEGREES", "degrees"), ("PLANE HEADING DEGREES TRUE", "degrees"),
+                ("FLAPS HANDLE PERCENT", "percent"), ("G FORCE", "GForce"), ("PLANE PITCH DEGREES", "degrees"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);

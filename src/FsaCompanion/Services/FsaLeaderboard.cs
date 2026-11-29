@@ -12,7 +12,43 @@ namespace FsaCompanion.Services;
 /// </summary>
 public sealed record FsaAirlineFlight(int Id, int PilotId, string Pilot, string Number, string Dep, string Arr, DateTime? When,
     string AircraftType, double Hours, double Distance, int Passengers, double CargoKg, double PackagesKg,
-    double Salary, double Earned, double Rating, int LandingVs);
+    double Salary, double Earned, double Rating, int LandingVs)
+{
+    // the rest of the same getFlightReports row (measured 2026-11-29, BVI0948 EIDW-EKCH): block times as HHMM UTC
+    // ("deptime" 1707, "arrtime" 1910), the aircraft, and the report's money and fuel figures. Optional, so the
+    // records built elsewhere (and in tests) stay as they are.
+    public int DepTime { get; init; } = -1;
+    public int ArrTime { get; init; } = -1;
+    public int AircraftId { get; init; }
+    public int RouteId { get; init; }
+    public int PaxEconomy { get; init; }
+    public int PaxBusiness { get; init; }
+    public int PaxFirst { get; init; }
+    public double PaxIncome { get; init; }
+    public double CargoIncome { get; init; }
+    public double PackagesIncome { get; init; }
+    public double CrewCost { get; init; }
+    public double FuelUsedKg { get; init; }
+    public double FuelBoughtKg { get; init; }
+    public double FuelPrice { get; init; }
+    public double FuelStartKg { get; init; }
+    public double FuelTakeoffKg { get; init; }
+    public double FuelLandKg { get; init; }
+    public double Multiplier { get; init; }
+
+    /// <summary>Block time in minutes from the block-out and block-in times (wrapping midnight); 0 when unknown.</summary>
+    public int BlockMinutes
+    {
+        get
+        {
+            if (DepTime < 0 || ArrTime < 0) return 0;
+            int d = DepTime / 100 * 60 + DepTime % 100, a = ArrTime / 100 * 60 + ArrTime % 100;
+            int m = a - d;
+            if (m <= 0) m += 24 * 60;
+            return m;
+        }
+    }
+}
 
 /// <summary>A pilot's totals over the period.</summary>
 public sealed record FsaPilotTotals(int PilotId, string Pilot, int Flights, double Hours, double Distance, int Passengers,

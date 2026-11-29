@@ -112,7 +112,7 @@ public sealed partial class FsAirlinesForm
         MessageBox.Show(this, text, "FS Airlines client exited: airline policy", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    private readonly Queue<(string Title, string ListName, List<string> Lines)> _notices = new();
+    private readonly Queue<Func<Form>> _notices = new();
     private bool _showingNotice;
 
     /// <summary>
@@ -121,10 +121,14 @@ public sealed partial class FsAirlinesForm
     /// the window to be opened next, never over the simulator, and false tells the caller to speak it meanwhile.
     /// Notices wait behind the policy-exit note and the update offer, and show one after another.
     /// </summary>
-    public bool PostNotice(string title, string listName, List<string> lines)
+    public bool PostNotice(string title, string listName, List<string> lines) =>
+        lines.Count > 0 && PostWindow(() => new FsaNoticeDialog(title, listName, lines));
+
+    /// <summary>Any such window (the notices, the flight debrief), with the same rules as <see cref="PostNotice"/>.</summary>
+    private bool PostWindow(Func<Form> make)
     {
-        if (IsDisposed || lines.Count == 0) return false;
-        _notices.Enqueue((title, listName, lines));
+        if (IsDisposed) return false;
+        _notices.Enqueue(make);
         if (GetForegroundWindow() != Handle || NoticeBlocked) return false;
         BeginInvoke(new Action(ShowNextNotice));
         return true;
@@ -135,11 +139,11 @@ public sealed partial class FsAirlinesForm
     private void ShowNextNotice()
     {
         if (IsDisposed || NoticeBlocked || _notices.Count == 0) return;
-        var (title, listName, lines) = _notices.Dequeue();
+        var make = _notices.Dequeue();
         _showingNotice = true;
         try
         {
-            using var dlg = new FsaNoticeDialog(title, listName, lines);
+            using var dlg = make();
             dlg.ShowDialog(this);
         }
         finally { _showingNotice = false; }
@@ -549,6 +553,8 @@ public sealed partial class FsAirlinesForm
     // =====================================================================
 
     private readonly DisplayListBox _debriefList = List("Last flight", 170);
+    private readonly Button _showDebrief = new() { Text = "Show &debrief", AutoSize = true, Visible = false };
+    private (string title, List<DebriefSection> sections, string? share)? _lastDebrief;
     private readonly TextBox _returnStatus = StatusBox("The trip back");
     private TripActions _returnActions = null!;
     private SimBriefPlan? _returnTrip;
@@ -559,6 +565,8 @@ public sealed partial class FsAirlinesForm
         _returnActions.Fresh = () => Task.FromResult(_returnTrip);
         col.Controls.Add(Heading("Last flight"));
         col.Controls.Add(_debriefList);
+        _showDebrief.Click += (_, _) => { if (_lastDebrief is { } d) ShowDebriefWindow(d); };
+        col.Controls.Add(_showDebrief);
         col.Controls.Add(Heading("The trip back"));
         col.Controls.Add(_returnStatus);
         var row = Row();
@@ -587,6 +595,7 @@ public sealed partial class FsAirlinesForm
         var news = await CompetitionNewsAsync(last.Id);
         if (IsDisposed) return;
         report.InsertRange(report.Count > 0 && report[0].StartsWith("Policy check", StringComparison.Ordinal) ? 1 : 0, news);
+        PresentDebrief(last, news);
         _debriefList.SetLines(report);
         _debriefList.AccessibleName = $"Last flight, {last.Dep} to {last.Arr}";
         _returnTrip = new SimBriefPlan("", "", last.Arr, last.Dep, "", last.AircraftType, "", "", -1, -1, 0, 0, 0, 0, 0, null);
@@ -618,10 +627,8 @@ public sealed partial class FsAirlinesForm
             var state = CompetitionState.Load();
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(all, _svc.Pilot.PilotId, now);
             state.Save();
-            // shown as a window of lines: at once when this window is in front (the screen reader reads it, so nothing
-            // is spoken as well), else spoken now and shown when the window is next opened, never over the simulator
-            if (news.Count > 0 && Settings.SpeakCompetitionNews && !PostNotice("Friendly competition", "Your flight in the competition", news))
-                _announcer.AnnounceWithQueue(string.Join(" ", news));
+            // shown by PresentDebrief: in the flight debrief, or as its own window when the debrief is off
+            _competitionNews = news;
             return news.Count > 0 ? news : await YourWeekAsync();
         }
         catch (Exception ex)
@@ -629,6 +636,52 @@ public sealed partial class FsAirlinesForm
             Log.Warn("Competition", $"flight news: {ex.Message}");
             return new List<string>();
         }
+    }
+
+    private List<string> _competitionNews = new();
+
+    /// <summary>
+    /// After a filed report: the flight debrief (FlightDebrief, from FSA Companion's own recording, the runway landed
+    /// on and the report's row in the airline log already read for the competition — no extra FS Airlines calls),
+    /// with the competition news as a section and Share my flight. Shown at once when this window is in front, else
+    /// its verdict is spoken and it opens when the window is next shown; Show debrief opens it again.
+    /// </summary>
+    private void PresentDebrief(FsaReportSummary last, List<string> news)
+    {
+        var compNews = _competitionNews;
+        _competitionNews = new();
+        try
+        {
+            if (!Settings.ShowFlightDebrief)
+            {
+                if (compNews.Count > 0 && Settings.SpeakCompetitionNews && !PostNotice("Friendly competition", "Your flight in the competition", compNews))
+                    _announcer.AnnounceWithQueue(string.Join(" ", compNews));
+                return;
+            }
+            var mine = _airlineFlights?.FirstOrDefault(f => f.Id == last.Id);
+            string arr = mine?.Arr ?? last.Arr;
+            var db = _svc.Airports;
+            var input = new FlightDebriefInput(_svc.Recorder.Samples, arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
+                db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
+                icao => FsAirlinesService.AirportName(db, icao));
+            var result = FlightDebrief.Build(input);
+            var sections = result.Sections.ToList();
+            if (compNews.Count > 0 && Settings.SpeakCompetitionNews) sections.Add(new DebriefSection("Friendly competition", compNews));
+            string? share = mine != null ? FlightShare.Text(mine, result, result.Highlights.Concat(compNews.Take(2)), icao => FsAirlinesService.AirportName(db, icao)) : null;
+            string title = $"Flight debrief, {last.Dep} to {last.Arr}";
+            _lastDebrief = (title, sections, share);
+            _showDebrief.Visible = true;
+            Log.Info("debrief", $"{last.Number} {last.Dep}-{last.Arr}: {result.Score} {result.Verdict}, {_svc.Recorder.Samples.Count} samples");
+            if (!PostWindow(() => new FsaDebriefDialog(title, sections, share, SayResult)))
+                _announcer.AnnounceWithQueue($"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
+        }
+        catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }
+    }
+
+    private void ShowDebriefWindow((string title, List<DebriefSection> sections, string? share) d)
+    {
+        using var dlg = new FsaDebriefDialog(d.title, d.sections, d.share, SayResult);
+        dlg.ShowDialog(this);
     }
 
     /// <summary>After a flight: where it puts the pilot this week, and the next step up (the Airline tab's rule).</summary>

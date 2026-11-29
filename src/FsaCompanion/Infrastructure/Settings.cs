@@ -62,6 +62,10 @@ public class UserSettings
     /// no API calls). The Live flights tab lists them either way.</summary>
     public bool SpeakLiveFlightNotices { get; set; } = true;
 
+    /// <summary>After a report is filed, open the flight debrief (approach, landing, the flight, race the clock, money)
+    /// with Share my flight.</summary>
+    public bool ShowFlightDebrief { get; set; } = true;
+
     /// <summary>When a scheduled flight is booked from a SimBrief plan and this pilot may edit the schedule, replace the
     /// route's route string and UTC times with the plan's (the website's Edit Route form; everything else stays).</summary>
     public bool UpdateScheduleRoutes { get; set; } = true;

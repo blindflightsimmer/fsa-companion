@@ -30,6 +30,14 @@ public sealed class FsAirlinesService : IDisposable
     private bool _guardRunning;
     private string? _lastPhase;
     private readonly FsaPhaseSpeech _phaseSpeech = new();
+
+    /// <summary>The flight debrief's black box: the sim's figures once a second during a flight (FlightRecorder).</summary>
+    public FlightRecorder Recorder { get; } = new();
+
+    /// <summary>The flight just filed, as the client's log told it: its touchdown rate and penalties (for the debrief;
+    /// the live fields are cleared when the next flight starts).</summary>
+    public int? FiledTouchdownFpm { get; private set; }
+    public IReadOnlyList<string> FiledPenalties { get; private set; } = Array.Empty<string>();
     private HashSet<int> _lastControlIds = new();
     private readonly HashSet<string> _penaltiesSpoken = new(StringComparer.OrdinalIgnoreCase);
     // this flight, for the Flight tab's In flight view (reset when a flight starts)
@@ -438,6 +446,7 @@ public sealed class FsAirlinesService : IDisposable
             StartGuard();
             _lastPhase = soFar.Phase;
             _phaseSpeech.Seed(soFar.Phase);
+            Recorder.Resume();
             _touchdownFpm = soFar.TouchdownFpm;
             foreach (var p in soFar.Penalties)
             {
@@ -552,6 +561,7 @@ public sealed class FsAirlinesService : IDisposable
                 ResetFlightRecord();
                 _lastPhase = null;
                 _phaseSpeech.Reset();
+                Recorder.Start();
                 StartGuard();
                 if (speak) Say("FS Airlines flight started.");
                 // pressing Fly! moves the booking to the active flights: the booking is already known, so it is
@@ -563,7 +573,7 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.Phase:
                 if (e.Text == _lastPhase) break;
                 _lastPhase = e.Text;
-                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); }
+                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); Recorder.Resume(); }
                 // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
                 if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
                 break;
@@ -584,6 +594,9 @@ public sealed class FsAirlinesService : IDisposable
             case FsaLogEventKind.ReportUploaded:
                 ClearAborted();
                 Guard.EndFlight();
+                Recorder.Stop();
+                FiledTouchdownFpm = _touchdownFpm;
+                FiledPenalties = _logPenalties.ToList();
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
                 _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
                 Api.Gate.Forget(FsaApiClient.FlightState);
@@ -616,6 +629,7 @@ public sealed class FsAirlinesService : IDisposable
                 break;
             case FsaLogEventKind.FlightAborted:
                 Guard.EndFlight();
+                Recorder.Stop();
                 Api.Gate.Forget(FsaApiClient.BookingState);
                 MarkAborted();
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
@@ -661,6 +675,7 @@ public sealed class FsAirlinesService : IDisposable
         if (_ui != null && SynchronizationContext.Current != _ui) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
         LastFrame = d;
         _lastFrameUtc = DateTime.UtcNow;
+        if (Recorder.Recording) Recorder.Add(FlightSample.From(d, _lastFrameUtc));
         if (Enabled && Guard.FlightActive && Booked is { } booked) Stands.OnFrame(d, booked, CurrentDestination(booked));
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
         var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,

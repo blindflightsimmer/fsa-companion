@@ -484,7 +484,18 @@ public sealed class FsaApiClient
     private static FsaAirlineFlight AirlineFlight(JsonElement r) =>
         new(I(r, "id"), I(r, "pilot_id"), S(r, "pic"), S(r, "number"), S(r, "dep"), S(r, "arr"),
             Unix(r, "ts"), S(r, "ac_type"), D(r, "hours"), D(r, "distance"), I(r, "pax"), D(r, "cargo_kg"), D(r, "packages_kg"),
-            D(r, "salary"), D(r, "income"), D(r, "rating"), I(r, "vs"));
+            D(r, "salary"), D(r, "income"), D(r, "rating"), I(r, "vs"))
+        {
+            DepTime = Has(r, "deptime") ? I(r, "deptime") : -1, ArrTime = Has(r, "arrtime") ? I(r, "arrtime") : -1,
+            AircraftId = I(r, "ac_id"), RouteId = I(r, "route_id"),
+            PaxEconomy = I(r, "pax_economy"), PaxBusiness = I(r, "pax_business"), PaxFirst = I(r, "pax_first"),
+            PaxIncome = D(r, "pax_income"), CargoIncome = D(r, "cargo_income"), PackagesIncome = D(r, "packages"),
+            CrewCost = D(r, "crew"), FuelUsedKg = D(r, "fuel_used"), FuelBoughtKg = D(r, "fuel_bought"), FuelPrice = D(r, "fuelprice"),
+            FuelStartKg = D(r, "fuel_start"), FuelTakeoffKg = D(r, "fuel_takeoff"), FuelLandKg = D(r, "fuel_land"),
+            Multiplier = D(r, "multiplier"),
+        };
+
+    private static bool Has(JsonElement r, string name) => r.TryGetProperty(name, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
 
     public async Task<FsaResult<FsaReportDetail>> GetReportDetailAsync(int reportId, CancellationToken ct = default)
     {
