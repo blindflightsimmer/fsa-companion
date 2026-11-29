@@ -31,6 +31,13 @@ public enum FsaRouteEditOutcome
 /// </summary>
 public sealed partial class FsaWebsite
 {
+    /// <summary>A route's Edit Route form as it stands (null when the page has none), or the reason it could not be read.</summary>
+    public async Task<(FsaRouteEditForm? form, string? error)> GetRouteEditFormAsync(int vaId, int pilotId, int routeId, Func<Task<bool>> signIn)
+    {
+        var (html, error) = await GetPageAsync(vaId, pilotId, "status=route_edit&id=" + routeId.ToString(CultureInfo.InvariantCulture), signIn).ConfigureAwait(false);
+        return html == null ? (null, error ?? "the website could not be reached") : (FsaRouteEditParser.Parse(html), null);
+    }
+
     public async Task<(FsaRouteEditOutcome outcome, string detail)> UpdateRouteStringAsync(int vaId, int pilotId,
         FsaRoute route, string newRoute, Func<Task<bool>> signIn)
     {
