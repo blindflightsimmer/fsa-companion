@@ -590,6 +590,12 @@ public sealed class FsAirlinesService : IDisposable
                 // the airline's log is read again (the new flight is in it); the pilot's own history keeps, and
                 // the new flight is added to it from the log (NewestReportAsync), not fetched whole again
                 Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+                // FS Airlines has moved the pilot to where the flight ended: known without asking (FsaPilotLocation)
+                if (Pilot is { } me && FsaPilotLocation.AfterReport(Booked is { } flown ? CurrentDestination(flown) : null, SimGroundAirport(), me.Location) is { } at)
+                {
+                    Log.Info("fsairlines", $"pilot location after the report: {me.Location} -> {at}");
+                    Pilot = me with { Location = at };
+                }
                 // the booking was used up by the flight: known without asking (until any real read, or a booking)
                 Booked = null;
                 _noBookingAfterReport = true;
@@ -1021,6 +1027,11 @@ public sealed class FsAirlinesService : IDisposable
     /// (LFPG, LFPC), so it replaces the booked one only after the Divert page, and only when the nav database (if
     /// there is one) knows it.
     /// </summary>
+    /// <summary>The airport the sim has the aircraft on the ground at (within 3 nm, a recent frame), or null.</summary>
+    private string? SimGroundAirport() =>
+        LastFrame is { } f && f.OnGround > 0.5 && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 30
+            ? _airports()?.NearestAirport(f.Latitude, f.Longitude, 3, 0)?.ICAO : null;
+
     public string CurrentDestination(FsaBookedFlight b)
     {
         var page = _flyingPage;
