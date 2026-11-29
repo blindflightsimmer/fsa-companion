@@ -49,6 +49,16 @@ public static class FsaInFlight
     public const int HardLandingFpm = 600;
 
     /// <summary>
+    /// "In progress: Cruise." for the Brief command while a flight is under way. The phase is the live one (the
+    /// client's log, else its Flying page), never the website's state read at Fly!: that is "Boarding" and is not
+    /// read again during the flight, so it would still say Boarding in the cruise.
+    /// </summary>
+    public static string BriefProgress(string? livePhase) =>
+        string.IsNullOrWhiteSpace(livePhase) || livePhase.Equals("in progress", StringComparison.OrdinalIgnoreCase)
+            ? " In progress."
+            : $" In progress: {livePhase}.";
+
+    /// <summary>
     /// One line. Once FS Airlines has recorded the touchdown it leads, in FS Airlines' own figure: it is what the
     /// report will rate, the client's window can drop it after the parking brake is set, and this line stays up
     /// until the report is uploaded (then Last flight has it).

@@ -645,7 +645,9 @@ public sealed partial class FsAirlinesForm : Form
         var db = _svc.Airports;
         var lines = new List<string>
         {
-            b.Title + (b.InProgressState != null ? $", in progress: {b.InProgressState}" : ""),
+            // never the website's state word: it is read once, at Fly! ("Boarding"), and would stay for the whole
+            // flight; the live phase is in the In flight view
+            b.Title + (b.InProgressState != null || IsFlying() ? ", under way" : ""),
             $"From {FsAirlinesService.AirportName(db, b.Dep)}",
             $"To {FsAirlinesService.AirportName(db, b.Arr)}",
         };
@@ -714,7 +716,7 @@ public sealed partial class FsAirlinesForm : Form
         if (_svc.Booked is not { } b) { SayResult(_flightStatus.Text); return; }
         var db = _svc.Airports;
         string text = $"{(b.IsCharter ? "Charter flight" : b.Number)}, {FsAirlinesService.AirportName(db, b.Dep)} to {FsAirlinesService.AirportName(db, b.Arr)}."
-                      + (b.InProgressState != null ? $" In progress: {b.InProgressState}." : "");
+                      + (b.InProgressState != null || IsFlying() ? FsaInFlight.BriefProgress(_svc.InFlight(b, null).Phase) : "");
         if (b.Route is { } rt) text += $" Departs {Hhmm(rt.DepTime)}, block time {Duration(rt.DurationMinutes)}.";
         if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
         text += FormattableString.Invariant($" {b.Passengers} passengers, {b.CargoKg:0} kilograms of cargo.");

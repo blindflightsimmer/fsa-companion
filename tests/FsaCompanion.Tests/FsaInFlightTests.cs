@@ -219,4 +219,12 @@ public class FsaInFlightTests
         Assert.Equal(new[] { "End flight", "Divert!", "High Speed Approved", "Options", "Home", "Exit" },
             names.OrderBy(FsAirlinesForm.FlightActionRank).ToArray());
     }
+
+    [Fact]
+    public void Brief_names_the_live_phase_never_a_bare_in_progress()
+    {
+        Assert.Equal(" In progress: Cruise.", FsaInFlight.BriefProgress("Cruise"));
+        Assert.Equal(" In progress.", FsaInFlight.BriefProgress(null));
+        Assert.Equal(" In progress.", FsaInFlight.BriefProgress("in progress"));
+    }
 }
