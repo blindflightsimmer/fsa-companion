@@ -269,6 +269,15 @@ public sealed class FsaApiClient
         return new(st, err == null ? Rows(data).Select(ParseAircraft).ToList() : null, err);
     }
 
+    /// <summary>The fleet list kept on disk from an earlier answer, however old, without asking FS Airlines; null when
+    /// none is kept. For what cannot have changed since (an aircraft the pilot has booked).</summary>
+    public List<FsaAircraft>? ParseKeptAircraftList()
+    {
+        if (Gate.Peek("getAircraftList", new Dictionary<string, string>()) is not { } json) return null;
+        using var d = JsonDocument.Parse(json);
+        return Rows(d.RootElement.Clone()).Select(ParseAircraft).ToList();
+    }
+
     /// <summary>One aircraft in full (<c>getAircraftData</c>): cabin layout and the engine/gear/hull condition, as lines.</summary>
     public async Task<FsaResult<List<string>>> GetAircraftDetailAsync(int aircraftId, CancellationToken ct = default)
     {

@@ -272,7 +272,7 @@ The list updates every minute while the tab is open, and every two minutes other
 
 ### Packages
 
-FS Airlines has paid cargo packages waiting at airports. The Packages tab lists every destination with packages waiting at your airport, with the distance, bearing, number of packages and their weight. Sort by most weight, most packages or nearest, and limit the distance.
+FS Airlines has paid cargo packages waiting at airports. The Packages tab lists every destination with packages waiting at your airport, with the distance, bearing, number of packages and their weight. Sort by most weight, most packages or nearest, and limit the distance. While you are flying it does not read them (FS Airlines still places you at your departure airport until the flight is filed, and packages are loaded before Fly!); F5 reads them anyway.
 
 - **Show packages** (or Enter) lists each package's size, whether it is priority, and its pay.
 - **Load packages onto an aircraft** fills an aircraft with the best paying packages that fit it, priority ones first, after you confirm.

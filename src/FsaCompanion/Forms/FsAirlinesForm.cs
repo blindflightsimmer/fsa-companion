@@ -81,8 +81,18 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>The tabs: Flight (home, follows the flight), then the browsing tabs.</summary>
     private const int FlightTab = 0, AirlineTab = 1, LiveTab = 2, PackagesTab = 3, FleetTab = 4, LogbookTab = 5;
 
+    /// <summary>How long a tab must stay selected before it reads anything from FS Airlines: Ctrl+Tab passes through
+    /// tabs on the way to another, and each one passed used to spend some of the shared allowance.</summary>
+    private const int TabSettleMs = 700;
+
     private async Task OnTabShownAsync()
     {
+        int shown = _tabs.SelectedIndex;
+        if (shown is AirlineTab or PackagesTab or FleetTab or LogbookTab)
+        {
+            await Task.Delay(TabSettleMs);
+            if (IsDisposed || _tabs.SelectedIndex != shown) return;   // passed through: the tab stopped on loads
+        }
         switch (_tabs.SelectedIndex)
         {
             case FlightTab:
@@ -91,6 +101,13 @@ public sealed partial class FsAirlinesForm : Form
                 await PollClientAsync(force: true);
                 break;
             case PackagesTab:
+                // in the air FS Airlines still places the pilot at the departure airport, and packages are loaded
+                // before Fly!: nothing there is any use until the flight is filed (F5 still reads)
+                if (IsFlying())
+                {
+                    _pkgStatus.Text = "You are flying. Packages are loaded at an airport before Fly!, so this tab reads them again once your flight is filed. F5 reads them now.";
+                    break;
+                }
                 // packages wait where the pilot IS, and other pilots take them: read again after moving or after a while
                 if (_pkgDestinations == null || _pkgIcao != _svc.Pilot?.Location || DateTime.UtcNow - _pkgAt > TimeSpan.FromMinutes(15))
                     await LoadPackageDestinationsAsync();

@@ -399,9 +399,12 @@ public sealed class FsAirlinesService : IDisposable
             if (path == null || offset <= 0) return;
             var soFar = FsaLogParser.FlightSoFar(await Task.Run(() => FsaLogWatcher.ReadHistory(path, offset)));
             if (soFar == null || !HasLogin) return;
-            // read at once, never a kept answer: one kept from before Fly! would say no flight is in progress
-            FsaResult<FsaBookedFlight> booked;
-            using (FsaCallGate.Fresh()) booked = await LoadBookedFlightAsync();
+            // a kept answer made after Fly! already says the flight is in progress, and costs nothing (a restart
+            // mid-flight, an update, used to read it again every time); only one that says otherwise, possibly kept
+            // from before Fly!, is checked with FS Airlines
+            var booked = await LoadBookedFlightAsync();
+            if (!booked.Ok || booked.Data?.InProgressState == null)
+                using (FsaCallGate.Fresh()) booked = await LoadBookedFlightAsync();
             if (!booked.Ok || booked.Data?.InProgressState == null) return;
             if (Guard.FlightActive || _client == IntPtr.Zero) return;   // the live log got there first, or the client went
             Guard.StartFlight();
@@ -1154,11 +1157,22 @@ public sealed class FsAirlinesService : IDisposable
             using var fresh = FsaCallGate.Fresh();
             route = Find(routes = await RoutesAsync(refresh: true));
         }
-        // nobody else can move or fly an aircraft this pilot has booked: the list already held describes it
-        var ac = _aircraft?.FirstOrDefault(a => a.Id == mine.acId) ?? (await AircraftAsync())?.FirstOrDefault(a => a.Id == mine.acId);
+        // nobody else can move or fly an aircraft this pilot has booked: the list already held describes it, and
+        // so does the one kept on disk from before a restart, however old, as long as it lists this aircraft
+        var ac = _aircraft?.FirstOrDefault(a => a.Id == mine.acId) ?? KeptAircraft(mine.acId)
+                 ?? (await AircraftAsync())?.FirstOrDefault(a => a.Id == mine.acId);
         Booked = new FsaBookedFlight(mine.number, mine.dep, mine.arr, mine.pax, mine.eco, mine.bus, mine.first, mine.cargo, mine.acId, route, ac, inProgress);
         StateChanged?.Invoke(this, EventArgs.Empty);
         return new("SUCCESS", Booked);
+    }
+
+    /// <summary>The booked aircraft from the fleet list kept on disk, without asking FS Airlines; null when nothing
+    /// kept lists it (a new booking on an aircraft not seen before is then read as usual).</summary>
+    private FsaAircraft? KeptAircraft(int acId)
+    {
+        if (acId <= 0 || FsaCallGate.IsFresh) return null;
+        try { return Api.ParseKeptAircraftList()?.FirstOrDefault(a => a.Id == acId); }
+        catch (Exception ex) { Log.Debug("fsairlines", $"kept aircraft list: {ex.Message}"); return null; }
     }
 
     private async Task LoadBookedFlightForGuardAsync()
