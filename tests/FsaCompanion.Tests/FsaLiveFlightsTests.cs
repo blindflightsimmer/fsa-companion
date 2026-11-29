@@ -125,7 +125,11 @@ public class FsaLiveFlightsTests
     {
         var pilots = FsaLiveFlights.ParsePilots(AirlinePage);
         string line = FsaLiveFlights.BookedLine(FsaLiveFlights.ParseBooked(TablePage, 47011)![0], pilots);
-        Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). At Memphis: Gus Pacleb", line);
+        Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). Probably booked by Gus Pacleb, the only pilot at Memphis", line);
+        // two pilots there: where they are, never that both booked it
+        var two = pilots!.Append(new FsaVaPilot("Rodrigo Santos", "Memphis Intl")).ToList();
+        Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet). Pilots at Memphis: Gus Pacleb and Rodrigo Santos",
+            FsaLiveFlights.BookedLine(FsaLiveFlights.ParseBooked(TablePage, 47011)![0], two));
         // nobody known there: no name is guessed
         Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)",
             FsaLiveFlights.BookedLine(new FsaBookedLive("BVI0805", "Memphis", "Toronto", "0930", "1020"), null));
