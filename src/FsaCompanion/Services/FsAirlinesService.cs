@@ -109,7 +109,7 @@ public sealed class FsAirlinesService : IDisposable
         Live.MyLivePhase = () => Guard.FlightActive ? _lastPhase : null;
         Live.FlightsChanged += OnAirlineFlightsChanged;
         Live.OtherFlightsEnded += OnOtherFlightsEnded;
-        Stands = new StandAdvisor(airports, sim, Say,
+        Stands = new StandAdvisor(airports, sim, SayAfterListsSettle,
             () => (LastFrame ?? default, LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10),
             () => StateChanged?.Invoke(this, EventArgs.Empty));
     }
@@ -298,6 +298,30 @@ public sealed class FsAirlinesService : IDisposable
     }
 
     private void Say(string text) => _announcer.AnnounceWithQueue(text);
+
+    /// <summary>How long stand news waits before it is spoken (<see cref="SayAfterListsSettle"/>).</summary>
+    public const int StandSpeechDelayMs = 2500;
+
+    /// <summary>
+    /// Stand news goes into the Flight tab's lists (the arrival stand leads the In flight list) at the moment it is
+    /// spoken. Inserting that line moves every line below it, so a pilot sitting in the list has their own line
+    /// re-read by the screen reader, which cut the announcement off (2026-11-29, EKCH: shown, never heard). The
+    /// news is spoken once the list has taken the line: the window's poll updates it within about a second.
+    /// A one-shot window timer, not Post + Task.Delay: the advisor speaks from the window's thread (its frames arrive
+    /// there and its awaits resume there), and the timer ticks on the thread that started it, which the speech
+    /// queue's own timer needs. <see cref="_ui"/> may be null here, since this service is built before the window.
+    /// </summary>
+    private void SayAfterListsSettle(string text)
+    {
+        var timer = new System.Windows.Forms.Timer { Interval = StandSpeechDelayMs };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            timer.Dispose();
+            Say(text);
+        };
+        timer.Start();
+    }
 
     private bool _rateLimitSaid;
 
