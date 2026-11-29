@@ -1598,7 +1598,7 @@ public sealed class FsAirlinesService : IDisposable
         if (!refresh && _fleetCsv != null && (DateTime.UtcNow - _fleetCsvAt).TotalMinutes < 10) return _fleetCsv;
         if (!HasLogin) return null;
         var (list, error) = await Web.GetAircraftCsvAsync(Credentials().vaId, WebSignIn);
-        if (list == null) { Log.Info("fsairlines", $"aircraft export: {error}"); return _fleetCsv; }
+        if (list == null) { Log.Info("fsairlines", $"aircraft export: {error}; the API's aircraft list is used"); return _fleetCsv; }
         Log.Info("fsairlines", $"aircraft export: {list.Count} aircraft (website, no API)");
         _fleetCsv = list;
         _fleetCsvAt = DateTime.UtcNow;

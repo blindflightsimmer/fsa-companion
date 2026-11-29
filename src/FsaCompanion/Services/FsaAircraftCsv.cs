@@ -17,8 +17,13 @@ namespace FsaCompanion.Services;
 /// </summary>
 public sealed partial class FsaWebsite
 {
+    /// <summary>The export was refused even right after signing in: this pilot may not download it (it sits under the
+    /// Fleets page's Management Options). Remembered for the session, so it is not asked for again and again.</summary>
+    public bool AircraftCsvRefused { get; private set; }
+
     public async Task<(List<FsaAircraft>? aircraft, string? error)> GetAircraftCsvAsync(int vaId, Func<Task<bool>> signIn)
     {
+        if (AircraftCsvRefused) return (null, "this account may not download the aircraft export");
         for (int attempt = 0; attempt < 2; attempt++)
         {
             if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, "FS Airlines did not accept the username or password");
@@ -27,7 +32,9 @@ public sealed partial class FsaWebsite
                 string text = await _http.GetStringAsync($"{Base}/api/va/{vaId.ToString(CultureInfo.InvariantCulture)}/aircraft_csv").ConfigureAwait(false);
                 if (!text.StartsWith("id,", StringComparison.Ordinal) && !text.TrimStart('\uFEFF').StartsWith("id,", StringComparison.Ordinal))
                 {
-                    _signedIn = false;   // a sign-in page instead of the export
+                    // a page instead of the export: sign in once more; if that does not help, it is not this account's to have
+                    if (attempt == 1) { AircraftCsvRefused = true; return (null, "this account may not download the aircraft export"); }
+                    _signedIn = false;
                     continue;
                 }
                 return (FsaAircraftCsv.Parse(text), null);
