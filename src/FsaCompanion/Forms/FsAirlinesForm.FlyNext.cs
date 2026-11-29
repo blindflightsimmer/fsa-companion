@@ -157,12 +157,15 @@ public sealed partial class FsAirlinesForm
     /// explained and the training flights to start with. Shown when this window is in front, else as soon as it is
     /// next brought up — never over the simulator. Start training goes on to move, book and SimBrief.
     /// </summary>
-    public async Task OfferTrainingAsync()
+    public async Task OfferTrainingAsync(bool onlyWhileTraining = false, FsaAirlineFlight? justFiled = null)
     {
         try
         {
             var login = await _svc.EnsureLoginAsync();
             if (!login.Ok || IsDisposed) return;
+            var history = await _svc.HistoryOrEmptyAsync();
+            if (history == null) { if (!onlyWhileTraining) SayResult("Your flights could not be read from FS Airlines; try again in a moment."); return; }
+            if (justFiled != null && history.All(f => f.Id != justFiled.Id)) history = history.Prepend(justFiled).ToList();
             // the training flights are set on the website and can change: the schedule is read fresh for this
             // (one read, for a window a pilot sees only before their first flight)
             List<FsaRoute> routes;
@@ -170,14 +173,21 @@ public sealed partial class FsAirlinesForm
             var fleet = await _svc.FleetForPlanningAsync() ?? new List<FsaAircraft>();
             if (IsDisposed) return;
             var db = _svc.Airports;
-            var choices = FsaTraining.Choices(routes, fleet, login.Data!.Location);
-            var intro = FsaTraining.Intro(login.Data.Name, _svc.Live.AirlineName ?? "the airline", choices.Count,
-                FsAirlinesService.AirportName(db, login.Data.Location));
+            var progress = FsaTraining.Progress(history, routes);
+            if (!progress.NeedsTraining)
+            {
+                if (!onlyWhileTraining) SayResult("You have finished training. Where to fly next suggests flights from the whole schedule.");
+                return;
+            }
+            var choices = FsaTraining.Choices(routes, fleet, login.Data!.Location, progress.LastTraining);
+            var intro = progress.Flown == 0
+                ? FsaTraining.Intro(login.Data.Name, _svc.Live.AirlineName ?? "the airline", choices.Count, FsAirlinesService.AirportName(db, login.Data.Location))
+                : FsaTraining.Continue(login.Data.Name, progress, choices.FirstOrDefault(), icao => db?.GetAirport(icao)?.Name ?? icao);
             var lines = choices.Select(c => FsaTraining.Describe(c, icao => db?.GetAirport(icao)?.Name ?? icao)).ToList();
             Log.Info("training", $"new pilot welcome: {choices.Count} training flights ({string.Join(", ", choices.Select(c => c.Route.Number + ":" + string.Join("/", c.Waiting.Select(a => a.Registration))))})");
             bool shown = PostWindow(() =>
             {
-                var dlg = new FsaTrainingDialog(intro, lines, OpenPolicy);
+                var dlg = new FsaTrainingDialog(intro, lines, OpenPolicy, progress.Flown == 0 ? "Welcome: your training flights" : "Training: your next flight");
                 dlg.Started += i => BeginInvoke(new Action(async () => await FlyRouteAsync(choices[i].Route, choices[i].Aircraft, "Training", training: true)));
                 dlg.FormClosed += (_, _) =>
                 {
@@ -187,7 +197,9 @@ public sealed partial class FsAirlinesForm
                 };
                 return dlg;
             });
-            if (!shown) _announcer.AnnounceWithQueue("Welcome. You have no flights yet, so you start with training. Bring FSA Companion to the front to see your training flights.");
+            if (!shown) _announcer.AnnounceWithQueue(progress.Flown == 0
+                ? "Welcome. You have no flights yet, so you start with training. Bring FSA Companion to the front to see your training flights."
+                : $"Training: {(progress.ToGo == 1 ? "one training flight" : $"{progress.ToGo} training flights")} at 100 percent to go. Bring FSA Companion to the front for the next one.");
         }
         catch (Exception ex) { Log.Warn("training", ex.ToString()); }
     }

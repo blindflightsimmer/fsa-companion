@@ -16,9 +16,9 @@ internal sealed class FsaTrainingDialog : Form
 
     private readonly CheckBox _dontShow = new() { Text = "&Do not show this again", AutoSize = true, FlatStyle = FlatStyle.System };
 
-    public FsaTrainingDialog(IReadOnlyList<string> intro, IReadOnlyList<string> choices, Action openPolicy)
+    public FsaTrainingDialog(IReadOnlyList<string> intro, IReadOnlyList<string> choices, Action openPolicy, string title = "Welcome: your training flights")
     {
-        Text = "Welcome: your training flights";
+        Text = title;
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(780, 560);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };

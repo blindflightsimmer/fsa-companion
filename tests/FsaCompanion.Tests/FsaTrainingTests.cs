@@ -97,4 +97,82 @@ public class FsaTrainingTests
         Assert.Equal("N0245PG", first.Aircraft.Registration);
         Assert.True(first.NeedsMove);
     }
+
+    // ---------------- progress ----------------
+
+    private static FsaAirlineFlight Flown(int id, string number, string dep, string arr, double rating, int daysAgo) =>
+        new(id, 9, "Sam New", number, dep, arr, new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc).AddDays(-daysAgo), "B738", 1.2, 354, 150, 0, 0, 100, 400_000, rating, -180);
+
+    [Fact]
+    public void A_pilot_with_no_flights_needs_training()
+    {
+        var p = FsaTraining.Progress(new List<FsaAirlineFlight>(), Routes);
+        Assert.True(p.NeedsTraining);
+        Assert.Equal((0, 0, 2), (p.Flown, p.Passed, p.ToGo));
+        Assert.False(p.JustCompleted);
+    }
+
+    [Fact]
+    public void After_the_first_training_flight_the_way_back_comes_first()
+    {
+        var history = new List<FsaAirlineFlight> { Flown(1, "BVI0103", "EGLL", "EDDF", 100, 0) };
+        var p = FsaTraining.Progress(history, Routes);
+        Assert.True(p.NeedsTraining);
+        Assert.Equal((1, 1, 1), (p.Flown, p.Passed, p.ToGo));
+        // the 737 that flew it is at Frankfurt now
+        var fleet = FsaAircraftCsv.Parse(Csv).Select(a => a.Registration == "N0245PG" ? a with { Location = "EDDF" } : a).ToList();
+        var choices = FsaTraining.Choices(Routes, fleet, "EDDF", p.LastTraining);
+        Assert.Equal("BVI0104", choices[0].Route.Number);
+        Assert.Equal("N0245PG", choices[0].Aircraft!.Registration);
+        var lines = FsaTraining.Continue("Sam", p, choices[0]);
+        Assert.Equal("Well done, Sam: BVI0103, EGLL to EDDF, scored 100 percent. One training flight to go.", lines[0]);
+        Assert.Equal("Next, the way back: BVI0104, EDDF to EGLL, is first in the list below. N0245PG is waiting there.", lines[1]);
+    }
+
+    [Fact]
+    public void A_training_flight_under_100_percent_does_not_count()
+    {
+        var history = new List<FsaAirlineFlight> { Flown(1, "BVI0103", "EGLL", "EDDF", 92, 0) };
+        var p = FsaTraining.Progress(history, Routes);
+        Assert.Equal((1, 0, 2), (p.Flown, p.Passed, p.ToGo));
+        Assert.StartsWith("BVI0103, EGLL to EDDF, scored 92 percent. Training needs 100 percent, so it does not count; fly another.",
+            FsaTraining.Continue("Sam", p, null)[0]);
+    }
+
+    [Fact]
+    public void The_second_flight_at_100_percent_completes_training()
+    {
+        var history = new List<FsaAirlineFlight> { Flown(2, "BVI0104", "EDDF", "EGLL", 100, 0), Flown(1, "BVI0103", "EGLL", "EDDF", 100, 1) };
+        var p = FsaTraining.Progress(history, Routes);
+        Assert.False(p.NeedsTraining);
+        Assert.True(p.JustCompleted);
+        Assert.StartsWith("Congratulations, Sam! That is your second training flight at 100 percent: you have met BVI virtual's training requirement.",
+            FsaTraining.Congratulations("Sam", "BVI virtual"));
+        // a later flight is no longer "just completed"
+        var later = history.Prepend(Flown(3, "BVI0001", "EGLL", "KJFK", 100, -1)).ToList();
+        Assert.False(FsaTraining.Progress(later, Routes).JustCompleted);
+    }
+
+    [Fact]
+    public void A_pilot_with_other_flights_is_past_training()
+    {
+        var history = new List<FsaAirlineFlight> { Flown(1, "BVI0001", "EGLL", "KJFK", 100, 3) };
+        Assert.False(FsaTraining.Progress(history, Routes).NeedsTraining);
+    }
+
+    [Fact]
+    public void Where_to_fly_next_offers_the_way_back_to_a_pilot_in_training()
+    {
+        var history = new List<FsaAirlineFlight> { Flown(1, "BVI0124", "KATL", "KMIA", 100, 0) };
+        var fleet = FsaAircraftCsv.Parse(Csv).Select(a => a.Registration == "N705WN" ? a with { Location = "KMIA" } : a).ToList();
+        var opts = FsaFlyNext.Suggest(new FlyNextInput("KMIA", Routes, fleet, new List<FsaAirlineFlight>(), history,
+            new DateTime(2026, 11, 29, 18, 0, 0, DateTimeKind.Utc), icao => icao switch
+            {
+                "EGLL" => (51.47, -0.45), "EDDF" => (50.03, 8.57), "KATL" => (33.64, -84.43), "KMIA" => (25.79, -80.29), "KJFK" => (40.64, -73.78), _ => null,
+            }));
+        Assert.Equal("BVI0123", opts[0].Route.Number);
+        Assert.Equal("N705WN", opts[0].Aircraft.Registration);
+        Assert.False(opts[0].NeedsMove);
+        Assert.All(opts, o => Assert.Equal(FlyNextKind.Training, o.Reasons[0].Kind));
+    }
 }

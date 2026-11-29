@@ -595,7 +595,7 @@ public sealed partial class FsAirlinesForm
         var news = await CompetitionNewsAsync(last.Id);
         if (IsDisposed) return;
         report.InsertRange(report.Count > 0 && report[0].StartsWith("Policy check", StringComparison.Ordinal) ? 1 : 0, news);
-        PresentDebrief(last, news);
+        await PresentDebrief(last, news);
         _debriefList.SetLines(report);
         _debriefList.AccessibleName = $"Last flight, {last.Dep} to {last.Arr}";
         _returnTrip = new SimBriefPlan("", "", last.Arr, last.Dep, "", last.AircraftType, "", "", -1, -1, 0, 0, 0, 0, 0, null);
@@ -646,7 +646,7 @@ public sealed partial class FsAirlinesForm
     /// with the competition news as a section and Share my flight. Shown at once when this window is in front, else
     /// its verdict is spoken and it opens when the window is next shown; Show debrief opens it again.
     /// </summary>
-    private void PresentDebrief(FsaReportSummary last, List<string> news)
+    private async Task PresentDebrief(FsaReportSummary last, List<string> news)
     {
         var compNews = _competitionNews;
         _competitionNews = new();
@@ -666,6 +666,27 @@ public sealed partial class FsAirlinesForm
                 icao => FsAirlinesService.AirportName(db, icao));
             var result = FlightDebrief.Build(input);
             var sections = result.Sections.ToList();
+            // training: how far this flight took the pilot, and what comes next (OfferTrainingAsync after the debrief)
+            bool offerTraining = false;
+            if (mine != null && await _svc.RoutesAsync() is { } allRoutes && allRoutes.Any(r => r.FlightType == 1 && Same(r.Dep, mine.Dep) && Same(r.Arr, mine.Arr)))
+            {
+                var history = await _svc.HistoryOrEmptyAsync() ?? new List<FsaAirlineFlight>();
+                if (history.All(f => f.Id != mine.Id)) history = history.Prepend(mine).ToList();
+                var progress = FsaTraining.Progress(history, allRoutes);
+                string first = _svc.Pilot?.Name ?? "";
+                if (progress.JustCompleted)
+                {
+                    string congrats = FsaTraining.Congratulations(first, _svc.Live.AirlineName ?? "the airline");
+                    sections.Insert(1, new DebriefSection("Training", new List<string> { congrats }));
+                    _announcer.AnnounceWithQueue(congrats);
+                    Log.Info("training", $"completed with {mine.Number}");
+                }
+                else if (progress.NeedsTraining)
+                {
+                    sections.Insert(1, new DebriefSection("Training", FsaTraining.Continue(first, progress, null, icao => FsAirlinesService.AirportName(_svc.Airports, icao)).Take(1).ToList()));
+                    offerTraining = true;
+                }
+            }
             if (compNews.Count > 0 && Settings.SpeakCompetitionNews) sections.Add(new DebriefSection("Friendly competition", compNews));
             string? share = mine != null ? FlightShare.Text(mine, result, result.Highlights.Concat(compNews.Take(2)), icao => FsAirlinesService.AirportName(db, icao)) : null;
             string title = $"Flight debrief, {last.Dep} to {last.Arr}";
@@ -674,6 +695,7 @@ public sealed partial class FsAirlinesForm
             Log.Info("debrief", $"{last.Number} {last.Dep}-{last.Arr}: {result.Score} {result.Verdict}, {_svc.Recorder.Samples.Count} samples");
             if (!PostWindow(() => new FsaDebriefDialog(title, sections, share, SayResult)))
                 _announcer.AnnounceWithQueue($"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
+            if (offerTraining) await OfferTrainingAsync(onlyWhileTraining: true, justFiled: mine);
         }
         catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }
     }

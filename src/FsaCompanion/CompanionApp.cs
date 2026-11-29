@@ -113,17 +113,18 @@ internal sealed class CompanionApp
     /// month away. Spoken whatever the welcome setting, because it is a warning, not a greeting. Queued after it.
     /// </summary>
     /// <summary>
-    /// A pilot with no flights on record with the airline gets the training welcome (FsAirlinesForm.OfferTrainingAsync):
-    /// what training is, and the training flights to start with. Only when the record is known to be empty — an error
-    /// reading it shows nothing — and until the pilot flies, or ticks "Do not show this again".
+    /// A pilot still in training (no flights yet, or only training flights and fewer than two at 100 percent) gets the
+    /// training window (FsAirlinesForm.OfferTrainingAsync): what training is, or how far they are, and the training
+    /// flights with the way back first. Only when the record could be read, and until training is done, or the pilot
+    /// ticks "Do not show this again".
     /// </summary>
     private async Task OfferTrainingIfNewAsync()
     {
         try
         {
             await Task.Delay(3500);   // after the start-up speech
-            if (await _service.IsNewPilotAsync() != true || _form.IsDisposed) return;
-            await _form.OfferTrainingAsync();
+            if (_form.IsDisposed) return;
+            await _form.OfferTrainingAsync(onlyWhileTraining: true);
         }
         catch (Exception ex) { Log.Warn("Training", ex.Message); }
     }

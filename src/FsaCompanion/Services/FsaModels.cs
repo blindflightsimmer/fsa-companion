@@ -63,8 +63,23 @@ public sealed record FsaAircraft(int Id, string Icao, string Registration, strin
     public string Manufacturer { get; init; } = "";
     public string TypeName { get; init; } = "";
 
-    /// <summary>Free to book, as far as is known (the API's list carries no status text, and counts as free).</summary>
-    public bool FreeForBooking => StatusText.Length == 0 || StatusText.Equals("Free For Booking", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Free to book: the export's words where they are known, else the API's status number (0 is free).</summary>
+    public bool FreeForBooking => StatusText.Length > 0 ? StatusText.Equals("Free For Booking", StringComparison.OrdinalIgnoreCase) : Status == 0;
+
+    /// <summary>
+    /// The API's "status" number in the export's words. Measured 2026-11-29 by matching one getAircraftList against the
+    /// website export, aircraft by aircraft (274 of 274 agreed): 0 Free For Booking, 2 Being Sold, 3 Booked,
+    /// 6 Transfer In Progress, 8 Mothballed. Any other number is said as it is.
+    /// </summary>
+    public static string StatusWords(int status) => status switch
+    {
+        0 => "Free For Booking",
+        2 => "Being Sold",
+        3 => "Booked",
+        6 => "Transfer In Progress",
+        8 => "Mothballed",
+        _ => $"status {status}",
+    };
 }
 
 /// <summary>An FS Airlines aircraft TYPE (its "acdb" database entry): the exact variant, e.g. "A350-900ULR" for

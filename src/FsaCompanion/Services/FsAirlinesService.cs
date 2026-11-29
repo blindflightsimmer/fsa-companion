@@ -1582,8 +1582,9 @@ public sealed class FsAirlinesService : IDisposable
     /// <summary>
     /// The fleet for planning (Where to fly next, the training welcome): the website's export where this pilot may
     /// download it — it sits under the Fleets page's Management Options, so an ordinary pilot may well not — else the
-    /// API's list with each aircraft's fleet NAME filled in from the airline's fleet list (kept a week), so "training
-    /// fleet" is known either way.
+    /// API's list with each aircraft's fleet NAME filled in from the airline's fleet list (kept a week) and its status
+    /// number in the export's words (FsaAircraft.StatusWords), so a non-manager gets the same suggestions: only the
+    /// exact last-flight date is missing, and then comes from the airline's log.
     /// </summary>
     public async Task<List<FsaAircraft>?> FleetForPlanningAsync()
     {
@@ -1591,7 +1592,11 @@ public sealed class FsAirlinesService : IDisposable
         var list = await AircraftAsync();
         if (list == null) return null;
         var names = (await FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
-        return list.Select(a => a.FleetName.Length == 0 && names.TryGetValue(a.FleetId, out var n) ? a with { FleetName = n } : a).ToList();
+        return list.Select(a => a with
+        {
+            FleetName = a.FleetName.Length == 0 && names.TryGetValue(a.FleetId, out var n) ? n : a.FleetName,
+            StatusText = a.StatusText.Length == 0 ? FsaAircraft.StatusWords(a.Status) : a.StatusText,
+        }).ToList();
     }
 
     /// <summary>True when the pilot has no flight on record with the airline (a new pilot), false when they have,
@@ -1604,6 +1609,15 @@ public sealed class FsAirlinesService : IDisposable
         if (r.Status == "NOT FOUND") return true;
         if (!r.Ok || r.Data == null) return null;
         return r.Data.Count == 0;
+    }
+
+    /// <summary>The pilot's flights with the airline, an empty list for a pilot with none (FS Airlines answers "NOT
+    /// FOUND" then), null when it could not be read.</summary>
+    public async Task<List<FsaAirlineFlight>?> HistoryOrEmptyAsync()
+    {
+        bool? isNew = await IsNewPilotAsync();
+        if (isNew == null) return null;
+        return isNew.Value ? new List<FsaAirlineFlight>() : await MyFlightsAsync();
     }
 
     public async Task<List<FsaAirlineFlight>?> MyFlightsAsync(bool refresh = false)

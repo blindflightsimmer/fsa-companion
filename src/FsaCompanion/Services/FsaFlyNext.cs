@@ -197,10 +197,11 @@ public static class FsaFlyNext
         var fromHere = routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && Fits(r))
             .Select(r => (r, a: AircraftFor(r))).Where(p => p.a != null).Select(p => (p.r, a: p.a!)).ToList();
 
-        // ---- a new pilot: the training flights and nothing else (training comes first), in the welcome's order ----
-        if (x.MyHistory.Count == 0)
+        // ---- a pilot in training: the training flights and nothing else, the way back first ----
+        var progress = FsaTraining.Progress(x.MyHistory, x.Routes);
+        if (progress.NeedsTraining)
         {
-            foreach (var c in FsaTraining.Choices(routes, fleet, here).Where(c => c.Aircraft != null))
+            foreach (var c in FsaTraining.Choices(routes, fleet, here, progress.LastTraining).Where(c => c.Aircraft != null))
                 Offer(c.Route, c.Aircraft!, new(FlyNextKind.Training, "everyone starts here.",
                     "New pilots fly the airline's training flights, in its training aircraft, and need a 100 percent rating on two of them to be promoted."));
             return options.Values.ToList();
