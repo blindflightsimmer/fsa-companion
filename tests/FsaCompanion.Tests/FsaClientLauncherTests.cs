@@ -68,4 +68,13 @@ public class FsaClientLauncherTests
         using (var g = Graphics.FromImage(page)) { g.Clear(Color.Gainsboro); g.FillRectangle(Brushes.Black, 0, 0, 10, 10); }
         Assert.False(FsaClientWindow.MostlyBlack(page));
     }
+
+    [Fact]
+    public void Autosave_is_switched_off()
+    {
+        Assert.Equal(Ini.Replace("[settings]\n", "[settings]\nEnableAutosave = 0\n"), FsaClientLauncher.WithAutosaveOff(Ini));
+        Assert.Equal("[settings]\r\nEnableAutosave = 0\r\nX = 1\r\n", FsaClientLauncher.WithAutosaveOff("[settings]\r\nEnableAutosave = 1\r\nX = 1\r\n"));
+        Assert.Null(FsaClientLauncher.WithAutosaveOff("[settings]\nEnableAutosave = 0\n"));
+        Assert.Null(FsaClientLauncher.WithAutosaveOff("[login]\nA = 1\n"));
+    }
 }

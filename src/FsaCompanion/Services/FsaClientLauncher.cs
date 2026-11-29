@@ -70,6 +70,23 @@ public static class FsaClientLauncher
         return ini.Insert(section.Index + section.Length, "SimpleFuel = 2" + section.Groups[1].Value);
     }
 
+    /// <summary>
+    /// The client's own autosave switched off ("EnableAutosave = 0" in [settings]; null when it is already off, or
+    /// there is no [settings] section). Measured 2026-11-29: every long freeze of the client (Marshall twice, Gus
+    /// twice, 11 to 28 minutes) happened INSIDE its autosave: its next line on waking was "Autosave Finished", and the
+    /// flight was lost to the jump it then saw. Pilots with autosave off have had none.
+    /// </summary>
+    public static string? WithAutosaveOff(string ini)
+    {
+        var line = new Regex(@"^([ \t]*EnableAutosave[ \t]*=[ \t]*)(\d*)([ \t]*\r?)$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var m = line.Match(ini);
+        if (m.Success)
+            return m.Groups[2].Value == "0" ? null : line.Replace(ini, "${1}0${3}", 1);
+        var section = new Regex(@"^[ \t]*\[settings\][ \t]*(\r?\n)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Match(ini);
+        if (!section.Success) return null;
+        return ini.Insert(section.Index + section.Length, "EnableAutosave = 0" + section.Groups[1].Value);
+    }
+
     /// <summary>The [login] section carries a password (plain or encrypted).</summary>
     public static bool HasSavedPassword(string ini) =>
         Regex.IsMatch(ini, @"^[ \t]*Password(Crypt)?[ \t]*=[ \t]*[^\s]", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -80,7 +97,7 @@ public static class FsaClientLauncher
     /// method to Read Only (see <see cref="WithReadOnlyFuel"/>). Returns what to tell the pilot, or null on success
     /// with nothing to add.
     /// </summary>
-    public static (bool started, string? note) Start(bool autoLogin, bool readOnlyFuel)
+    public static (bool started, string? note) Start(bool autoLogin, bool readOnlyFuel, bool autosaveOff = false)
     {
         var running = Process.GetProcessesByName(FsaClientWindow.ProcessName);
         bool any = running.Length > 0;
@@ -89,7 +106,7 @@ public static class FsaClientLauncher
         string? exe = FindExe();
         if (exe == null) return (false, "The FS Airlines client was not found, so it was not started. Install it from the FS Airlines website.");
         string? note = null;
-        if (autoLogin || readOnlyFuel)
+        if (autoLogin || readOnlyFuel || autosaveOff)
         {
             try
             {
@@ -103,6 +120,7 @@ public static class FsaClientLauncher
                             note = "The FS Airlines client has no saved login, so log in once in the client with Automatic login at startup ticked.";
                     }
                     if (readOnlyFuel && WithReadOnlyFuel(ini) is { } fuel) { ini = fuel; Log.Info("fsairlines", "client fueling method set to Read Only"); }
+                    if (autosaveOff && WithAutosaveOff(ini) is { } noSave) { ini = noSave; Log.Info("fsairlines", "client autosave switched off"); }
                     if (ini != original) File.WriteAllText(IniPath, ini, System.Text.Encoding.Latin1);
                 }
             }

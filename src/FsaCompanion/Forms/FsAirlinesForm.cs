@@ -669,7 +669,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         if (_svc.ClientRunning) { SayResult("The FS Airlines client is already running."); return; }
         var s = SettingsManager.Current;
-        var (started, note) = FsaClientLauncher.Start(s.FsAirlinesClientAutoLogin, s.FsAirlinesClientReadOnlyFuel);
+        var (started, note) = FsaClientLauncher.Start(s.FsAirlinesClientAutoLogin, s.FsAirlinesClientReadOnlyFuel, s.FsAirlinesClientAutosaveOff);
         if (started) SayResult("Starting the FS Airlines client." + (note != null ? " " + note : ""));
         else SayResult(note ?? "The FS Airlines client is already running.");
     }
