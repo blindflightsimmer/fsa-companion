@@ -69,7 +69,7 @@ public sealed partial class FsAirlinesForm
             string here = login.Data!.Location;
             var routes = await _svc.RoutesAsync();
             // the website's export first (says which aircraft are free, and when each last flew; no API), else the API's list
-            var fleet = await _svc.FleetFromWebsiteAsync() ?? await _svc.AircraftAsync();
+            var fleet = await _svc.FleetForPlanningAsync();
             var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
             var log = _airlineFlights ?? _svc.Api.ParseKeptAirlineLog();
             if (log == null)
@@ -164,7 +164,7 @@ public sealed partial class FsAirlinesForm
             var login = await _svc.EnsureLoginAsync();
             if (!login.Ok || IsDisposed) return;
             var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
-            var fleet = await _svc.FleetFromWebsiteAsync() ?? await _svc.AircraftAsync() ?? new List<FsaAircraft>();
+            var fleet = await _svc.FleetForPlanningAsync() ?? new List<FsaAircraft>();
             if (IsDisposed) return;
             var db = _svc.Airports;
             var choices = FsaTraining.Choices(routes, fleet, login.Data!.Location);

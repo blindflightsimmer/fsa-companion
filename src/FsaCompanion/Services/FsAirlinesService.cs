@@ -1579,6 +1579,21 @@ public sealed class FsAirlinesService : IDisposable
         return list;
     }
 
+    /// <summary>
+    /// The fleet for planning (Where to fly next, the training welcome): the website's export where this pilot may
+    /// download it — it sits under the Fleets page's Management Options, so an ordinary pilot may well not — else the
+    /// API's list with each aircraft's fleet NAME filled in from the airline's fleet list (kept a week), so "training
+    /// fleet" is known either way.
+    /// </summary>
+    public async Task<List<FsaAircraft>?> FleetForPlanningAsync()
+    {
+        if (await FleetFromWebsiteAsync() is { } csv) return csv;
+        var list = await AircraftAsync();
+        if (list == null) return null;
+        var names = (await FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
+        return list.Select(a => a.FleetName.Length == 0 && names.TryGetValue(a.FleetId, out var n) ? a with { FleetName = n } : a).ToList();
+    }
+
     /// <summary>True when the pilot has no flight on record with the airline (a new pilot), false when they have,
     /// null when it could not be told. One report is asked for, through the call gate (usually already kept).</summary>
     public async Task<bool?> IsNewPilotAsync()
