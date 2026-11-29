@@ -132,6 +132,33 @@ public sealed class FsaCallGate
     }
     public DateTime BlockedUntil => _blockedUntil;
 
+    /// <summary>Whether a call would be answered from what is kept, without asking FS Airlines.</summary>
+    public bool IsCurrent(string function, IDictionary<string, string> args)
+    {
+        var ttl = Ttl(function, args);
+        if (ttl == null) return false;
+        int count = args.TryGetValue("count", out var c) && int.TryParse(c, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1;
+        lock (_lock)
+        {
+            var e = Get(Key(function, args));
+            if (e == null || !Covers(e, count)) return false;
+            var keep = ttl.Value;
+            if (WatchedTtl(function, args) is TimeSpan watched && WatchedSince?.Invoke() is DateTime since && e.At >= since) keep = watched;
+            return _now() - e.At < (FreshScope.Value ? FreshEnough : keep);
+        }
+    }
+
+    /// <summary>The kept answer for this call is confirmed current by another source (the website shows nothing
+    /// newer): it counts as just answered. Nothing happens when nothing is kept.</summary>
+    public void Confirm(string function, IDictionary<string, string> args)
+    {
+        lock (_lock)
+        {
+            string key = Key(function, args);
+            if (Get(key) is { } e) Put(key, e with { At = _now() });
+        }
+    }
+
     /// <summary>When the kept answer for this call came from FS Airlines (UTC); null when nothing is kept.</summary>
     public DateTime? KeptAt(string function, IDictionary<string, string> args)
     {

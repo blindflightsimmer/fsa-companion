@@ -239,6 +239,40 @@ public static class FsaLiveFlights
         return null;
     }
 
+    /// <summary>
+    /// Whether the airline's page shows no flight filed since the kept airline log (getFlightReports JSON) was read:
+    /// its last flights (newest first, normally five) must be the log's newest, IN THE SAME ORDER, each the same
+    /// pilot, the same two airports and the same arrival minute ("Nov 29, 00:08" is the report's ts in UTC, measured
+    /// 2026-11-29 on five flights). A flight filed since puts itself first on the page and shifts every row, so it
+    /// cannot match. Anything unexpected — fewer than three rows, an unreadable time, a row that differs — answers
+    /// false, and the log is read from FS Airlines as before.
+    /// </summary>
+    public static bool RecentMatchesLog(IReadOnlyList<FsaRecentFlight>? recent, string? keptLogJson)
+    {
+        if (recent == null || recent.Count < 3 || string.IsNullOrEmpty(keptLogJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(keptLogJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() < recent.Count) return false;
+            for (int i = 0; i < recent.Count; i++)
+            {
+                var row = root[i];
+                var page = recent[i];
+                string S(string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
+                if (!row.TryGetProperty("ts", out var ts) || !ts.TryGetInt64(out long unix)) return false;
+                string when = DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
+                if (!string.Equals(S("pic"), page.Pilot.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(S("dep"), page.Dep.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(S("arr"), page.Arr.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(when, Regex.Replace(page.Arrival.Trim(), @"\s+", " "), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { return false; }
+    }
+
     /// <summary>"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)". FS Airlines does
     /// not say who booked a flight, and where pilots happen to be does not say it either, so no pilot is named.</summary>
     public static string BookedLine(FsaBookedLive b)

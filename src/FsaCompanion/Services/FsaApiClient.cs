@@ -438,10 +438,26 @@ public sealed class FsaApiClient
             : null, err);
     }
 
+    /// <summary>Given the kept airline log (its JSON), says whether it is still current: true only when another
+    /// source (the airline's page on the website) shows no flight filed since. Null: no such check.</summary>
+    public Func<string, Task<bool>>? AirlineLogStillCurrent { get; set; }
+
     /// <summary>The whole airline's latest flights, every pilot's (getFlightReports without a pilot id).</summary>
     public async Task<FsaResult<List<FsaAirlineFlight>>> GetAirlineFlightsAsync(int count, CancellationToken ct = default)
     {
-        var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["count"] = Num(Math.Max(count, AirlineLogCount)) }, ct: ct);
+        var args = new Dictionary<string, string> { ["count"] = Num(Math.Max(count, AirlineLogCount)) };
+        // the kept log is due to be read again: when the airline's own page shows no flight filed since, it is current
+        // as it is, and the call is not needed (never inside a Refresh/F5, which always reads)
+        if (AirlineLogStillCurrent != null && !FsaCallGate.IsFresh && !Gate.IsCurrent("getFlightReports", args)
+            && Gate.Peek("getFlightReports", args) is { } kept)
+        {
+            bool current = false;
+            try { current = await AirlineLogStillCurrent(kept).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Info("fsairlines", $"airline log check: {ex.Message}"); }
+            if (current) Gate.Confirm("getFlightReports", args);
+            Log.Info("fsairlines", $"airline log check on the website: {(current ? "nothing new, kept list used" : "reading FS Airlines")}");
+        }
+        var (st, data, err) = await CallAsync("getFlightReports", args, ct: ct);
         return new(st, err == null && st == "SUCCESS" ? Rows(data).Take(count).Select(AirlineFlight).ToList() : null, err);
     }
 

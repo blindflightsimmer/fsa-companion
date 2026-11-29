@@ -105,10 +105,26 @@ public sealed class FsAirlinesService : IDisposable
         // the fleet and the airline's log change only when a flight starts or ends, which the Flight Monitor sees for
         // free: forget them then, and trust them otherwise (FsaCallGate.WatchedTtl)
         Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
+        Api.AirlineLogStillCurrent = AirlineLogStillCurrentAsync;
         Live.FlightsChanged += OnAirlineFlightsChanged;
         Stands = new StandAdvisor(airports, sim, Say,
             () => (LastFrame ?? default, LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10),
             () => StateChanged?.Invoke(this, EventArgs.Empty));
+    }
+
+    /// <summary>
+    /// The website check behind <see cref="FsaApiClient.AirlineLogStillCurrent"/>: the airline's crew-centre page
+    /// (signed in, never the API) lists its last flights; when they are the kept log's newest, nothing has been filed
+    /// since. Given at most four seconds, so it never holds anything up; no answer, or any doubt, is false.
+    /// </summary>
+    private async Task<bool> AirlineLogStillCurrentAsync(string keptJson)
+    {
+        if (!HasLogin || Pilot is not { } p) return false;
+        var read = Web.GetAirlinePageAsync(Credentials().vaId, p.PilotId, WebSignIn);
+        if (await Task.WhenAny(read, Task.Delay(4000)).ConfigureAwait(false) != read) return false;
+        var (html, _) = await read.ConfigureAwait(false);
+        var recent = html == null ? null : FsaLiveFlights.ParseRecent(html);
+        return await Task.Run(() => FsaLiveFlights.RecentMatchesLog(recent, keptJson)).ConfigureAwait(false);
     }
 
     private DateTime _lastFleetChangeUtc = DateTime.MinValue;
