@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
+using FsaCompanion.Infrastructure;
 
 namespace FsaCompanion.Services;
 
@@ -287,6 +288,38 @@ public static class FsaClientWindow
         SetWindowPos(main, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         ShowWindow(main, activate ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
         if (activate) SetForegroundWindow(main);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottlingState { public uint Version, ControlMask, StateMask; }
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetProcessInformation(IntPtr process, int infoClass, ref PowerThrottlingState info, int size);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+    private const uint PROCESS_SET_INFORMATION = 0x0200;
+    private const int ProcessPowerThrottling = 4;
+    private const uint THROTTLE_EXECUTION_SPEED = 0x1, THROTTLE_IGNORE_TIMER_RESOLUTION = 0x4;
+
+    /// <summary>
+    /// Tells Windows never to throttle the client (Windows 11's "efficiency mode" / EcoQoS, and its slower timers for
+    /// programs it takes to be in the background): kept off the desktop behind a full-screen simulator, the client
+    /// looks exactly like such a program, and it tracks the flight from a timer loop. Opting a process out is the
+    /// documented way (SetProcessInformation, ProcessPowerThrottling, the controls set and the state clear). Harmless
+    /// where Windows would not have throttled it. False when it could not be set (logged).
+    /// </summary>
+    public static bool KeepFromBeingThrottled(IntPtr main)
+    {
+        if (!IsAlive(main)) return false;
+        GetWindowThreadProcessId(main, out uint pid);
+        IntPtr h = OpenProcess(PROCESS_SET_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) { Log.Info("fsairlines", $"client power throttling: could not open the process ({Marshal.GetLastWin32Error()})"); return false; }
+        try
+        {
+            var state = new PowerThrottlingState { Version = 1, ControlMask = THROTTLE_EXECUTION_SPEED | THROTTLE_IGNORE_TIMER_RESOLUTION, StateMask = 0 };
+            bool ok = SetProcessInformation(h, ProcessPowerThrottling, ref state, Marshal.SizeOf<PowerThrottlingState>());
+            Log.Info("fsairlines", ok ? "client kept from power throttling" : $"client power throttling: not set ({Marshal.GetLastWin32Error()})");
+            return ok;
+        }
+        finally { CloseHandle(h); }
     }
 
     /// <summary>The window sits wholly off the desktop (hidden by FSA Companion, perhaps by a run that did not

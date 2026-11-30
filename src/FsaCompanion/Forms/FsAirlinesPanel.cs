@@ -17,7 +17,7 @@ public class FsAirlinesPanel : UserControl
     private readonly CheckBox _labels = new() { Text = "Fix the FS Airlines client's screen reader labels", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _startClient = new() { Text = "Start the FS Airlines client when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _clientAutoLogin = new() { Text = "Log the FS Airlines client in automatically (turns on its own Automatic login at startup)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
-    private readonly CheckBox _clientAutosaveOff = new() { Text = "Switch off the FS Airlines client's autosave (the client has frozen inside its autosave and lost flights; without it, Continue Flight after an abort has nothing to continue from)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
+    private readonly CheckBox _clientAutosaveOff = new() { Text = "Set the FS Airlines client's autosave to None (a precaution: the client has frozen mid-flight and lost flights; without autosave, Continue Flight after an abort has nothing to continue from)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _clientReadOnlyFuel = new() { Text = "Set the FS Airlines client's fueling method to Read Only (you fuel through the aircraft; airliner add-ons ignore the client's own fuelling)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _hideClient = new() { Text = "Hide the FS Airlines client in the system tray (FSA Companion still reads and works it)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _hardLanding = new() { Text = "Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted", AutoSize = true, FlatStyle = FlatStyle.System };
@@ -158,9 +158,9 @@ public class FsAirlinesPanel : UserControl
             {
                 string pw = _passwordEdited ? _password.Text : FsaSecret.Unprotect(_storedPassword);
                 var login = await api.LoginAsync(_user.Text.Trim(), pw);
-                msg += login.Ok && login.Data != null
+                msg += login.Ok && login.Data != null && (login.Data.VaId <= 0 || login.Data.VaId == va)
                     ? $" Signed in as {login.Data.Name} {login.Data.Surname}, {login.Data.Rank}, at {login.Data.Location}."
-                    : " Sign-in failed: FS Airlines did not accept the username or password.";
+                    : login.Ok ? " " + FsAirlinesService.NotMember + "." : " Sign-in failed. " + FsAirlinesService.SignInRefused + ".";
             }
             else msg += " Enter your username and password to use your booked flight, booking and reports.";
             _status.Text = msg;

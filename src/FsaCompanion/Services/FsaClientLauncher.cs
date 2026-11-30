@@ -71,10 +71,11 @@ public static class FsaClientLauncher
     }
 
     /// <summary>
-    /// The client's own autosave switched off ("EnableAutosave = 0" in [settings]; null when it is already off, or
-    /// there is no [settings] section). Measured 2026-11-29: every long freeze of the client (Marshall twice, Gus
-    /// twice, 11 to 28 minutes) happened INSIDE its autosave: its next line on waking was "Autosave Finished", and the
-    /// flight was lost to the jump it then saw. Pilots with autosave off have had none.
+    /// The client's own autosave set to None ("EnableAutosave = 0" in [settings], the Options page's Enable autosave
+    /// list: 0 None, 1 FSA Data only, 2 Flight + Data; null when it is already None, or there is no [settings]
+    /// section). A precaution: the long freezes seen (Marshall, Gus; 11 to 28 minutes) came next to an "Autosave
+    /// Finished" line, but that line is logged every two minutes even on None (Declan, 2026-11-30), so the link is
+    /// not proven.
     /// </summary>
     public static string? WithAutosaveOff(string ini)
     {

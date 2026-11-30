@@ -32,8 +32,8 @@ public class UserSettings
     /// <summary>When FSA Companion starts the client, set its Aircraft fueling method to Read Only first (FsaClientLauncher.WithReadOnlyFuel).</summary>
     public bool FsAirlinesClientReadOnlyFuel { get; set; } = true;
 
-    /// <summary>When FSA Companion starts the client, switch its own autosave off first (FsaClientLauncher.WithAutosaveOff):
-    /// the client has frozen for many minutes inside its autosave and lost the flight.</summary>
+    /// <summary>When FSA Companion starts the client, set its own autosave to None first (FsaClientLauncher.WithAutosaveOff),
+    /// as a precaution against the client freezing mid-flight.</summary>
     public bool FsAirlinesClientAutosaveOff { get; set; } = true;
 
     /// <summary>Hide the client's window in the system tray (off the desktop and taskbar, still read and worked as normal).</summary>

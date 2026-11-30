@@ -431,6 +431,16 @@ public sealed class FsAirlinesService : IDisposable
             FsaClientWindow.ShowOnDesktop(window, null, activate: false);
         Say("FS Airlines client connected.");
         Log.Info("fsairlines", "client attached");
+        FsaClientWindow.KeepFromBeingThrottled(window);   // shown or hidden, behind the simulator it looks like a background program
+        // already running with its autosave on (FSA Companion sets it to None only when it starts the client): say so once
+        if (S.FsAirlinesClientAutosaveOff && !_autosaveNoticeGiven
+            && FsaClientWindow.Controls(window, visibleOnly: false).FirstOrDefault(c => c.Id == 303) is { SelectedIndex: > 0 } autosave)
+        {
+            _autosaveNoticeGiven = true;
+            string mode = autosave.SelectedIndex < autosave.Items.Count ? autosave.Items[autosave.SelectedIndex] : "on";
+            Log.Info("fsairlines", $"client autosave is {mode}");
+            Say($"The FS Airlines client's autosave is set to {mode}. FSA Companion sets it to None when it starts the client, as a precaution against the client freezing. Close the client and FSA Companion starts it again with autosave off, or change Enable autosave in the client's Options.");
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
         _ = RestoreFlightFromLogAsync();
     }
@@ -1162,11 +1172,19 @@ public sealed class FsAirlinesService : IDisposable
             return new("SUCCESS", kept);
         }
         var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
+        // a pilot of another airline (or one whose application to this airline is not accepted yet) is not this airline's pilot
+        if (r.Ok && r.Data!.VaId > 0 && r.Data.VaId != Credentials().vaId)
+            return new("NOT MEMBER", null, NotMember);
         if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); }
-        else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = "FS Airlines did not accept the username or password" };
+        else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = SignInRefused };
         StateChanged?.Invoke(this, EventArgs.Empty);
         return r;
     }
+
+    /// <summary>What a refused sign-in may mean: a typing mistake, or not (yet) a pilot of the airline — a new
+    /// application has to be accepted by a manager first, and until then FS Airlines does not know the pilot here.</summary>
+    public const string SignInRefused = "FS Airlines did not accept the sign-in. Check your username and password, and that you are a pilot of BVI virtual: if you have just applied, a manager has to accept your application before you can sign in here";
+    public const string NotMember = "You are signed in to FS Airlines, but not as a pilot of BVI virtual yet. Join BVI virtual on fsairlines.net; once a manager has accepted you, sign in here again";
 
     /// <summary>The pilot came from the sign-in kept across a restart: where they are may have changed since (a move
     /// or a flight while the app was closed).</summary>
@@ -1763,6 +1781,7 @@ public sealed class FsAirlinesService : IDisposable
     }
 
     private readonly HashSet<string> _fleetNamesAskedAbout = new(StringComparer.OrdinalIgnoreCase);
+    private bool _autosaveNoticeGiven;
 
     /// <summary>VATSIM's events and live traffic (VATSIM's public data, none of the FS Airlines allowance).</summary>
     public VatsimActivity Vatsim { get; } = new();
