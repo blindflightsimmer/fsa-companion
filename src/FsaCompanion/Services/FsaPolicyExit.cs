@@ -37,6 +37,9 @@ public sealed class FsaPolicyExit
     /// <summary>The flight must not be ended: closing is under way, or failed and is the pilot's to do.</summary>
     public bool BlocksEndFlight => Active || Current == Stage.Failed;
 
+    private bool _immediate;
+    /// <summary>The exit does not wait for the aircraft to slow (a crash).</summary>
+    public bool Immediate => _immediate;
     private DateTime _exitAt;
     private DateTime? _answeredAt;
     private int _exitPresses, _answers;
@@ -49,15 +52,19 @@ public sealed class FsaPolicyExit
     /// already known, or arriving once the client has been exited, returns false. While already arming, a further
     /// reason (a wrong airport after a hard landing) is added, not restarted.
     /// </summary>
-    public bool Arm(string reason, DateTime now)
+    /// <param name="immediate">Exit at once, without waiting for the aircraft to slow: a crash has ended the
+    /// flight, there is no landing roll to keep out of, and the sooner the client is out the less can be uploaded.</param>
+    public bool Arm(string reason, DateTime now, bool immediate = false)
     {
         if (Current == Stage.Closed || Reason.Contains(reason, StringComparison.OrdinalIgnoreCase)) return false;
+        if (immediate) _immediate = true;
         if (Active || Current == Stage.Failed)
         {
             Reason = Reason.Length == 0 ? reason : $"{Reason}, and {reason}";
             return true;
         }
         Current = Stage.WaitingToSlow;
+        _immediate = immediate;
         Reason = reason;
         FailReason = "";
         _answeredAt = null;
@@ -81,6 +88,7 @@ public sealed class FsaPolicyExit
         Reason = "";
         FailReason = "";
         _exitMissingSince = null;
+        _immediate = false;
     }
 
     /// <param name="clientAlive">The client's window still exists.</param>
@@ -104,7 +112,7 @@ public sealed class FsaPolicyExit
             // no deadline: nothing is submitted before End flight, so after a touch-and-go (or a penalty in the air)
             // this waits for the landing to slow rather than closing the client in the air. With no sim reading at
             // all it goes at once.
-            if (slowOnGround == false) return (Act.None, -1);
+            if (slowOnGround == false && !_immediate) return (Act.None, -1);
             return PressExit(now, exitAvailable);
         }
 
@@ -163,9 +171,10 @@ public sealed class FsaPolicyExit
     private static string Sentence(string clause) => clause.Length == 0 ? clause : char.ToUpperInvariant(clause[0]) + clause[1..];
 
     /// <summary>Spoken when a reason is found.</summary>
-    public static string ArmedText(string reason) =>
+    public static string ArmedText(string reason, bool immediate = false) =>
         $"{Sentence(reason)}, so under the airline's policy this flight must not be submitted. " +
-        "Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept.";
+        (immediate ? "FSA Companion is exiting the FS Airlines client now. Your booking is kept."
+                   : "Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept.");
 
     /// <summary>Spoken, and shown in the dialog, once the client has closed.</summary>
     public static string ClosedText(string reason, string departure) =>

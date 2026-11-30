@@ -1163,9 +1163,10 @@ public sealed class FsAirlinesService : IDisposable
             }
             if (!S.FsAirlinesExitOnPolicyPenalty || FsaPolicy.NeverSubmitPenalty(p) is not { } name) continue;
             string reason = FsaPolicy.PenaltyReason(name);
-            if (!PolicyExit.Arm(reason, DateTime.UtcNow)) continue;
-            Log.Info("fsairlines", $"policy: {reason}; the client will be exited");
-            Say(FsaPolicyExit.ArmedText(reason));
+            bool atOnce = FsaPolicy.ExitsAtOnce(name);
+            if (!PolicyExit.Arm(reason, DateTime.UtcNow, atOnce)) continue;
+            Log.Info("fsairlines", $"policy: {reason}; the client will be exited{(atOnce ? " at once" : "")}");
+            Say(FsaPolicyExit.ArmedText(reason, atOnce));
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -1233,7 +1234,9 @@ public sealed class FsAirlinesService : IDisposable
     private string? PolicyExitRuleNote() => PolicyExit.Current switch
     {
         FsaPolicyExit.Stage.WaitingToSlow or FsaPolicyExit.Stage.ExitPressed =>
-            $"Not to be submitted: {PolicyExit.Reason}. FSA Companion will exit the FS Airlines client once you have slowed down.",
+            PolicyExit.Immediate
+                ? $"Not to be submitted: {PolicyExit.Reason}. FSA Companion is exiting the FS Airlines client."
+                : $"Not to be submitted: {PolicyExit.Reason}. FSA Companion will exit the FS Airlines client once you have slowed down.",
         FsaPolicyExit.Stage.Failed =>
             $"Not to be submitted: {PolicyExit.Reason}, and FSA Companion could not exit the client. Do not end the flight: press Exit in the client and answer OK.",
         _ => null,

@@ -272,4 +272,29 @@ public class FsaPolicyTests
         Assert.Equal("Your last FS Airlines flight was 95 days ago, more than 3 months. Under the airline's policy you go back to training and fly the training flights again.",
             FsaPolicy.ActivityReminder(Now.AddDays(-95), Now));
     }
+
+    [Fact]
+    public void A_crash_exits_at_once_without_waiting_to_slow()
+    {
+        var r = new FsaPolicyExit();
+        var T0 = new DateTime(2026, 11, 28, 14, 0, 0, DateTimeKind.Utc);
+        Assert.True(r.Arm(FsaPolicy.PenaltyReason("crash"), T0, immediate: true));
+        // still moving, not on the ground: Exit is pressed anyway
+        Assert.Equal(Act.PressExit, r.Step(T0.AddSeconds(1), true, slowOnGround: false, true, null).act);
+        Assert.Equal(Stage.ExitPressed, r.Current);
+        Assert.Contains("exiting the FS Airlines client now", FsaPolicyExit.ArmedText("x", immediate: true));
+    }
+
+    [Fact]
+    public void A_crash_after_another_reason_stops_the_wait()
+    {
+        var r = new FsaPolicyExit();
+        var T0 = new DateTime(2026, 11, 28, 14, 0, 0, DateTimeKind.Utc);
+        r.Arm(FsaPolicy.PenaltyReason("wrong airport"), T0);
+        Assert.Equal(Act.None, r.Step(T0.AddSeconds(1), true, slowOnGround: false, true, null).act);
+        Assert.True(r.Arm(FsaPolicy.PenaltyReason("crash"), T0.AddSeconds(2), immediate: true));
+        Assert.Equal(Act.PressExit, r.Step(T0.AddSeconds(3), true, slowOnGround: false, true, null).act);
+        Assert.True(FsaPolicy.ExitsAtOnce("crash"));
+        Assert.False(FsaPolicy.ExitsAtOnce("wrong airport"));
+    }
 }

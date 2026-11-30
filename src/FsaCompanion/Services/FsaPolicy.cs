@@ -23,6 +23,10 @@ public static class FsaPolicy
         return NeverSubmit.FirstOrDefault(n => p.Contains(n, StringComparison.Ordinal));
     }
 
+    /// <summary>A never-submit penalty after which the client is exited at once, not once the aircraft has slowed:
+    /// a crash (there is no landing roll left to wait out).</summary>
+    public static bool ExitsAtOnce(string neverSubmitPenalty) => neverSubmitPenalty == "crash";
+
     /// <summary>The client's "Exceeded maximum landing weight" event.</summary>
     public static bool IsOverweightLanding(string penalty) => penalty.Contains("maximum landing weight", StringComparison.OrdinalIgnoreCase);
 
