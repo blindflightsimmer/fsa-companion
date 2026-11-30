@@ -210,13 +210,26 @@ public static class FsaClientWindow
         return bmp;
     }
 
+    public static DateTime LastCaptureStartUtc { get; private set; }
+    public static int LastCaptureMs { get; private set; }
+    public static volatile bool CaptureInProgress;
+
     private static Bitmap Render(IntPtr main, int w, int h, uint flags)
     {
         var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
         using var g = Graphics.FromImage(bmp);
         IntPtr dc = g.GetHdc();
+        // when the last capture began and how long the client took to draw it: the freeze log says whether a
+        // capture came just before the client went silent, or is still waiting on it
+        LastCaptureStartUtc = DateTime.UtcNow;
+        CaptureInProgress = true;
         try { PrintWindow(main, dc, flags); }
-        finally { g.ReleaseHdc(dc); }
+        finally
+        {
+            g.ReleaseHdc(dc);
+            LastCaptureMs = (int)(DateTime.UtcNow - LastCaptureStartUtc).TotalMilliseconds;
+            CaptureInProgress = false;
+        }
         return bmp;
     }
 

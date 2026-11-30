@@ -77,6 +77,22 @@ public sealed class FsaHangWatch
     [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int af, int tableClass, uint reserved);
 
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] private static extern bool GetUpdateRect(IntPtr h, IntPtr rect, bool erase);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+    private delegate bool EnumProc(IntPtr h, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int InternalGetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int L, T, R, B;
+    }
+
     private const int AF_INET = 2, AF_INET6 = 23, TCP_TABLE_OWNER_PID_ALL = 5;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private const string Website = "https://www.fsairlines.net/";
@@ -143,10 +159,85 @@ public sealed class FsaHangWatch
         string threads = proc != null ? ThreadSummary(proc) : "unknown";
         string conns = proc != null ? await ConnectionsAsync(proc.Id) : "unknown";
         string sim = simAge is { } a ? (a < 5 ? $"arriving ({a:0.0} s old)" : $"STOPPED {a:0} s ago") : "not connected";
+        string ui = client != IntPtr.Zero ? UiThread(client, proc) : "unknown";
+        string others = proc != null ? OtherWindows(proc.Id, client) : "unknown";
+        string readers = proc != null ? ScreenReaderModules(proc) : "unknown";
+        string capture = FsaClientWindow.LastCaptureStartUtc == default ? "none yet"
+            : FsaClientWindow.CaptureInProgress ? $"STILL WAITING, begun {Local(FsaClientWindow.LastCaptureStartUtc)}"
+            : $"last begun {Local(FsaClientWindow.LastCaptureStartUtc)}, took {FsaClientWindow.LastCaptureMs} ms";
         string web = await ProbeWebsiteAsync();
         string what = ev.Kind == FsaStallDetector.Kind.Started ? "silent" : "still silent";
         Log.Warn("hang", $"FS Airlines client {what} for {ev.Seconds} s (since {Local(ev.SinceUtc)}). Window {responding}; " +
-                         $"CPU {cpu}; threads {threads}; connections {conns}; FSA Companion's sim data {sim}; FS Airlines website {web}");
+                         $"CPU {cpu}; threads {threads}; window thread {ui}; its other windows {others}; screen reader parts inside it {readers}; " +
+                         $"FSA Companion's capture of its window {capture}; connections {conns}; FSA Companion's sim data {sim}; FS Airlines website {web}");
+    }
+
+    /// <summary>The thread that owns the window: what it waits on, whether it sits in a menu or a move/size loop
+    /// (both stop an idle loop), and whether the window has a repaint outstanding (a repaint that never completes
+    /// starves the window's timers, which run only when nothing else is waiting).</summary>
+    private static string UiThread(IntPtr client, Process? proc)
+    {
+        uint tid = GetWindowThreadProcessId(client, out _);
+        var parts = new List<string>();
+        try
+        {
+            proc?.Refresh();
+            var t = proc?.Threads.Cast<ProcessThread>().FirstOrDefault(x => x.Id == (int)tid);
+            if (t != null)
+            {
+                parts.Add(t.ThreadState == System.Diagnostics.ThreadState.Wait ? $"wait {t.WaitReason}" : t.ThreadState.ToString());
+                parts.Add($"{t.TotalProcessorTime.TotalSeconds:0.0} s CPU in all");
+            }
+        }
+        catch (Exception) { }
+        var gi = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (GetGUIThreadInfo(tid, ref gi))
+        {
+            var modes = new List<string>();
+            if ((gi.Flags & 0x4) != 0) modes.Add("in a menu");
+            if ((gi.Flags & 0x8) != 0) modes.Add("being moved or sized");
+            if ((gi.Flags & 0x10) != 0) modes.Add("popup menu open");
+            if ((gi.Flags & 0x20) != 0) modes.Add("system menu open");
+            parts.Add(modes.Count == 0 ? "no menu or move loop" : string.Join(", ", modes));
+            if (gi.Capture != IntPtr.Zero) parts.Add("mouse captured");
+        }
+        parts.Add(GetUpdateRect(client, IntPtr.Zero, false) ? "REPAINT OUTSTANDING" : "nothing to repaint");
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>Any other visible window the client has up (a message box nobody can see would hold it).</summary>
+    private static string OtherWindows(int pid, IntPtr main)
+    {
+        var found = new List<string>();
+        EnumWindows((h, _) =>
+        {
+            if (h == main || !IsWindowVisible(h)) return true;
+            if (GetWindowThreadProcessId(h, out uint owner) == 0 || owner != pid) return true;
+            var cls = new System.Text.StringBuilder(64);
+            var title = new System.Text.StringBuilder(128);
+            GetClassName(h, cls, 64);
+            InternalGetWindowText(h, title, 128);   // read from the window manager: never waits on the client
+            found.Add($"{cls} \"{title}\"");
+            return true;
+        }, IntPtr.Zero);
+        return found.Count == 0 ? "none" : string.Join("; ", found);
+    }
+
+    /// <summary>Screen reader code loaded inside the client (NVDA, JAWS and others put a part of themselves in every
+    /// program to follow what it draws; if the screen reader stalls, a program can stall with it).</summary>
+    private static string ScreenReaderModules(Process p)
+    {
+        try
+        {
+            var names = p.Modules.Cast<ProcessModule>().Select(m => m.ModuleName)
+                .Where(n => n.Contains("nvda", StringComparison.OrdinalIgnoreCase) || n.StartsWith("jhook", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("jfw", StringComparison.OrdinalIgnoreCase) || n.StartsWith("fsdom", StringComparison.OrdinalIgnoreCase)
+                    || n.Contains("freedom", StringComparison.OrdinalIgnoreCase) || n.Contains("supernova", StringComparison.OrdinalIgnoreCase)
+                    || n.Contains("dolphin", StringComparison.OrdinalIgnoreCase) || n.Contains("zoomtext", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return names.Count == 0 ? "none seen" : string.Join(", ", names);
+        }
+        catch (Exception ex) { return $"could not list ({ex.GetType().Name})"; }
     }
 
     private static string Local(DateTime utc) => utc.ToLocalTime().ToString("HH:mm:ss");
