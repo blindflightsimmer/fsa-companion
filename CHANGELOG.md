@@ -1,0 +1,210 @@
+# FSA Companion changelog
+
+Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
+
+## 1.16.0 - 30 November 2026
+- The update offer now shows what is new: the changes in every version newer than yours, in a list you can arrow through, before you choose Update now or Later.
+- New: Help, What's new shows the full changelog.
+- GitHub release notes now start with the version's changes.
+
+## 1.15.1 - 30 November 2026
+- A crash penalty now exits the tracker at once, without waiting for the aircraft to slow down.
+- The never-submit exit presses OK on the tracker's "Confirm to abort the flight" question in a way that works even though the hidden tracker's message is never the active window.
+- After a water landing or a crash the simulator may never report the aircraft on the ground; the exit now also goes ahead after 20 seconds at a standstill.
+- The instructions now say to answer OK (the tracker's question has OK and Cancel, not Yes and No).
+
+## 1.15.0 - 30 November 2026
+- Tracker freeze fix made sturdier: the wake-up message is now sent twice a second from its own background thread, so nothing FSA Companion is busy with can delay it. The log records that the wake-ups are reaching the tracker.
+- Closing FSA Companion while a flight is being tracked now asks first (No is the default). If you close anyway, or FSA Companion fails, the tracker is put back on the desktop so it keeps tracking.
+- If the tracker goes silent in flight you are told after 20 seconds (was 60) and asked to hold your altitude, because a climb or descent it does not see is what makes it abort the flight. You hear when it is tracking again. No warning while the simulator is paused.
+- Tracker messages: a message box with only an OK button is pressed for you after a minute, and you are told. A question with a choice is never answered for you, but you are reminded every three minutes. New setting to turn the OK press off.
+- The tracker's "Flight Aborted" message now ends the flight in FSA Companion at once. Before, FSA Companion carried on as if the flight was still under way (it picked an arrival stand an hour and a half after an abort).
+- "Has started" is said once per flight. A flight that drops off the live map and comes back is not announced again (one flight was announced four times).
+- Debrief: when FS Airlines recorded no landing rate, the touchdown figure is FSA Companion's own measurement, and it says so.
+- New, Fleet tab: Repair this aircraft. Reads the repair quote (condition, work needed, days out of service, cheapest maintenance centre, FS Airlines' own price, airline balance) and repairs only when you answer Yes. Only shown to accounts that manage aircraft.
+- New: destination weather. At 200 and 80 nautical miles from the destination, its weather is read from the public aviation weather service and shown in the In flight list. If it is poor you hear a warning with up to two nearby airports that have better weather and a long enough runway. The nearby-airport list on the Divert page shows weather too. New setting to turn it off.
+- New: landing trend. After each flight and on the Airline tab: the average of your last ten landings against the ten before, and the aircraft type you land best.
+- Fewer FS Airlines calls: when another pilot's flight leaves the live map, the airline log is first checked against the website (free) and only read from FS Airlines when something new was filed. On today's logs that would have saved 18 of 71 calls.
+
+## 1.14.0 - 30 November 2026
+- The tracker freezes are fixed. The FS Airlines tracker could stop tracking for 2 to 30 minutes while the flight carried on, and then abort the flight when it woke up. The tracker was waiting for a window message that never came while it was hidden. FSA Companion now sends it a harmless empty message once a second, which keeps it tracking.
+- If the tracker ever does go silent in flight, you are told after a minute, and the phase line says since when it has not tracked.
+- Training flights: every training aircraft at the departure airport is now offered. Before, they could all be refused.
+- Plan in SimBrief: a direct-only (DCT) route is no longer copied forward or written into the schedule. An empty route is left for SimBrief to fill.
+- Arrival stands: if SayIntentions has assigned you a gate at the same destination, that gate is used.
+- Logging: the tracker's message boxes are logged when they open and close, and a freeze log records what the tracker was doing.
+
+## 1.13.1 - 30 November 2026
+- Briefing and weather lines are kept when the Flight tab refreshes.
+- The hotkey brings an open dialog to the front.
+- A check box you have just changed is not flipped back by a refresh.
+- Focus moves off a button when it becomes unavailable.
+- The updater puts the old version back if copying the new one fails.
+
+## 1.13.0 - 30 November 2026
+- In flight, the tracker's window is only pictured when there is a reason (a change, a key press, a new phase), not every second.
+- A freeze log was added to find the cause of the tracker freezes.
+- Fixes from a full review: the no-stand notice is said once; numbers read correctly on any Windows language; other pilots' reports are announced once; a touchdown of 0 is not called a butter landing; paid moves only happen once the aircraft is settled; double presses are ignored on paid actions.
+
+## 1.12.9 - 30 November 2026
+- The debrief's sections are each in their own list (Tab between them), and the friendly competition is easy to find.
+
+## 1.12.8 - 30 November 2026
+- One window after a flight: the next training step is a button in the debrief, not a second window.
+
+## 1.12.7 - 30 November 2026
+- The tracker is kept from Windows power throttling.
+- Clear sign-in message for pilots whose BVI application is not yet accepted, or who belong to another airline.
+- The tracker's autosave is set to None as a precaution.
+
+## 1.12.6 - 30 November 2026
+- Nothing is paid that is not used: your own move is agreed before an aircraft is moved.
+- Training flights do not offer an aircraft move (trainees cannot transfer aircraft).
+- Your location is re-read before moves.
+
+## 1.12.5 - 30 November 2026
+- The schedule is kept for a day instead of a week, so changed training flights show up.
+
+## 1.12.4 - 30 November 2026
+- A free aircraft is checked for before you pay to move yourself.
+- Charter tab: Move an aircraft here.
+- Weather comes from the public METAR service.
+- Your sign-in is kept across restarts for an hour.
+
+## 1.12.3 - 30 November 2026
+- A paid aircraft move always confirms its price, with No as the default.
+- The Fleet tab follows moves.
+- A charter pays nothing until the destination and aircraft are certain.
+
+## 1.12.2 - 30 November 2026
+- VATSIM tab: Fly into and Fly out of an airport, step by step.
+- Flight tab: Move me to an airport.
+- Routes with locked airports are recognised when updating the schedule.
+
+## 1.12.1 - 29 November 2026
+- Move an aircraft from the app, by instant or standard transfer.
+- Fleet tab: Move this aircraft.
+
+## 1.12.0 - 29 November 2026
+- New VATSIM tab: events and the busiest airports, flown through the usual booking steps.
+- When no aircraft is at the departure airport, you can pick a free one to move there.
+- Many review fixes to the schedule update, the abort detection and the debrief.
+
+## 1.11.1 - 29 November 2026
+- The Fleet tab and booking lists show each aircraft's status and when it last flew.
+
+## 1.11.0 - 29 November 2026
+- Training welcome for new pilots, with training flights, progress and congratulations on passing.
+- Where to fly next suggests flights from other airports too.
+- The app notices when the tracker stalls or resets in the middle of a flight.
+
+## 1.10.0 - 29 November 2026
+- Flight debrief after every flight: a mark out of 100, landing, approach and money.
+- Share my flight.
+- Race the clock against the route record.
+- Where to fly next: suggested flights with a reason for each.
+- Aircraft condition is shown in lists and when booking.
+
+## 1.9.1 - 29 November 2026
+- Booking from a SimBrief plan updates the schedule's times as well as its route.
+
+## 1.9.0 - 29 November 2026
+- Booking a scheduled flight from your SimBrief plan updates that route in the schedule (pilots with schedule rights).
+- Climb, Cruise and Descent are only spoken after holding for 30 seconds.
+- Your location is correct straight after a filed report.
+
+## 1.8.6 - 29 November 2026
+- Stand news is no longer cut off when you are sitting in the list.
+
+## 1.8.5 - 29 November 2026
+- Fewer calls on the shared FS Airlines key.
+
+## 1.8.4 - 29 November 2026
+- You are never listed as "Also flying".
+- Clearer button names: Say flight summary, Show FS Airlines briefing.
+
+## 1.8.3 - 29 November 2026
+- The arrival stand is the first line of the In flight list in the air.
+
+## 1.8.2 - 29 November 2026
+- In the air, the In flight list leads the Flight tab; pre-flight buttons are hidden.
+
+## 1.8.1 - 29 November 2026
+- Your own flight's phase on the Live flights tab is live.
+
+## 1.8.0 - 29 November 2026
+- Other pilots' reports are announced: rating, landing rate, earnings and landing achievements.
+- Latest flights show what each flight earned the airline.
+
+## 1.7.1 - 29 November 2026
+- Aborted flights are caught, and the Flight tab says how to end them.
+
+## 1.7.0 - 29 November 2026
+- Stand suggestions for departure and arrival, checked against VATSIM so the stand is free.
+- Fewer FS Airlines calls.
+
+## 1.6.1 - 29 November 2026
+- Positions are given from major cities, countries and seas.
+- Other pilots' distance and direction from you.
+
+## 1.6.0 - 29 November 2026
+- New Live flights tab: who is flying and where, booked flights, the last 5 flights, and spoken notices.
+
+## 1.5.1 - 29 November 2026
+- The booked flight line no longer says Boarding in the air.
+
+## 1.5.0 - 28 November 2026
+- Far fewer FS Airlines calls, to stay within the shared key's allowance.
+- Fleet tab offers to move you, and shows fresh aircraft positions.
+
+## 1.4.5 - 28 November 2026
+- Friendly competition news is shown in a window.
+
+## 1.4.4 - 28 November 2026
+- The speed warning follows the tracker's real rule (above 260 knots below 10,000 feet for 60 seconds).
+
+## 1.4.3 - 28 November 2026
+- Fuel and weights are given in your FS Airlines unit (kilograms or pounds).
+
+## 1.4.2 - 28 November 2026
+- The tracker is started on Read Only fuelling, so it does not overwrite the fuel in your aircraft.
+
+## 1.4.1 - 28 November 2026
+- Plan in SimBrief takes the route and departure time from a matching SimBrief plan.
+
+## 1.4.0 - 28 November 2026
+- Friendly competition: weekly rankings, personal bests, streaks, goals and awards.
+- The app starts the FS Airlines tracker, logs it in and hides it in the tray.
+
+## 1.3.0 - 28 November 2026
+- In flight view on the Flight tab, with the touchdown rate at the top after landing.
+- BVI virtual policy built in: you are told if a flight is OK to submit, and a hard landing is not submitted by mistake.
+
+## 1.2.0 - 28 November 2026
+- At start, the app says where you are and who leads this week's standings.
+
+## 1.1.1 - 28 November 2026
+- Country filter fixed. Move buttons are shown only when you are away from the airport.
+
+## 1.1.0 - 28 November 2026
+- One Flight tab from booking to the last flight.
+- Book from your latest SimBrief plan; add a route to the schedule.
+- Airline tab with the week's big hitters; Logbook with career and reports.
+- The app updates itself.
+
+## 1.0.4 - 27 November 2026
+- Book tab reorganised: flight type first, then scheduled flight or charter.
+
+## 1.0.3 - 27 November 2026
+- Update notice at start and a Help menu check.
+- Clear message when the English text recognition is missing.
+
+## 1.0.2 - 27 November 2026
+- Alt+F4 and File, Exit quit the app; Escape minimises it.
+- First run opens Settings.
+
+## 1.0.1 - 27 November 2026
+- Offline guide on F1.
+
+## 1.0.0 - 27 November 2026
+- First release: a standalone, screen-reader friendly companion for FS Airlines and BVI virtual.

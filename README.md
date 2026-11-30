@@ -30,7 +30,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 
 Nothing else needs installing: everything it needs is in the folder. Windows SmartScreen may warn about an unrecognised app the first time. Choose **More info**, then **Run anyway**.
 
-FSA Companion updates itself. When a new version is out, it asks when it starts: say Yes and it downloads the update, closes, and starts again by itself, then says *"FSA Companion updated to version …"*. Your settings are kept separately, so nothing is lost. To update by hand instead, download the new zip and extract it over the old folder.
+FSA Companion updates itself. When a new version is out, it asks when it starts, in a window that lists what has changed in every version newer than yours (arrow through the list, then choose **Update now** or **Later**). Update now downloads the update, closes, and starts again by itself, then says *"FSA Companion updated to version …"*. Your settings are kept separately, so nothing is lost. To update by hand instead, download the new zip and extract it over the old folder.
 
 ## First start
 
@@ -425,7 +425,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 
 - **Speech output**: your screen reader, or Windows speech.
 - **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
-- **Check for a new version when FSA Companion starts**: on by default. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
+- **Check for a new version when FSA Companion starts**: on by default. The offer lists what is new; **Help, What's new** shows the whole changelog at any time. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, other pilots' reports and landing achievements as their flights come in, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).
 - **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
 - **Suggest a stand the booked aircraft fits, at departure and on arrival**: on by default. See [Stand suggestions](#stand-suggestions).

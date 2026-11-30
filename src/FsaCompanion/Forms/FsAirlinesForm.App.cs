@@ -52,7 +52,9 @@ public sealed partial class FsAirlinesForm
             $"{AppPaths.AppName} {AppPaths.Version}\n\nA screen-reader companion for the FS Airlines client and website.\n" +
             "Includes code from MSFS Blind Assist.\n\nLicensed under the GNU GPL version 3.\n" + ProjectUrl,
             "About " + AppPaths.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, training, updates, about });
+        var whatsNew = new ToolStripMenuItem("What's &new");
+        whatsNew.Click += (_, _) => ShowWhatsNew();
+        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, training, whatsNew, updates, about });
 
         menu.Items.AddRange(new ToolStripItem[] { file, help });
         return menu;
@@ -103,6 +105,15 @@ public sealed partial class FsAirlinesForm
         }
     }
 
+    /// <summary>Help, What's new: the changelog this version shipped with, newest first.</summary>
+    private void ShowWhatsNew()
+    {
+        var lines = Changelog.ShippedLines();
+        if (lines.Count == 0) { Open(ProjectUrl + "/blob/main/CHANGELOG.md"); return; }
+        using var dlg = new FsaChangesDialog("What's new", $"You have FSA Companion {AppPaths.Version}.", lines, "&Close", null);
+        dlg.ShowDialog(this);
+    }
+
     /// <summary>Help, Check for updates: asks GitHub, says the answer, and offers to open the download page.</summary>
     private async Task CheckForUpdatesAsync()
     {
@@ -138,7 +149,19 @@ public sealed partial class FsAirlinesForm
             while (_showingNotice && !IsDisposed) await Task.Delay(500);   // never on top of a notice being read
             if (IsDisposed) return;
             bool canInstall = r.ZipUrl.Length > 0 && AutoUpdater.CanWriteInstallFolder();
-            if (!canInstall)
+            // what the update changes, from the new release's own changelog (a few seconds at most; without it the
+            // offer is made as before)
+            var changes = await Changelog.NewSinceAsync(AppPaths.Version, r.Latest);
+            if (IsDisposed) return;
+            if (changes.Count > 0)
+            {
+                string intro = $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.";
+                using var dlg = new FsaChangesDialog("Update available", intro, changes,
+                    canInstall ? "&Update now" : "&Open the download page", "&Later");
+                if (dlg.ShowDialog(this) != DialogResult.Yes) return;
+                if (!canInstall) { Open(UpdateChecker.ReleasesPage); return; }
+            }
+            else if (!canInstall)
             {
                 if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nOpen the download page? " +
                         "Download the zip and extract it over your current folder; your settings are kept.",
@@ -146,7 +169,7 @@ public sealed partial class FsAirlinesForm
                     Open(UpdateChecker.ReleasesPage);
                 return;
             }
-            if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nUpdate now? " +
+            else if (MessageBox.Show(this, $"FSA Companion {r.Latest} is available. You have {AppPaths.Version}.\n\nUpdate now? " +
                     "FSA Companion downloads it, closes, and starts again by itself. Your settings are kept.",
                     "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
                 return;

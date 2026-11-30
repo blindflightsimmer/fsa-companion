@@ -42,6 +42,22 @@ jobs:
           Compress-Archive -Path publish/FSACompanion -DestinationPath "FSACompanion-$tag.zip"
           "ZIP=FSACompanion-$tag.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      # The release notes lead with this version's entry from CHANGELOG.md (the app shows the same entries
+      # when it offers the update).
+      - name: Release notes from the changelog
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $take = $false
+          $lines = foreach ($line in Get-Content CHANGELOG.md) {
+            if ($line -match '^## ') { $take = $line -match ('^## ' + [regex]::Escape($version) + '( |$)') }
+            if ($take) { $line }
+          }
+          $notes = if ($lines) { ($lines | Select-Object -Skip 1) -join "`n" } else { '' }
+          $delim = "EOF_$([guid]::NewGuid().ToString('N'))"
+          "NOTES<<$delim`n$notes`n$delim" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Create release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
@@ -49,6 +65,10 @@ jobs:
           files: ${{ env.ZIP }}
           generate_release_notes: true
           body: |
+            **What's new in this version**
+
+            ${{ env.NOTES }}
+
             **Download:** under Assets below, download `${{ env.ZIP }}`, extract it, and run `FSACompanion.exe` from the extracted folder. No installer and no .NET install needed.
 
             See the [user guide](https://github.com/${{ github.repository }}#readme).

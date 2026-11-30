@@ -71,7 +71,7 @@ internal sealed class CompanionApp
         if (last != AppPaths.Version)
         {
             if (last.Length > 0 && UpdateChecker.IsNewer(AppPaths.Version, last))
-                _announcer.AnnounceWithQueue($"FSA Companion updated to version {AppPaths.Version}.");
+                _announcer.AnnounceWithQueue($"FSA Companion updated to version {AppPaths.Version}. Help, What's new lists the changes.");
             SettingsManager.Current.LastRunVersion = AppPaths.Version;
             SettingsManager.Save();
         }
