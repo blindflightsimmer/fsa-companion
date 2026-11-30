@@ -152,4 +152,14 @@ public class VatsimActivityTests(ITestOutputHelper output)
         // nothing to fly to: no choices (the tab says so)
         Assert.Empty(VatsimEvents.Legs(E(Array.Empty<string>(), Array.Empty<(string, string)>()), i => i, into: true));
     }
+
+    [Fact]
+    public void A_public_metar_is_read_without_its_leading_word()
+    {
+        const string answer = "METAR EGLL 300020Z COR AUTO 19004KT 9999 NCD 07/07 Q1024 NOSIG\nSPECI KATL 300016Z 17017G26KT 4SM -RA BR BKN008 OVC011 15/14 A2977\n";
+        Assert.Equal("EGLL 300020Z COR AUTO 19004KT 9999 NCD 07/07 Q1024 NOSIG", PublicMetar.Parse(answer, "EGLL"));
+        Assert.StartsWith("KATL 300016Z 17017G26KT", PublicMetar.Parse(answer, "KATL"));
+        Assert.Null(PublicMetar.Parse(answer, "EDDF"));
+        Assert.Equal((170, 17), FsaRunwayPicker.WindFromMetar(PublicMetar.Parse(answer, "KATL")));
+    }
 }

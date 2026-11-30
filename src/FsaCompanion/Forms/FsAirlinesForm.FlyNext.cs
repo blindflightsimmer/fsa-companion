@@ -159,6 +159,24 @@ public sealed partial class FsAirlinesForm
         try
         {
             if (!BookingOpen()) return false;
+            // an aircraft at the departure first (a training flight: a training aircraft), so the pilot never pays to
+            // move somewhere with nothing to fly; with none, the offer to move one there
+            if (aircraft == null || !Same(aircraft.Location, route.Dep))
+            {
+                bool Fits(FsaAircraft a) => a.FreeForBooking && FsaFlyNext.Allowed(route, a) && (!training || FsaTraining.InTrainingFleet(a));
+                var fleet = await _svc.FleetListAsync();
+                if (fleet != null && !fleet.Any(a => Fits(a) && Same(a.Location, route.Dep)))
+                {
+                    string kind = training ? "training aircraft" : "aircraft";
+                    var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No {kind} is free at {route.Dep} for {route.Number}.", training ? FsaTraining.InTrainingFleet : null);
+                    if (arrived == null)
+                    {
+                        if (!handled) SayResult($"No {kind} is free at {route.Dep} for {route.Number} right now" + (training ? ". Pick another training flight, or ask a manager to move a training aircraft there." : "."));
+                        return false;
+                    }
+                    aircraft = arrived;
+                }
+            }
             if (await MoveToAsync(route.Dep, $"{route.Number} leaves from {route.Dep}.") != true) return false;
             if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id, trainingAircraftOnly: training)) return false;
             if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,

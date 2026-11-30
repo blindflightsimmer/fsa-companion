@@ -635,6 +635,7 @@ public sealed class FsAirlinesService : IDisposable
                 {
                     Log.Info("fsairlines", $"pilot location after the report: {me.Location} -> {at}");
                     Pilot = me with { Location = at };
+                    KeepLogin(refreshTime: false);
                 }
                 // the booking was used up by the flight: known without asking (until any real read, or a booking)
                 Booked = null;
@@ -1138,7 +1139,7 @@ public sealed class FsAirlinesService : IDisposable
         if (!HasLogin) return new("LOGIN", null, "Sign in to FS Airlines in Settings, FS Airlines tab, first");
         // start-up asks from several places at once (window, welcome, reminder, competition): one sign-in serves them
         if (!force && _loginInFlight is { } pending) return await pending;
-        var task = LoginCoreAsync();
+        var task = LoginCoreAsync(allowKept: !force);
         if (!force) _loginInFlight = task;
         try { return await task; }
         finally { if (_loginInFlight == task) _loginInFlight = null; }
@@ -1146,19 +1147,71 @@ public sealed class FsAirlinesService : IDisposable
 
     private Task<FsaResult<FsaPilot>>? _loginInFlight;
 
-    private async Task<FsaResult<FsaPilot>> LoginCoreAsync()
+    /// <summary>The sign-in kept across restarts for this long (an update restarts the app, and each sign-in is a
+    /// call): a move or a booking signs in afresh anyway, and a refused token signs in again (PilotCallAsync).</summary>
+    private static readonly TimeSpan KeptLoginFor = TimeSpan.FromHours(1);
+    private static string KeptLoginFile => Path.Combine(AppPaths.DataFolder, "pilot.json");
+
+    private async Task<FsaResult<FsaPilot>> LoginCoreAsync(bool allowKept = true)
     {
+        if (allowKept && KeptLogin() is { } kept)
+        {
+            Pilot = kept; FsaWeight.Pounds = FsaWeight.IsPounds(kept.WeightUnit);
+            Log.Info("fsairlines", "pilotLogin: SUCCESS (kept)");
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            return new("SUCCESS", kept);
+        }
         var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
-        if (r.Ok) { Pilot = r.Data; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); }
+        if (r.Ok) { Pilot = r.Data; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); }
         else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = "FS Airlines did not accept the username or password" };
         StateChanged?.Invoke(this, EventArgs.Empty);
         return r;
+    }
+
+    private FsaPilot? KeptLogin()
+    {
+        try
+        {
+            if (!File.Exists(KeptLoginFile)) return null;
+            using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(KeptLoginFile));
+            var r = d.RootElement;
+            if (!string.Equals(r.GetProperty("user").GetString(), S.FsAirlinesUsername.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
+            if (r.GetProperty("va").GetInt32() != Credentials().vaId) return null;
+            if (DateTime.UtcNow - r.GetProperty("at").GetDateTime() > KeptLoginFor) return null;
+            var p = System.Text.Json.JsonSerializer.Deserialize<FsaPilot>(FsaSecret.Unprotect(r.GetProperty("pilot").GetString() ?? ""));
+            return p is { PilotId: > 0 } ? p : null;
+        }
+        catch (Exception ex) { Log.Info("fsairlines", $"kept sign-in: {ex.Message}"); return null; }
+    }
+
+    /// <summary>Keeps the signed-in pilot (token protected for this Windows user) with the time it was signed in; a
+    /// location learned since (a filed report) is written over it, keeping that time.</summary>
+    private void KeepLogin(bool refreshTime = true)
+    {
+        try
+        {
+            if (Pilot == null) return;
+            DateTime at = DateTime.UtcNow;
+            if (!refreshTime && File.Exists(KeptLoginFile))
+            {
+                using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(KeptLoginFile));
+                at = d.RootElement.GetProperty("at").GetDateTime();
+            }
+            string json = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                user = S.FsAirlinesUsername.Trim(), va = Credentials().vaId, at,
+                pilot = FsaSecret.Protect(System.Text.Json.JsonSerializer.Serialize(Pilot)),
+            });
+            File.WriteAllText(KeptLoginFile, json);
+        }
+        catch (Exception ex) { Log.Info("fsairlines", $"keep sign-in: {ex.Message}"); }
     }
 
     /// <summary>Signs out and forgets everything tied to the airline (a changed airline ID or key must not keep the
     /// previous airline's routes, fleet or type weights).</summary>
     public void SignOut()
     {
+        try { File.Delete(KeptLoginFile); } catch { }
         Pilot = null; Booked = null; Web.SignOut();
         Api.Gate.ForgetAll();
         _routes = null; _aircraft = null; _fleets = null; _mtowByType.Clear();
@@ -1303,6 +1356,14 @@ public sealed class FsAirlinesService : IDisposable
         if (b.Arr.Length > 0) FlightDestinationKnown?.Invoke(b.Arr);
     }
 
+    /// <summary>An airport's METAR: the public weather service first (no allowance), FS Airlines only when it has none.</summary>
+    public async Task<string?> MetarAsync(string icao)
+    {
+        if (await PublicMetar.GetAsync(icao) is { Length: > 0 } metar) return metar;
+        var r = await Api.GetMetarAsync(icao);
+        return r.Ok && r.Data?.Length > 0 ? r.Data : null;
+    }
+
     /// <summary>The landing runway at <paramref name="icao"/>, chosen from its METAR wind (FsaRunwayPicker).</summary>
     public async Task<(NavData.Runway runway, NavData.Airport airport, string reason)?> PickDestinationRunwayAsync(string icao)
     {
@@ -1310,8 +1371,7 @@ public sealed class FsAirlinesService : IDisposable
         var airport = db?.GetAirport(icao);
         if (db == null || airport == null) return null;
         var runways = db.GetRunways(icao);
-        var metar = await Api.GetMetarAsync(icao);
-        var pick = FsaRunwayPicker.Pick(runways, FsaRunwayPicker.WindFromMetar(metar.Ok ? metar.Data : null));
+        var pick = FsaRunwayPicker.Pick(runways, FsaRunwayPicker.WindFromMetar(await MetarAsync(icao)));
         return pick is { } p ? (p.runway, airport, p.reason) : null;
     }
 

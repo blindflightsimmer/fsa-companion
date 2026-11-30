@@ -356,13 +356,14 @@ public sealed partial class FsAirlinesForm
     /// aircraft list). Handled is true once the pilot was asked (nothing more to say); Arrived is the aircraft when it is
     /// now at <paramref name="at"/>, so the booking can go on with it.
     /// </summary>
-    private async Task<(bool handled, FsaAircraft? arrived)> OfferAircraftMoveAsync(string at, FsaRoute? route, string? to, string lead)
+    private async Task<(bool handled, FsaAircraft? arrived)> OfferAircraftMoveAsync(string at, FsaRoute? route, string? to, string lead,
+        Func<FsaAircraft, bool>? only = null)
     {
         var fleet = await _svc.FleetListAsync();
         var db = _svc.Airports;
         if (fleet == null || db?.GetAirport(at) is not { } here) return (false, null);
         double trip = to != null && db.GetAirport(to) is { } dest ? FlightDebrief.Metres(here.Latitude, here.Longitude, dest.Latitude, dest.Longitude) / 1852 : 0;
-        var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)))
+        var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)) && (only == null || only(a)))
             .Select(a => (a, nm: db.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
             .OrderBy(x => x.nm).Take(30).ToList();
         if (candidates.Count == 0) return (false, null);

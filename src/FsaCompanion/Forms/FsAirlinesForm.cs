@@ -829,11 +829,12 @@ public sealed partial class FsAirlinesForm : Form
     {
         if (_svc.Booked == null) await RefreshFlightAsync();
         if (_svc.Booked is not { } b) { SayResult(_flightStatus.Text); return; }
-        var dep = await _svc.Api.GetMetarAsync(b.Dep);
-        var arr = await _svc.Api.GetMetarAsync(b.Arr);
+        var depTask = _svc.MetarAsync(b.Dep);
+        var arrTask = _svc.MetarAsync(b.Arr);
+        string? dep = await depTask, arr = await arrTask;
         var lines = _flightList.Items.Cast<object>().Select(o => o.ToString() ?? "").Where(l => !l.StartsWith("METAR ")).ToList();
-        lines.Add($"METAR {b.Dep}: {(dep.Ok && dep.Data?.Length > 0 ? dep.Data : "not available")}");
-        lines.Add($"METAR {b.Arr}: {(arr.Ok && arr.Data?.Length > 0 ? arr.Data : "not available")}");
+        lines.Add($"METAR {b.Dep}: {dep ?? "not available"}");
+        lines.Add($"METAR {b.Arr}: {arr ?? "not available"}");
         _flightList.SetLines(lines);
         if (!_flightList.Visible)
         {
@@ -1073,7 +1074,12 @@ public sealed partial class FsAirlinesForm : Form
         c3.Controls.Add(_limitPax); c3.Controls.Add(_limitPaxValue); c3.Controls.Add(_limitCargo); c3.Controls.Add(_limitCargoValue);
         var bookCharter = new Button { Text = "Book c&harter", AutoSize = true };
         bookCharter.Click += async (_, _) => await BookCharterAsync();
-        col.Controls.Add(c1); col.Controls.Add(c2); col.Controls.Add(c3); col.Controls.Add(bookCharter);
+        // no aircraft here to charter (or not the one wanted): move one of the airline's aircraft here
+        var moveHere = new Button { Text = "Move an aircraft h&ere", AutoSize = true };
+        moveHere.Click += async (_, _) => await SafelyAsync(() => MoveAircraftForCharterAsync());
+        var c4 = Row();
+        c4.Controls.Add(bookCharter); c4.Controls.Add(moveHere);
+        col.Controls.Add(c1); col.Controls.Add(c2); col.Controls.Add(c3); col.Controls.Add(c4);
         _limitPax.CheckedChanged += (_, _) => _limitPaxValue.Enabled = _limitPax.Checked;
         _limitCargo.CheckedChanged += (_, _) => _limitCargoValue.Enabled = _limitCargo.Checked;
         _charterDest.TextChanged += (_, _) =>
@@ -1331,9 +1337,26 @@ public sealed partial class FsAirlinesForm : Form
         if (speak) SayResult(_charterStatus.Text);
     }
 
+    /// <summary>The Charter booking's Move an aircraft here (and Book charter with nothing to charter): an aircraft of
+    /// the airline moved to the pilot's airport, then chosen in the list.</summary>
+    private async Task<bool> MoveAircraftForCharterAsync(string? lead = null)
+    {
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return false; }
+        string here = login.Data!.Location;
+        string dest = _charterDest.Text.Trim().ToUpperInvariant();
+        var (handled, arrived) = await OfferAircraftMoveAsync(here, null, dest.Length == 4 ? dest : null, lead ?? $"You are at {here}.");
+        if (arrived == null) { if (!handled) SayResult($"The airline has no free aircraft that could be moved to {here}."); return false; }
+        _charterPreselect = arrived.Id;
+        await LoadCharterAircraftAsync(speak: true);
+        _charterAircraft.Focus();
+        return _charterList.Count > 0;
+    }
+
     private async Task BookCharterAsync()
     {
         if (_charterList.Count == 0) await LoadCharterAircraftAsync();
+        if (_charterList.Count == 0 && !await MoveAircraftForCharterAsync("No aircraft can be chartered from your airport.")) return;
         if (_charterAircraft.SelectedIndex < 0 || _charterAircraft.SelectedIndex >= _charterList.Count) { SayResult("Choose a charter aircraft first."); _charterAircraft.Focus(); return; }
         string dest = _charterDest.Text.Trim().ToUpperInvariant();
         if (dest.Length < 3) { SayResult("Enter the destination's ICAO code."); _charterDest.Focus(); return; }
