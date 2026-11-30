@@ -61,7 +61,9 @@ public sealed class FsAirlinesService : IDisposable
     private readonly FsaCapturePolicy _capture = new();
 
     /// <summary>In flight the client's window is captured only with a reason (see <see cref="FsaCapturePolicy"/>).</summary>
-    public bool CapturesNeedReason => Guard.FlightActive;
+    /// Only on the client's Flying page, where every line has another source (the sim, the client's log): any
+    /// other page shown during a flight (Divert, the end-of-flight pages) is read as freely as before.
+    public bool CapturesNeedReason => Guard.FlightActive && _lastOcrPage?.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase) == true;
     /// <summary>In flight: a reason to read the client's page again is open (or the safety net is due).</summary>
     public bool PageReadDue => _capture.Due(DateTime.UtcNow);
     public void WantPageRead() => _capture.Want(DateTime.UtcNow);
@@ -795,7 +797,7 @@ public sealed class FsAirlinesService : IDisposable
         if (_readingPage) return _lastPage;
         // in flight the window is captured only with a reason: otherwise the page already read stands, with the
         // sim's own figures (nothing else on the Flying page changes without the client's log or controls saying so)
-        if (_lastOcrPage != null && !_capture.Allowed(DateTime.UtcNow, Guard.FlightActive))
+        if (_lastOcrPage != null && !_capture.Allowed(DateTime.UtcNow, CapturesNeedReason))
             return _lastPage = _lastOcrPage.Title == "Flying" ? WithSimFigures(_lastOcrPage) : _lastOcrPage;
         _capture.Captured(DateTime.UtcNow);
         _readingPage = true;
@@ -811,7 +813,7 @@ public sealed class FsAirlinesService : IDisposable
                 var words = await Ocr.ReadAsync(bmp, FsaPageBuilder.OcrRegions, masks).ConfigureAwait(false);
                 return words == null ? null : FsaPageBuilder.Build(words, controls);
             });
-            if (page == null) return null;
+            if (page == null) { WantPageRead(); return null; }   // not read: the reason for reading stands
             _lastOcrPage = page;
             if (page.Title == "Divert") _divertPageSeen = true;
             if (page.Title == "Flying") { _flyingPage = page; page = WithSimFigures(page); }
@@ -871,6 +873,8 @@ public sealed class FsAirlinesService : IDisposable
         var destApt = dest != null ? _airports()?.GetAirport(dest) : null;
         string? Value(string label) => label switch
         {
+            // the client's log names a new phase the moment it happens; the picture of the page follows
+            "Flight State" when _lastPhase != null && Guard.FlightActive => _lastPhase,
             "Parking Brakes" => f.ParkingBrake > 0.5 ? "set" : "released",
             "Fuel" => FormattableString.Invariant($"{FsaWeight.Text(f.FuelLbs * 0.45359237)}"),
             "Current weight" => FormattableString.Invariant($"{FsaWeight.Text(f.TotalWeightLbs * 0.45359237)}"),
