@@ -15,6 +15,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
 - [Stand suggestions](#stand-suggestions)
+- [Destination weather](#destination-weather)
 - [Settings](#settings)
 - [The navigation database](#the-navigation-database)
 - [If something goes wrong](#if-something-goes-wrong)
@@ -58,8 +59,11 @@ When FSA Companion starts, it also starts the FSAirlines client, logs it in, set
 
 - **Logging in**: FSA Companion turns on the client's own *Automatic login at startup*. That needs the client to have saved your login, which it does after you have logged in to it once. If the client is still waiting at its login page 20 seconds after starting, FSA Companion shows it and tells you, so you can log in there.
 - **Fuel**: FSA Companion sets the client's *Aircraft fueling method* to *Read Only*, so you load fuel with the aircraft itself (its tablet or fuel menu) and the client reads what is in the tanks. On *Standard* the client tries to put the fuel in for you, and airliner add-ons such as the Fenix A320 ignore it: the fuel never changes, and nothing tells you. This only happens when FSA Companion starts the client; if you start the client yourself, set Read Only in its Options page.
-- **Autosave off**: FSA Companion sets the client's own autosave (its *Enable autosave* option) to *None*, as a precaution. The client has been seen freezing for 10 to 30 minutes in the air; when it wakes up it sees the aircraft far from where it was, flags the jump, and the flight is lost. The cause is not known yet. If the client is already running with autosave on when FSA Companion starts, you hear so once. The cost: without autosave, *Continue Flight* after an abort has nothing to continue from. This only happens when FSA Companion starts the client; turn it off in [Settings](#fs-airlines-tab) if you want autosave back.
+- **Autosave off**: FSA Companion sets the client's own autosave (its *Enable autosave* option) to *None*, as a precaution. It dates from when the client was freezing in the air and the cause was not known; the cause has since been found and fixed (see Kept tracking, below), and the setting stays only as a precaution. If the client is already running with autosave on when FSA Companion starts, you hear so once. The cost: without autosave, *Continue Flight* after an abort has nothing to continue from. This only happens when FSA Companion starts the client; turn it off in [Settings](#fs-airlines-tab) if you want autosave back.
 - **Hidden, not closed**: the client keeps running, off the screen and off the taskbar (and FSA Companion tells Windows not to slow it down for being out of sight), and FSA Companion reads it and presses its buttons exactly as before: its pages, its penalties, Fly!, End flight, and the automatic exit after a hard landing.
+- **Kept tracking**: the client tracks your flight in between the window messages Windows sends it, and it can get stuck waiting for a message that never comes. On screen that lasts a moment; hidden, it used to last 2 to 30 minutes, and the flight was usually lost when it woke up. FSA Companion now sends the client a harmless empty message twice a second, so it cannot wait longer than that. If the client ever does go silent in flight for 20 seconds, you hear *"The FS Airlines client has stopped tracking. Hold your altitude if you can"*: a climb or descent it does not see is what makes it abort the flight when it wakes. You hear again when it is tracking.
+- **Closing FSA Companion during a flight**: because FSA Companion is what keeps the client tracking, it asks before closing while a flight is being tracked (No is the default). If you close it anyway, the client is put back on the desktop, where its own repaints keep it going as they did before FSA Companion existed.
+- **The client's own messages**: a message box of the client's is read to you and shown on the Flight tab with its buttons. While a message is up the client does nothing else, so a message with only an OK button is pressed for you after a minute, and you are told; a question with a choice is never answered for you, but you are reminded every three minutes until you answer it. The client's *Flight Aborted* message ends the flight in FSA Companion at once, so nothing more is announced for a flight that is no longer tracked.
 - **Getting it back**: **File, Show the FS Airlines client** in FSA Companion, or the client's icon in the system tray: press Windows+B, arrow to *FS Airlines client, hidden by FSA Companion*, press Enter or the Applications key to open its menu, and choose **Show the FS Airlines client**. **File, Hide the FS Airlines client** hides it again.
 - When FSA Companion closes, the client stays hidden, ready for next time. Every time FSA Companion starts, it checks for the client: it starts it if it is not running, or picks up the hidden one and keeps it in the tray. While FSA Companion is closed, start it again to show the client.
 
@@ -275,7 +279,7 @@ This is the FSAirlines client's current page: its title, every line it shows, an
 - On **Confirm Flight**, the client's two Change buttons become *Offload passengers to fit maximum take-off weight* and *Offload cargo to fit maximum take-off weight*. They remove passengers or cargo at once. Only going Back and pressing Fly! again undoes that, so you are asked first.
 - **Fly!** first checks your aircraft against the booking: the aircraft type, being at the departure airport, the fuel, the zero fuel weight and the maximum take-off weight. If something does not match, one box lists it. OK presses Fly! anyway, Cancel does not. When everything matches you hear nothing.
 - The **Flying** page is shown as the In flight list and Flight actions instead: see [Flying](#flying).
-- On the **divert** page, a list of the nearest airports appears, with their distance and longest runway, and a button that types your choice into the client. This needs a navigation database.
+- On the **divert** page, a list of the nearest airports appears, with their distance and longest runway (and, for the nearest six, their weather, marked POOR when it is below the limits under [Destination weather](#destination-weather)), and a button that types your choice into the client. This needs a navigation database.
 - When the client asks a question, it appears at the top of the controls with its buttons.
 
 FSA Companion also gives the client's own window proper labels, so its buttons and check boxes make sense if you use it directly.
@@ -315,7 +319,9 @@ The Airline tab shows the airline's big hitters, from every pilot's flights. Cho
 Everything above is worked out from the airline's flight reports, so every pilot sees the same results, and nothing is posted anywhere. FSA Companion also speaks it at the moments it matters:
 
 - **After each flight**, once the report is uploaded: where the flight puts you this week (*"You moved up to 2nd this week, passing Gus. 1 hour 3 minutes behind Robin."*), whether it took the airline past last week's total, your week streak (*"That is 4 weeks in a row."*), personal bests (your smoothest landing, longest flight, most passengers or best week ever), firsts (an airport or aircraft type new to you, or the airline's first flight into an airport in as long as its log reaches back), and milestones (100 flights, 500 hours, 100,000 nautical miles and so on). These come up as the **Friendly competition** section of the flight debrief (or, with the debrief turned off, in their own **Friendly competition** window), one line each, so you can read them at your own pace and none is lost to speech you talked over; press Enter or Escape to close it. If FSA Companion is not the window in front when the report arrives, the news is spoken and the window waits until you next bring FSA Companion up, so it never takes the keyboard away from the simulator. The same lines appear under **Last flight**, just after the policy check.
+- **Your landing trend**: after each flight, and under your records on the Airline tab, how your landings are going, for example *"Your last ten landings average 150 feet per minute, smoother than the 250 of the ten before them."* The Airline tab also names the aircraft type you land best. It starts once you have five landings with a recorded rate.
 - **When another pilot's flight comes in**: about a minute after their flight leaves the live map, their report is spoken, with an achievement for a landing worth hearing about, for example *"Robin Kipp's flight to Hong Kong is in: rating 100, landed at 45 feet per minute, earned the airline 10,360,850 v$. Achievement: the smoothest landing in the airline this week!"* The achievements, biggest first: the smoothest landing in the airline's log, the smoothest this week, the pilot's own smoothest on record, or a butter landing (60 feet per minute or less). FS Airlines records a landing rate of 0 when it did not catch the touchdown, so that is said as *"landing rate not recorded"* and never counts as a smooth landing.
+- **When a pilot starts a flight** you hear it once. A flight that drops off the live map and comes back (a tracker that stalled) is the same flight and is not announced again.
 - **The first time you start FSA Companion in a new week**: last week's winners and the airline's total to beat.
 - **Every start**: who has passed you in this week's standings since you last looked, and your week streak.
 
@@ -352,6 +358,7 @@ The Fleet tab lists the airline's aircraft by exact type, for example Airbus A35
 - **Charter with this aircraft** opens the Charter choice on the Flight tab with that aircraft selected.
 - **Move me to this aircraft** moves you to where it is parked, after telling you the cost. It appears only when the aircraft is somewhere else.
 - **Move this aircraft** moves the aircraft itself, by default to the airport you are at (type another ICAO code to send it elsewhere). You hear the instant and standard transfer costs and choose one, as described under [No aircraft at the departure](#no-flight-booked-booking).
+- **Repair this aircraft** reads the website's repair quote for the aircraft: its condition, the work it needs and how many days it will be out of service, the cheapest maintenance centre at its airport against FS Airlines' own price, and the airline's balance. Nothing is paid until you answer Yes (No is the default). The button is only there for accounts that manage aircraft; if FS Airlines does not offer you the repair, you are told and the button goes.
 
 ### VATSIM
 
@@ -385,6 +392,16 @@ FSA Companion suggests a stand your booked aircraft fits, at the departure airpo
 
 Both can be turned off on the General tab of Settings.
 
+## Destination weather
+
+When you are 200 nautical miles from your destination, and once more at 80, FSA Companion reads the destination's weather report (METAR) from the public aviation weather service, which costs none of the FS Airlines allowance. The In flight list then has a line such as *"Weather at Kastrup: visibility 6 kilometres, cloud at 400 feet, wind 190 at 11 knots"*.
+
+If the weather is poor you hear a warning, with up to two airports within 150 nautical miles of the destination to go to instead, for example *"Weather warning for Charles-de-Gaulle: cloud at 100 feet. You may need to divert. Better weather nearby: Brussels National, EBBR, 136 miles from it, visibility 10 kilometres or more, no low cloud, wind 190 at 10 knots."* To divert, press **Divert!** on the Flight tab; the nearby-airport list there shows the weather too. If the weather has improved at the second look, you hear that as well.
+
+- **Poor** means: visibility under 800 metres, a cloud ceiling under 200 feet, 35 knots of wind or gusts of 45, or a thunderstorm, freezing rain, a funnel cloud, volcanic ash or a sand or dust storm at the airport. Only the present weather counts, not the forecast part of the report.
+- **The airports suggested** have a runway at least four fifths as long as the shorter of your departure's and destination's longest runways, and a weather report that is not poor. Clearly good weather (5 kilometres, no ceiling under 1,000 feet, light wind) is preferred over nearer airports that are only just above the limits. An airport with no weather report is never suggested.
+- It needs a navigation database, and it is a suggestion only: the decision, and FS Airlines' rules about diverting, are yours. Turn it off in [Settings](#fs-airlines-tab).
+
 ## Settings
 
 Open Settings with **File, Settings** or Ctrl+Comma.
@@ -398,6 +415,8 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Start the FS Airlines client when FSA Companion starts**, **Log the FS Airlines client in automatically**, **Set the FS Airlines client's fueling method to Read Only**, **Switch off the FS Airlines client's autosave**, and **Hide the FS Airlines client in the system tray**. All on by default: see [The FS Airlines client starts and hides by itself](#the-fs-airlines-client-starts-and-hides-by-itself).
 - **Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted**, and the **Hard landing limit, feet per minute** (800). On by default: see [The airline's policy](#the-airlines-policy).
 - **Exit the FS Airlines client after a penalty the airline's policy says must not be submitted**: wrong airport, crash and the others listed there. On by default.
+- **Press OK on the FS Airlines client's messages for me when I have not answered within a minute**. On by default. Questions with a choice are never answered for you.
+- **Warn me when the destination's weather is poor, with nearby airports that have better weather**. On by default: see [Destination weather](#destination-weather).
 - **Airline ID** and **Airline API key**. Leave both blank for BVI virtual. To use another airline, type its ID and an API key from that airline. An airline's administrator creates keys in the airline's settings on the FS Airlines website, under Api Key Management. Ask for a developer key. A key only works for the airline that created it.
 - Your FS Airlines **username** and **password**, and the **Test connection and sign-in** button.
 - Your **SimBrief username**: the Flight tab books from your latest SimBrief plan with it. Leave it blank if you do not use SimBrief.
@@ -435,6 +454,7 @@ Without it, everything else works normally. If your database is somewhere unusua
 - **The client's page does not appear on the Flight tab.** It appears once you have a flight and the FSAirlines client is running. Start the client; FSA Companion finds it within a few seconds.
 - **"Windows English text recognition is not installed."** FSA Companion reads the client with Windows' own text recognition, which needs English. Open Windows Settings, Time and language, Language and region, and add English (United States). Or, in PowerShell opened as administrator, run `Add-WindowsCapability -Online -Name Language.OCR~~~en-US~0.0.1.0`. Then restart FSA Companion.
 - **"Could not read the FS Airlines client's window."** Make sure the client's window is not minimized. Hidden in the tray by FSA Companion is fine: it is not minimized, only moved off the screen.
+- **"The FS Airlines client has stopped tracking."** Hold your altitude and keep flying; FSA Companion is already trying to wake it. If it stays silent, choose **File, Show the FS Airlines client** and press a key in its window, which wakes it too. Afterwards, please send companion.log: it records what the client was doing.
 - **The client keeps asking you to log in.** Log in once in the client itself, then FSA Companion's automatic login takes over from the next start.
 - **The website tabs say to sign in.** Enter your username and password on the FS Airlines tab of Settings and press Test connection and sign-in.
 - **"FS Airlines has used up FSA Companion's shared allowance for now."** Every copy shares the airline's key, and its daily allowance has run out. The tabs keep showing what was last fetched, booking, flight tracking and the penalty guard still work, and FSA Companion tries again by itself every half hour. Closing FSA Companion while you are not using it helps the allowance last.

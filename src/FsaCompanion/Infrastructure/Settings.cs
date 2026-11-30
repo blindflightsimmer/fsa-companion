@@ -36,6 +36,9 @@ public class UserSettings
     /// as a precaution against the client freezing mid-flight.</summary>
     public bool FsAirlinesClientAutosaveOff { get; set; } = true;
 
+    /// <summary>Check the destination's weather 200 miles out and warn, with nearby alternatives, when it is poor.</summary>
+    public bool WarnDestinationWeather { get; set; } = true;
+
     /// <summary>A message of the client's with a single button (OK) is answered by FSA Companion when nobody has
     /// answered it within a minute: while a message is up the client tracks nothing.</summary>
     public bool FsAirlinesAcknowledgeMessages { get; set; } = true;

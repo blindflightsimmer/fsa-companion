@@ -300,4 +300,34 @@ public class FsaCompetitionTests
         Assert.False(FsaCompetition.IsReportOf(f, "Robin", "BVI2", ended));
         Assert.False(FsaCompetition.IsReportOf(F(Robin, ended.AddHours(-2), 1), "Robin", "BVI1", ended));   // an earlier flight
     }
+
+    [Fact]
+    public void LandingTrend_NeedsFiveLandings_AndLeavesOutUnrecordedOnes()
+    {
+        var few = Enumerable.Range(0, 4).Select(i => F(Me, Now.AddDays(-i), 1, vs: -200)).Concat(new[] { F(Me, Now.AddDays(-9), 1, vs: 0) }).ToList();
+        Assert.Empty(FsaCompetition.LandingTrend(few));
+    }
+
+    [Fact]
+    public void LandingTrend_ComparesTheLastTenWithTheTenBefore_AndNamesTheBestType()
+    {
+        var history = new List<FsaAirlineFlight>();
+        for (int i = 0; i < 10; i++) history.Add(F(Me, Now.AddDays(-i), 1, vs: -150, type: i < 4 ? "A320" : "B738"));
+        for (int i = 10; i < 20; i++) history.Add(F(Me, Now.AddDays(-i), 1, vs: -250, type: "B738"));
+        var lines = FsaCompetition.LandingTrend(history);
+        Assert.Equal("Your last ten landings average 150 feet per minute, smoother than the 250 of the ten before them.", lines[0]);
+        Assert.StartsWith("You land the A320 best: 150 feet per minute over 4 landings", lines[1]);
+    }
+
+    [Fact]
+    public void LandingTrend_SaysFirmerOrAboutTheSame()
+    {
+        var firmer = new List<FsaAirlineFlight>();
+        for (int i = 0; i < 10; i++) firmer.Add(F(Me, Now.AddDays(-i), 1, vs: -300));
+        for (int i = 10; i < 16; i++) firmer.Add(F(Me, Now.AddDays(-i), 1, vs: -200));
+        Assert.Equal("Your last ten landings average 300 feet per minute, firmer than the 200 of the 6 before them.", FsaCompetition.LandingTrend(firmer)[0]);
+        var same = new List<FsaAirlineFlight>();
+        for (int i = 0; i < 20; i++) same.Add(F(Me, Now.AddDays(-i), 1, vs: i < 10 ? -205 : -200));
+        Assert.Equal("Your last ten landings average 205 feet per minute, about the same as the ten before them (200).", FsaCompetition.LandingTrend(same)[0]);
+    }
 }

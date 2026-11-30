@@ -44,6 +44,45 @@ public static class PublicMetar
         }
     }
 
+    /// <summary>
+    /// Several airports in ONE request (the service takes a comma-separated list): the diversion helper weighs up to
+    /// eight alternates at once, and eight requests in a row were refused after the fourth (2026-11-30). Kept answers
+    /// are used first; an airport the service has no report for comes back null.
+    /// </summary>
+    public static async Task<Dictionary<string, string?>> GetManyAsync(IEnumerable<string> icaos)
+    {
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var ask = new List<string>();
+        foreach (var raw in icaos)
+        {
+            string icao = raw.Trim().ToUpperInvariant();
+            if (icao.Length != 4 || result.ContainsKey(icao)) continue;
+            lock (Kept)
+            {
+                if (Kept.TryGetValue(icao, out var k) && DateTime.UtcNow - k.at < TimeSpan.FromMinutes(10)) { result[icao] = k.metar; continue; }
+            }
+            result[icao] = null;
+            ask.Add(icao);
+        }
+        if (ask.Count == 0 || DateTime.UtcNow < _downUntil) return result;
+        try
+        {
+            string text = await Http.GetStringAsync($"https://aviationweather.gov/api/data/metar?ids={Uri.EscapeDataString(string.Join(",", ask))}&format=raw");
+            foreach (var icao in ask)
+            {
+                string? metar = Parse(text, icao);
+                result[icao] = metar;
+                lock (Kept) Kept[icao] = (DateTime.UtcNow, metar);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Info("weather", $"public METARs {string.Join(",", ask)}: {ex.Message}");
+            _downUntil = DateTime.UtcNow.AddMinutes(2);
+        }
+        return result;
+    }
+
     /// <summary>The report for <paramref name="icao"/> from the service's raw answer, without the leading
     /// "METAR"/"SPECI" word (FS Airlines' METARs start at the airport code).</summary>
     public static string? Parse(string text, string icao)

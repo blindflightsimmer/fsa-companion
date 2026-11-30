@@ -39,7 +39,8 @@ public sealed record FsaInFlightInput(
     string? LiveMap = null,
     IReadOnlyList<string>? OthersFlying = null,
     string? Stand = null,
-    IReadOnlyList<string>? Booking = null);
+    IReadOnlyList<string>? Booking = null,
+    string? Weather = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -121,6 +122,7 @@ public static class FsaInFlight
             if (i.BearingTrue is double b) where += string.Create(CultureInfo.InvariantCulture, $", bearing {Math.Round(b) % 360:000} degrees true");
         }
         lines.Add(where);
+        if (!landed && i.Weather != null) lines.Add(i.Weather);   // the destination's weather, once checked (200 miles out)
 
         if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {FsaWeight.Text(f)}"));
 

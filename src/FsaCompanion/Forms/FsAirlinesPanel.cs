@@ -21,6 +21,7 @@ public class FsAirlinesPanel : UserControl
     private readonly CheckBox _clientReadOnlyFuel = new() { Text = "Set the FS Airlines client's fueling method to Read Only (you fuel through the aircraft; airliner add-ons ignore the client's own fuelling)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _hideClient = new() { Text = "Hide the FS Airlines client in the system tray (FSA Companion still reads and works it)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _acknowledge = new() { Text = "Press OK on the FS Airlines client's messages for me when I have not answered within a minute (the client tracks nothing while a message is up; questions with a choice are never answered for you)", AutoSize = true };
+    private readonly CheckBox _weather = new() { Text = "Warn me when the destination's weather is poor, with nearby airports that have better weather (checked 200 and 80 miles out)", AutoSize = true };
     private readonly CheckBox _hardLanding = new() { Text = "Exit the FS Airlines client after a landing harder than the limit, so the flight is not submitted", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _policyPenalty = new() { Text = "Exit the FS Airlines client after a penalty the airline's policy says must not be submitted (wrong airport, crash, very hard landing, gear up or water landing, serious ground accident, out of fuel)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly NumericUpDown _hardLandingLimit = new() { Minimum = 100, Maximum = 3000, Increment = 50, Value = 800, Width = 90, AccessibleName = "Hard landing limit, feet per minute" };
@@ -55,6 +56,7 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(_clientAutosaveOff);
         flow.Controls.Add(_hideClient);
         flow.Controls.Add(_acknowledge);
+        flow.Controls.Add(_weather);
         _startClient.CheckedChanged += (_, _) => _clientAutoLogin.Enabled = _clientReadOnlyFuel.Enabled = _clientAutosaveOff.Enabled = _startClient.Checked;
         flow.Controls.Add(_hardLanding);
         flow.Controls.Add(L("Hard landing limit, feet per minute:"));
@@ -99,6 +101,7 @@ public class FsAirlinesPanel : UserControl
         _clientAutosaveOff.Enabled = s.FsAirlinesStartClient;
         _hideClient.Checked = s.FsAirlinesHideClient;
         _acknowledge.Checked = s.FsAirlinesAcknowledgeMessages;
+        _weather.Checked = s.WarnDestinationWeather;
         _vaId.Text = s.FsAirlinesVaId > 0 ? s.FsAirlinesVaId.ToString() : "";
         _key.Text = s.FsAirlinesApiKey;
         _user.Text = s.FsAirlinesUsername;
@@ -134,6 +137,7 @@ public class FsAirlinesPanel : UserControl
         s.FsAirlinesClientAutosaveOff = _clientAutosaveOff.Checked;
         s.FsAirlinesHideClient = _hideClient.Checked;
         s.FsAirlinesAcknowledgeMessages = _acknowledge.Checked;
+        s.WarnDestinationWeather = _weather.Checked;
         s.FsAirlinesVaId = int.TryParse(_vaId.Text.Trim(), out int id) && id > 0 ? id : 0;
         s.FsAirlinesApiKey = _key.Text.Trim();
         s.FsAirlinesUsername = _user.Text.Trim();

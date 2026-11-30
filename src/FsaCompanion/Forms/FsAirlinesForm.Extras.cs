@@ -227,6 +227,7 @@ public sealed partial class FsAirlinesForm
         try
         {
             var list = await Task.Run(() => _svc.NearbyAirports());
+            list = await _svc.WithWeatherAsync(list);   // the first few with their weather, so a diversion is not into worse
             bool changed = !list.Select(n => n.line).SequenceEqual(_nearby.Select(n => n.line));
             _nearby = list;
             _nearbyAt = DateTime.UtcNow;

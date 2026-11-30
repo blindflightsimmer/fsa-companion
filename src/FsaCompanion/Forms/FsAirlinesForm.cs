@@ -1648,6 +1648,11 @@ public sealed partial class FsAirlinesForm : Form
             if (_svc.FleetMayHaveChanged(_fleetReadAt)) { await LoadFleetAsync(); _fleetList.Focus(); }
         });
         buttons.Controls.Add(moveAircraft);
+        // repair (the website's Repair aircraft page): only for accounts that manage aircraft
+        _repairAircraft.Click += async (_, _) => await SafelyAsync(RepairSelectedAircraftAsync);
+        _repairAircraft.Visible = _svc.MayRepairAircraft;
+        _fleetList.SelectedIndexChanged += (_, _) => _repairAircraft.Visible = _svc.MayRepairAircraft;
+        buttons.Controls.Add(_repairAircraft);
         var details = new Button { Text = "Aircraft &details", AutoSize = true };
         details.Click += async (_, _) => await ShowAircraftDetailsAsync();
         buttons.Controls.Add(details);
@@ -1665,6 +1670,44 @@ public sealed partial class FsAirlinesForm : Form
         _fleetList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ShowAircraftDetailsAsync(); } };
         return page;
     }
+
+    private readonly Button _repairAircraft = new() { Text = "Re&pair this aircraft", AutoSize = true };
+
+    /// <summary>
+    /// Reads the website's repair quote for the selected aircraft, names the work, the time out of service and the
+    /// cheapest centre against FS Airlines' own price, and repairs only on Yes (No is the default: it costs the
+    /// airline). An account that may not repair is told so once, and the button goes.
+    /// </summary>
+    private Task RepairSelectedAircraftAsync() => OnceAsync("repair-aircraft", false, async () =>
+    {
+        if (await CurrentAircraftAsync() is not { } a) return false;
+        if (!a.FreeForBooking) { SayResult($"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be repaired now."); return false; }
+        SayResult($"Reading the repair quote for {a.Registration}.");
+        var (quote, error) = await _svc.RepairQuoteAsync(a);
+        if (quote?.Cheapest is not { } centre)
+        {
+            _repairAircraft.Visible = _svc.MayRepairAircraft;
+            if (!_repairAircraft.Visible) _fleetList.Focus();
+            SayResult(error ?? "FS Airlines gave no repair quote.");
+            return false;
+        }
+        string N(long v) => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        string own = quote.Centres.FirstOrDefault(c => c.IsFsa) is { } fsa && !centre.IsFsa ? $" FS Airlines' own service would cost {N(fsa.Cost)} v$." : "";
+        string text = $"{a.Registration} at {a.Location} is at {quote.ConditionPercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} percent. " +
+                      $"It needs: {FsaAircraftRepairParser.NeedsSpoken(quote.Needs)}; it cannot be flown meanwhile.\n\n" +
+                      $"Cheapest: {centre.Line}.{own}\nThe airline has {N(quote.Balance)} v$.\n\n" +
+                      $"Repair {a.Registration} for {N(centre.Cost)} v$?";
+        if (MessageBox.Show(this, text, $"Repair {a.Registration}", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            SayResult("Not repaired.");
+            return false;
+        }
+        var (ok, message) = await _svc.RepairAircraftAsync(a, centre);
+        SayResult(message);
+        await LoadFleetAsync();
+        _fleetList.Focus();
+        return ok;
+    });
 
     private FsaAircraft? SelectedAircraft() =>
         _fleetList.SelectedIndex >= 0 && _fleetList.SelectedIndex < _shownAircraft.Count ? _shownAircraft[_fleetList.SelectedIndex] : null;

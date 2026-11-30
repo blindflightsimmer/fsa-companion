@@ -330,8 +330,48 @@ public static class FsaCompetition
         var best = history.Where(f => f.When != null).GroupBy(f => WeekKey(f.When!.Value)).Select(g => (week: g.Key, hours: g.Sum(f => f.Hours))).MaxBy(x => x.hours);
         if (best.hours > 0)
             lines.Add($"Your best week: {H(best.hours)}, the week of {DateTime.ParseExact(best.week, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}");
+        lines.AddRange(LandingTrend(history).Select(l => l.TrimEnd('.')));
         return lines;
     }
+
+    /// <summary>How many landings make a trend worth saying, and how far two averages must differ to call it a change.</summary>
+    public const int TrendLandings = 10, TrendMinimum = 5, TrendChangeFpm = 15;
+
+    /// <summary>
+    /// How the pilot's landings are going: the average of the last ten against the ten before them, and the
+    /// aircraft type they land best (three landings or more of a type among the last fifty, two types or more to
+    /// compare). Flights FS Airlines recorded no landing rate for (0) are left out. Empty until five landings.
+    /// </summary>
+    public static List<string> LandingTrend(IReadOnlyList<FsaAirlineFlight> history)
+    {
+        var lines = new List<string>();
+        var landed = history.Where(f => f.LandingVs != 0).OrderByDescending(f => f.When ?? DateTime.MinValue).ThenByDescending(f => f.Id).ToList();
+        if (landed.Count < TrendMinimum) return lines;
+        var recent = landed.Take(TrendLandings).ToList();
+        int now = (int)Math.Round(recent.Average(f => (double)Math.Abs(f.LandingVs)));
+        string line = recent.Count == TrendLandings
+            ? $"Your last ten landings average {now} feet per minute"
+            : $"Your last {recent.Count} landings average {now} feet per minute";
+        var before = landed.Skip(TrendLandings).Take(TrendLandings).ToList();
+        if (before.Count >= TrendMinimum)
+        {
+            int was = (int)Math.Round(before.Average(f => (double)Math.Abs(f.LandingVs)));
+            line += now <= was - TrendChangeFpm ? $", smoother than the {was} of the {Count(before.Count)} before them"
+                : now >= was + TrendChangeFpm ? $", firmer than the {was} of the {Count(before.Count)} before them"
+                : $", about the same as the {Count(before.Count)} before them ({was})";
+        }
+        lines.Add(line + ".");
+        var types = landed.Take(50).Where(f => f.AircraftType.Trim().Length > 0)
+            .GroupBy(f => f.AircraftType.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() >= 3)
+            .Select(g => (type: g.Key, average: (int)Math.Round(g.Average(f => (double)Math.Abs(f.LandingVs))), count: g.Count()))
+            .OrderBy(x => x.average).ToList();
+        if (types.Count >= 2)
+            lines.Add($"You land the {types[0].type} best: {types[0].average} feet per minute over {types[0].count} landings.");
+        return lines;
+    }
+
+    private static string Count(int n) => n == TrendLandings ? "ten" : n.ToString(CultureInfo.InvariantCulture);
 
     private static string When(FsaAirlineFlight f) => f.When is { } w ? ", " + w.ToString("d MMMM yyyy", CultureInfo.InvariantCulture) : "";
 
@@ -355,6 +395,7 @@ public static class FsaCompetition
         news.AddRange(PersonalBests(history, mine, nowUtc));
         news.AddRange(Firsts(airline, history, mine, airportName));
         news.AddRange(Milestones(history, mine));
+        if (LandingTrend(all).FirstOrDefault() is { } trend) news.Add(trend);
         return news;
     }
 

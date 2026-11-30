@@ -387,7 +387,12 @@ public static class FsaClientWindow
             IntPtr target = _wakeTarget;
             if (target == IntPtr.Zero) return;
             if (!IsWindow(target)) return;   // closed: the 1 s look finds that out and clears the target
-            if (PostMessage(target, WM_NULL, IntPtr.Zero, IntPtr.Zero)) { Interlocked.Increment(ref _wakesPosted); return; }
+            if (PostMessage(target, WM_NULL, IntPtr.Zero, IntPtr.Zero))
+            {
+                // said once in the log, so a support log shows the wake-ups were reaching the client
+                if (Interlocked.Increment(ref _wakesPosted) == 20) Log.Info("fsairlines", $"wake-ups reaching the client (every {WakeEveryMs} ms)");
+                return;
+            }
             int error = Marshal.GetLastWin32Error();
             Interlocked.Increment(ref _wakesFailed);
             if ((DateTime.UtcNow - _wakeFailureLoggedUtc).TotalSeconds < 60) return;

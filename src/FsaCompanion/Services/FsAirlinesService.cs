@@ -807,6 +807,7 @@ public sealed class FsAirlinesService : IDisposable
                 Recorder.Stop();
                 EndedWithoutReport();
                 Api.Gate.Forget(FsaApiClient.BookingState);
+                bool alreadyTold = AbortedPending && (DateTime.UtcNow - _abortedAtUtc).TotalSeconds < 120;   // its message box said it
                 MarkAborted();
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
                 {
@@ -815,7 +816,7 @@ public sealed class FsAirlinesService : IDisposable
                     break;
                 }
                 PolicyExit.Reset();   // the client stopped the flight itself: nothing left to submit
-                Say(e.Text.Length > 0 ? $"FS Airlines aborted the flight: {e.Text}." : "FS Airlines aborted the flight.");
+                if (!alreadyTold) Say(e.Text.Length > 0 ? $"FS Airlines aborted the flight: {e.Text}." : "FS Airlines aborted the flight.");
                 break;
             case FsaLogEventKind.TrackingCaughtUp when e.Value is int missed && missed >= 60 && Guard.FlightActive:
                 // only a real stall: the client logs small catch-ups too
@@ -878,10 +879,15 @@ public sealed class FsAirlinesService : IDisposable
     private void OnGuardFrame(object? sender, SimConnectManager.FsaGuardData d)
     {
         if (_ui != null && SynchronizationContext.Current is not WindowsFormsSynchronizationContext) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
+        if (LastFrame is not { } was || was.Latitude != d.Latitude || was.Longitude != d.Longitude) _lastMovedUtc = DateTime.UtcNow;
         LastFrame = d;
         _lastFrameUtc = DateTime.UtcNow;
         if (Recorder.Recording) Recorder.Add(FlightSample.From(d, _lastFrameUtc));
-        if (Enabled && Guard.FlightActive && Booked is { } booked) Stands.OnFrame(d, booked, CurrentDestination(booked));
+        if (Enabled && Guard.FlightActive && Booked is { } booked)
+        {
+            Stands.OnFrame(d, booked, CurrentDestination(booked));
+            WatchDestinationWeather(d, booked);
+        }
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
         var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,
             d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237);
@@ -1046,6 +1052,7 @@ public sealed class FsAirlinesService : IDisposable
         _touchdownFpm = null;
         _flyingPage = null;
         _divertPageSeen = false;
+        ResetDestinationWeather();
         if (_lastOcrPage?.Title == "Flying") _lastOcrPage = _lastPage = null;
     }
 
@@ -1233,6 +1240,7 @@ public sealed class FsAirlinesService : IDisposable
     public const int FreezeNoticeSeconds = 20;
 
     private DateTime? _freezeSaidFor;
+    private DateTime _lastMovedUtc;
 
     /// <summary>When the client stopped writing, once it has been silent <see cref="FreezeNoticeSeconds"/> in flight.</summary>
     public DateTime? FreezeSinceUtc => _hangWatch.StalledSinceUtc is { } since && Guard.FlightActive
@@ -1256,8 +1264,11 @@ public sealed class FsAirlinesService : IDisposable
         }
         if (FreezeSinceUtc is not { } since || _freezeSaidFor == since) return;
         if (_dialog != null) return;   // silent because its message box is up: that is said, and repeated, as a message
-        _freezeSaidFor = since;
         bool airborne = LastFrame is { OnGround: < 0.5 } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 30;
+        // in the air but not moving: the simulator is paused, and a paused simulator is not a frozen client (it is
+        // said once the aircraft moves again, if the client is still silent then)
+        if (airborne && (DateTime.UtcNow - _lastMovedUtc).TotalSeconds > 5) return;
+        _freezeSaidFor = since;
         Say(airborne
             ? "The FS Airlines client has stopped tracking. Hold your altitude if you can: a climb or descent it does not see can make it abort the flight when it wakes. "
               + "FSA Companion is trying to wake it and will say when it is tracking again."
@@ -1295,7 +1306,146 @@ public sealed class FsAirlinesService : IDisposable
             FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
             Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
-            Stands.ArrivalLine);
+            Stands.ArrivalLine, Weather: DestinationWeatherLine);
+    }
+
+    // ---------------- destination weather (the diversion helper) ----------------
+
+    /// <summary>How far out the destination's weather is first checked, and where it is checked once more.</summary>
+    public const double WeatherCheckNm = 200, WeatherRecheckNm = 80;
+
+    /// <summary>"Weather at Hong Kong: visibility 300 metres, ..." for the In flight list, once checked; else null.</summary>
+    public string? DestinationWeatherLine { get; private set; }
+
+    private string? _wxDest;
+    private bool _wxFar, _wxNear, _wxBusy, _wxSaidPoor;
+    private int _wxTries;
+    private DateTime _wxNextTryUtc;
+
+    private void ResetDestinationWeather()
+    {
+        _wxDest = null;
+        _wxFar = _wxNear = _wxSaidPoor = false;
+        _wxTries = 0;
+        _wxNextTryUtc = default;
+        DestinationWeatherLine = null;
+    }
+
+    /// <summary>
+    /// The destination's METAR is read 200 miles out (when the arrival stand is picked) and once more at 80, from
+    /// the public weather service (no FS Airlines call). Poor weather (FsaWeatherCheck's limits) is spoken with up
+    /// to two airports near the destination whose weather is not poor and whose runway is long enough for this
+    /// flight; better weather at the second look is said too. A diversion's new destination is checked the same way.
+    /// </summary>
+    private void WatchDestinationWeather(SimConnectManager.FsaGuardData d, FsaBookedFlight b)
+    {
+        if (!S.WarnDestinationWeather || _wxBusy || d.OnGround > 0.5 || DateTime.UtcNow < _wxNextTryUtc) return;
+        var db = _airports();
+        if (db == null) return;
+        string dest = CurrentDestination(b);
+        if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase)) { ResetDestinationWeather(); _wxDest = dest; }
+        if (_wxFar && _wxNear) return;
+        var apt = db.GetAirport(dest);
+        if (apt == null) return;
+        double nm = FsaPenaltyGuard.DistanceNm(d.Latitude, d.Longitude, apt.Latitude, apt.Longitude);
+        bool near = nm <= WeatherRecheckNm;
+        if (nm > WeatherCheckNm || (_wxFar && !near)) return;
+        _wxBusy = true;
+        _ = CheckDestinationWeatherAsync(db, b, dest, apt, near);
+    }
+
+    private async Task CheckDestinationWeatherAsync(IAirportDataProvider db, FsaBookedFlight b, string dest, Airport apt, bool near)
+    {
+        try
+        {
+            var weather = FsaWeatherCheck.Assess(await PublicMetar.GetAsync(dest));
+            if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase)) return;   // diverted meanwhile
+            if (weather == null)
+            {
+                // no report (a small field) or the service is down: three tries five minutes apart, then left
+                if (++_wxTries >= 3) { _wxFar = true; _wxNear = near; _wxTries = 0; }
+                _wxNextTryUtc = DateTime.UtcNow.AddMinutes(5);
+                return;
+            }
+            _wxTries = 0;
+            _wxFar = true;
+            if (near) _wxNear = true;
+            string name = AirportName(db, dest);
+            DestinationWeatherLine = FsaDiversionAdvice.ListLine(name, weather);
+            Log.Info("weather", $"{dest} at {(near ? WeatherRecheckNm : WeatherCheckNm):0} nm: {weather.Summary}{(weather.Poor ? " (poor)" : "")}");
+            if (weather.Poor)
+            {
+                var alternates = await AlternatesAsync(db, b.Dep, dest, apt);
+                if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase) || !Guard.FlightActive) return;
+                _wxSaidPoor = true;
+                Log.Info("weather", $"alternates for {dest}: {(alternates.Count == 0 ? "none" : string.Join("; ", alternates.Select(a => a.Line)))}");
+                Say(FsaDiversionAdvice.Spoken(name, weather, alternates));
+            }
+            else if (_wxSaidPoor)
+            {
+                _wxSaidPoor = false;
+                Say($"The weather at {name} has improved: {weather.Summary}.");
+            }
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex) { Log.Info("weather", $"destination weather: {ex.Message}"); _wxNextTryUtc = DateTime.UtcNow.AddMinutes(5); }
+        finally { _wxBusy = false; }
+    }
+
+    /// <summary>Airports near the destination with a long enough runway and weather that is not poor, nearest first.</summary>
+    public static async Task<List<FsaAlternate>> AlternatesAsync(IAirportDataProvider db, string dep, string dest, Airport destApt)
+    {
+        var candidates = await Task.Run(() =>
+        {
+            double Longest(string icao) { var r = db.GetRunways(icao); return r.Count > 0 ? r.Max(x => x.Length) : 0; }
+            double need = FsaDiversionAdvice.RunwayNeededFt(Longest(dep), Longest(dest));
+            var near = new List<(string icao, string name, double dist)>();
+            foreach (var icao in db.GetNearbyAirportICAOs(destApt.Latitude, destApt.Longitude, FsaDiversionAdvice.AlternateRadiusNm)
+                         .Where(i => i.Length == 4 && !i.Equals(dest, StringComparison.OrdinalIgnoreCase)).Distinct())
+            {
+                var a = db.GetAirport(icao);
+                if (a == null) continue;
+                double dist = FsaPenaltyGuard.DistanceNm(destApt.Latitude, destApt.Longitude, a.Latitude, a.Longitude);
+                if (dist <= FsaDiversionAdvice.AlternateRadiusNm) near.Add((icao, a.Name, dist));
+            }
+            // runways are read nearest first and only until enough airports qualify (most fields nearby are small)
+            var list = new List<(string icao, string name, double dist, double longest)>();
+            foreach (var n in near.OrderBy(x => x.dist))
+            {
+                double longest = Longest(n.icao);
+                if (longest >= need) list.Add((n.icao, n.name, n.dist, longest));
+                if (list.Count >= FsaDiversionAdvice.CandidatesChecked) break;
+            }
+            return list;
+        });
+        // the nearest few with a long enough runway, their weather in one request
+        var nearest = candidates.Take(FsaDiversionAdvice.CandidatesChecked).ToList();
+        var metars = await PublicMetar.GetManyAsync(nearest.Select(c => c.icao));
+        // an airport with no weather report is not offered: its weather is unknown, not good. Clearly good weather
+        // comes before weather that is merely not poor (a field at 800 metres and 200 feet is no refuge), then nearest.
+        return nearest
+            .Select(c => (c, wx: FsaWeatherCheck.Assess(metars.GetValueOrDefault(c.icao))))
+            .Where(x => x.wx is { Poor: false })
+            .OrderByDescending(x => FsaDiversionAdvice.ClearlyGood(x.wx!))
+            .ThenBy(x => x.c.dist)
+            .Take(FsaDiversionAdvice.AlternatesNamed)
+            .Select(x => new FsaAlternate(x.c.icao, x.c.name, x.c.dist, x.c.longest, x.wx!))
+            .ToList();
+    }
+
+    /// <summary>The divert page's nearby list with each of the first few airports' weather added (public service).</summary>
+    public async Task<List<(string icao, string line)>> WithWeatherAsync(List<(string icao, string line)> nearby, int howMany = 6)
+    {
+        var result = new List<(string icao, string line)>(nearby.Count);
+        var metars = await PublicMetar.GetManyAsync(nearby.Take(howMany).Select(n => n.icao));
+        for (int i = 0; i < nearby.Count; i++)
+        {
+            var (icao, line) = nearby[i];
+            if (i < howMany && FsaWeatherCheck.Assess(metars.GetValueOrDefault(icao)) is { } wx)
+                line += (wx.Poor ? ". POOR weather: " : ". Weather: ") + wx.Summary;
+            result.Add((icao, line));
+        }
+        return result;
     }
 
     /// <summary>
@@ -2030,6 +2180,52 @@ public sealed class FsAirlinesService : IDisposable
         return (false, $"{aircraft.Registration} still shows at {after.Location}. FS Airlines said: {page}. {maybe}");
     }
 
+
+    // ---------------- aircraft repair ----------------
+
+    private bool _repairRefused;
+
+    /// <summary>
+    /// Whether to offer repairs at all: only where the account manages aircraft. The aircraft export is the sign
+    /// (the same Management Options hold both), and a repair page that came back without its tables switches the
+    /// offer off for the session.
+    /// </summary>
+    public bool MayRepairAircraft => HasLogin && !Web.AircraftCsvRefused && !_repairRefused;
+
+    public async Task<(FsaRepairQuote? quote, string? error)> RepairQuoteAsync(FsaAircraft aircraft)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (null, login.Explain());
+        var (quote, error) = await Web.GetRepairQuoteAsync(Credentials().vaId, Pilot!.PilotId, aircraft.Id, WebSignIn);
+        // a free aircraft with no repair tables: this account may not repair (an aircraft in maintenance is not free)
+        if (quote == null && aircraft.FreeForBooking && error?.Contains("could not be reached", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            _repairRefused = true;
+            Log.Info("fsairlines", $"aircraft repair not offered to this account: {error}");
+        }
+        return (quote, error);
+    }
+
+    /// <summary>Sends the aircraft for maintenance at one of the quote's centres and says what FS Airlines answered.</summary>
+    public async Task<(bool ok, string message)> RepairAircraftAsync(FsaAircraft aircraft, FsaRepairCentre centre)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (false, login.Explain());
+        var (sent, words) = await Web.RepairAircraftAsync(Credentials().vaId, Pilot!.PilotId, aircraft.Id, centre.Id, WebSignIn);
+        if (!sent) return (false, words);
+        _lastFleetChangeUtc = DateTime.UtcNow;
+        Api.Gate.Forget("getAircraftList");
+        Api.Gate.Forget("getBookableAircraft");
+        // "The aircraft has been sent for maintenance ( Returns Dec 03, 19:47 )" (read live 2026-11-30, D-FIBB)
+        if (words.Contains("sent for maintenance", StringComparison.OrdinalIgnoreCase))
+        {
+            var back = System.Text.RegularExpressions.Regex.Match(words, @"Returns\s+([^)]+?)\s*\)");
+            return (true, $"{aircraft.Registration} has been sent for maintenance for {centre.Cost.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} v$"
+                          + (back.Success ? $". It returns {back.Groups[1].Value.Trim()}, FS Airlines website time." : "."));
+        }
+        string page = words.Length > 200 ? words[..200] : words;
+        return (false, $"FS Airlines did not confirm the repair of {aircraft.Registration}. It said: {page}. Check the Fleet tab before trying again, so it is not paid twice");
+    }
 
     /// <summary>Fleet name to fleet number; a name two fleets share is left out (its aircraft keep no number rather
     /// than the wrong one).</summary>
