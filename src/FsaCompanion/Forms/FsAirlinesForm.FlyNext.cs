@@ -168,7 +168,7 @@ public sealed partial class FsAirlinesForm
                 if (fleet != null && !fleet.Any(a => Fits(a) && Same(a.Location, route.Dep)))
                 {
                     string kind = training ? "training aircraft" : "aircraft";
-                    var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No {kind} is free at {route.Dep} for {route.Number}.", training ? FsaTraining.InTrainingFleet : null);
+                    var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No {kind} is free at {route.Dep} for {route.Number}.", training ? FsaFlyNext.TrainingJet : null);
                     if (arrived == null)
                     {
                         if (!handled) SayResult($"No {kind} is free at {route.Dep} for {route.Number} right now" + (training ? ". Pick another training flight, or ask a manager to move a training aircraft there." : "."));

@@ -81,7 +81,7 @@ public sealed partial class FsAirlinesForm
         return page;
     }
 
-    private string Name(string icao) => FsAirlinesService.AirportName(_svc.Airports, icao);
+    private string AirportLabel(string icao) => FsAirlinesService.AirportName(_svc.Airports, icao);
 
     /// <summary>Both lists from VATSIM (kept a few minutes; Refresh or F5 reads again).</summary>
     private async Task LoadVatsimAsync(bool refresh = false)
@@ -97,7 +97,7 @@ public sealed partial class FsAirlinesForm
             var busiest = await busy;
             if (IsDisposed) return;
             _shownBusy = busiest ?? new();
-            _busyList.SetLines(_shownBusy.Count > 0 ? _shownBusy.Select(b => VatsimTraffic.Describe(b, Name)).ToList()
+            _busyList.SetLines(_shownBusy.Count > 0 ? _shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel)).ToList()
                 : new List<string> { busiest == null ? "VATSIM's live traffic could not be read." : "Nobody is flying on VATSIM right now." });
             _busyList.AccessibleName = $"Busiest airports on VATSIM now, {_shownBusy.Count}";
             if (_shownBusy.Count > 0 && _busyList.SelectedIndex < 0) _busyList.SelectedIndex = 0;
@@ -123,7 +123,7 @@ public sealed partial class FsAirlinesForm
         var now = DateTime.UtcNow;
         _shownEvents = VatsimEvents.Filter(_allEvents, now, (VatsimEventWhen)Math.Max(0, _eventWhen.SelectedIndex), served);
         if (IsDisposed) return;
-        _eventList.SetLines(_shownEvents.Count > 0 ? _shownEvents.Select(e => VatsimEvents.Describe(e, now, Name)).ToList()
+        _eventList.SetLines(_shownEvents.Count > 0 ? _shownEvents.Select(e => VatsimEvents.Describe(e, now, AirportLabel)).ToList()
             : new List<string> { "No events for this choice. Try Next 7 days or Any airport." });
         _eventList.AccessibleName = $"VATSIM events, {_shownEvents.Count}";
         if (_shownEvents.Count > 0) _eventList.SelectedIndex = 0;
@@ -136,9 +136,9 @@ public sealed partial class FsAirlinesForm
         int i = _eventList.SelectedIndex;
         if (i < 0 || i >= _shownEvents.Count) return;
         var e = _shownEvents[i];
-        var lines = new List<string> { VatsimEvents.Describe(e, DateTime.UtcNow, Name) };
+        var lines = new List<string> { VatsimEvents.Describe(e, DateTime.UtcNow, AirportLabel) };
         if (e.Summary.Length > 0) lines.Add(e.Summary);
-        lines.AddRange(VatsimEvents.AirportsOf(e).Select(Name));
+        lines.AddRange(VatsimEvents.AirportsOf(e).Select(AirportLabel));
         if (e.Link.Length > 0) lines.Add("More on VATSIM's website: " + e.Link);
         PostWindow(() => new FsaNoticeDialog(e.Name, "Event", lines));
     }
@@ -180,7 +180,7 @@ public sealed partial class FsAirlinesForm
     private async Task FlySelectedEventAsync(bool into)
     {
         if (SelectedEvent() is not { } e) { SayResult("Choose an event in the list first."); return; }
-        var legs = VatsimEvents.Legs(e, Name, into);
+        var legs = VatsimEvents.Legs(e, AirportLabel, into);
         if (legs.Count == 0) { SayResult("This event names no airport to fly to."); return; }
         var leg = legs[0];
         if (legs.Count > 1)
@@ -198,8 +198,8 @@ public sealed partial class FsAirlinesForm
     {
         if (SelectedBusy() is not { } busy) { SayResult("Choose an airport in the list first."); return; }
         string icao = busy.Icao;
-        if (into) await FlyIntoAsync(icao, $"Into {Name(icao)}");
-        else await FlyBetweenAsync(icao, null, $"Out of {Name(icao)}");
+        if (into) await FlyIntoAsync(icao, $"Into {AirportLabel(icao)}");
+        else await FlyBetweenAsync(icao, null, $"Out of {AirportLabel(icao)}");
     }
 
     /// <summary>
@@ -215,9 +215,9 @@ public sealed partial class FsAirlinesForm
         string here = login.Data!.Location;
         bool there = Same(here, arr);
         var options = new List<string>();
-        if (!there) options.Add($"Fly from where I am, {Name(here)}");
+        if (!there) options.Add($"Fly from where I am, {AirportLabel(here)}");
         options.Add("Fly from another airport (you are asked to move there once you choose a flight)");
-        using (var pick = new FsaPickDialog(there ? $"You are already at {Name(arr)}" : $"Fly into {Name(arr)}: where from?", "Start from", options, "&Next"))
+        using (var pick = new FsaPickDialog(there ? $"You are already at {AirportLabel(arr)}" : $"Fly into {AirportLabel(arr)}: where from?", "Start from", options, "&Next"))
         {
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             if (!there && pick.ChosenIndex == 0) { await FlyBetweenAsync(here, arr, title); return; }
@@ -251,7 +251,7 @@ public sealed partial class FsAirlinesForm
             var flights = VatsimFlights.Scheduled(routes, dep, arr, here, DateTime.UtcNow);
             bool canAdd = dep != null && arr != null && _svc.CanAddRoutes != false;
             // one step: a scheduled flight from the list, or the two other ways on as their own buttons
-            string where = dep != null && arr != null ? $"{Name(dep)} to {Name(arr)}" : dep != null ? $"from {Name(dep)}" : $"to {Name(arr!)}";
+            string where = dep != null && arr != null ? $"{AirportLabel(dep)} to {AirportLabel(arr)}" : dep != null ? $"from {AirportLabel(dep)}" : $"to {AirportLabel(arr!)}";
             var items = flights.Count > 0 ? flights.Take(40).Select(r => RouteLine(r, here)).ToList()
                 : new List<string> { $"The airline has no scheduled flight {where}. Book a charter" + (canAdd ? ", or add it to the airline schedule." : ".") };
             var extra = new List<(string, DialogResult)> { ("Book a c&harter instead", DialogResult.Retry) };
@@ -279,7 +279,7 @@ public sealed partial class FsAirlinesForm
     {
         string length = r.DurationMinutes > 0 ? $", {r.DurationMinutes / 60} hours {r.DurationMinutes % 60} minutes" : "";
         string from = string.Equals(r.Dep, here, StringComparison.OrdinalIgnoreCase) ? ", from your airport" : $", after a move to {r.Dep}";
-        return $"{r.Number}, {Name(r.Dep)} to {Name(r.Arr)}, departs {r.DepTime:0000} UTC{length}{from}";
+        return $"{r.Number}, {AirportLabel(r.Dep)} to {AirportLabel(r.Arr)}, departs {r.DepTime:0000} UTC{length}{from}";
     }
 
     /// <summary>A charter: the move to the departure (an event's "into" leaves from where the pilot is), the destination
@@ -313,7 +313,7 @@ public sealed partial class FsAirlinesForm
         }
         // step by step: the aircraft, then the charter's summary to confirm (BookCharterAsync), then SimBrief
         var names = _charterAircraft.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
-        using (var pick = new FsaPickDialog($"Charter to {Name(dest)}: aircraft", "Aircraft you can charter", names, "&Next", Math.Max(0, _charterAircraft.SelectedIndex)))
+        using (var pick = new FsaPickDialog($"Charter to {AirportLabel(dest)}: aircraft", "Aircraft you can charter", names, "&Next", Math.Max(0, _charterAircraft.SelectedIndex)))
         {
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             _charterAircraft.SelectedIndex = pick.ChosenIndex;
@@ -372,7 +372,7 @@ public sealed partial class FsAirlinesForm
             return (true, null);
         FsaAircraft ac;
         using (var pick = new FsaPickDialog($"Aircraft to move to {at}", "Aircraft",
-                   candidates.Select(x => FormattableString.Invariant($"{_svc.TypeName(x.a)}, {x.a.Registration}, at {Name(x.a.Location)}{(x.nm < double.MaxValue ? $", {x.nm:N0} nautical miles away" : "")}, condition {x.a.Condition:0} percent")).ToList(),
+                   candidates.Select(x => FormattableString.Invariant($"{_svc.TypeName(x.a)}, {x.a.Registration}, at {AirportLabel(x.a.Location)}{(x.nm < double.MaxValue ? $", {x.nm:N0} nautical miles away" : "")}, condition {x.a.Condition:0} percent")).ToList(),
                    "&Next"))
         {
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return (true, null);
@@ -410,7 +410,7 @@ public sealed partial class FsAirlinesForm
         var (ok, message) = await _svc.TransferAircraftAsync(ac, at, instant);
         if (!ok) { SayResult(message + "."); return null; }
         if (!instant) { SayResult($"{message}, in about {hours} hours. Book once it has arrived."); return null; }
-        SayResult(FormattableString.Invariant($"Moved {ac.Registration} to {Name(at)}, for {quote.InstantCost:N0} v$."));
+        SayResult(FormattableString.Invariant($"Moved {ac.Registration} to {AirportLabel(at)}, for {quote.InstantCost:N0} v$."));
         return ac with { Location = at.ToUpperInvariant() };
     }
 }

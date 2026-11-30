@@ -67,7 +67,10 @@ public sealed class FsaCallGate
     {
         // the schedule, fleet names and ranks rarely change: kept a week, and read again AT ONCE when something
         // turns up that they do not know (a bookable route, an aircraft's fleet, a rank): see the callers
-        "getRouteList" or "getFleetList" or "getRankList" => TimeSpan.FromDays(7),
+        // the schedule a day: which flights are training flights is set in it (BVI changed them 2026-11-29), and a
+        // week-old copy counted the wrong ones for a new pilot
+        "getRouteList" => TimeSpan.FromHours(24),
+        "getFleetList" or "getRankList" => TimeSpan.FromDays(7),
         "getAirlineData" => TimeSpan.FromHours(24),
         "getAircraftData" or "getReportDetail" => TimeSpan.FromDays(30),   // a type's data, a filed report: never change
         // The pilot's own state changes only through the pilot: booking, cancelling or moving here, Fly! and the
