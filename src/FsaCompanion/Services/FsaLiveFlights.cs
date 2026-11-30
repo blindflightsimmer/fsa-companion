@@ -574,3 +574,28 @@ public sealed class FsaLiveChanges
         return (started, ended);
     }
 }
+
+/// <summary>
+/// Which flights have had their "has started" said. A flight that leaves the map and returns without having landed
+/// (its tracker froze and FS Airlines dropped it, or a read missed it) is the same flight and is not announced
+/// again; once it has landed, the same pilot flying the same route again is a new flight.
+/// </summary>
+public sealed class FsaStartsSaid
+{
+    /// <summary>How long a start stays said without a landing (longer than any gap seen; a long-haul can drop late).</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromHours(6);
+
+    private readonly Dictionary<string, DateTime> _said = new();
+
+    /// <summary>True the first time (the start is to be announced, and is now remembered); false for a return.</summary>
+    public bool FirstSaid(FsaLiveFlight f, DateTime nowUtc)
+    {
+        foreach (var old in _said.Where(kv => nowUtc - kv.Value > Window).Select(kv => kv.Key).ToList()) _said.Remove(old);
+        if (_said.ContainsKey(f.Key)) return false;
+        _said[f.Key] = nowUtc;
+        return true;
+    }
+
+    /// <summary>The flight landed: its next start is a new flight.</summary>
+    public void Landed(FsaLiveFlight f) => _said.Remove(f.Key);
+}

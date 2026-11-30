@@ -301,6 +301,23 @@ public sealed class FsaCallGate
         Forgotten?.Invoke(new[] { function });
     }
 
+    /// <summary>
+    /// Marks one call's kept answer as due to be read again WITHOUT throwing it away. The next call for it reads FS
+    /// Airlines exactly as after <see cref="ForgetKey"/> — unless the caller has a free way to prove the kept answer
+    /// still current (the airline log's website check, which needs the kept list to compare with: forgetting the list
+    /// made that check impossible, so every flight leaving the map cost two reads, report or no report).
+    /// </summary>
+    public void ExpireKey(string function, IDictionary<string, string> args)
+    {
+        string key = Key(function, args);
+        lock (_lock)
+        {
+            _generation[function] = _generation.GetValueOrDefault(function) + 1;
+            if (Get(key) is { } e) Put(key, e with { At = DateTime.MinValue });
+        }
+        Forgotten?.Invoke(new[] { function });
+    }
+
     /// <summary>Replaces one call's kept answer with what the caller knows to be current (a filed flight added to
     /// the pilot's history), as if FS Airlines had just answered it.</summary>
     public void ReplaceKept(string function, IDictionary<string, string> args, string dataJson, int count)

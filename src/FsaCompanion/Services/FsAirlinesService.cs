@@ -176,14 +176,14 @@ public sealed class FsAirlinesService : IDisposable
         _lastFleetChangeUtc = DateTime.UtcNow;
         Api.Gate.Forget("getAircraftList");
         if (!ended) return;
-        Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+        Api.Gate.ExpireKey("getFlightReports", FsaApiClient.AirlineLogArgs);
         _reportFiledTimer?.Dispose();
         _reportFiledTimer = new System.Windows.Forms.Timer { Interval = 10 * 60 * 1000 };
         _reportFiledTimer.Tick += (_, _) =>
         {
             _reportFiledTimer?.Dispose();
             _reportFiledTimer = null;
-            Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+            Api.Gate.ExpireKey("getFlightReports", FsaApiClient.AirlineLogArgs);
         };
         _reportFiledTimer.Start();
     }
@@ -238,7 +238,7 @@ public sealed class FsAirlinesService : IDisposable
             // a late check reads afresh: the first check's answer (without this flight in it) would otherwise be kept
             // (ANY late flight: another flight ending in between must not leave this one judged on the older copy)
             if (_awaitedReports.Any(a => now - a.endedUtc >= late))
-                Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
+                Api.Gate.ExpireKey("getFlightReports", FsaApiClient.AirlineLogArgs);
             var log = await Api.GetAirlineFlightsAsync(FsaApiClient.AirlineLogCount);
             if (!log.Ok || log.Data == null) { Log.Info("fsairlines", $"other pilots' reports: {log.Explain()}"); return; }
             foreach (var a in _awaitedReports.ToList())
@@ -338,6 +338,9 @@ public sealed class FsAirlinesService : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
     public IntPtr ClientWindow => _client;
+
+    /// <summary>The client is tracking a flight right now (closing FSA Companion would leave it without wake-ups).</summary>
+    public bool TrackingFlight => Guard.FlightActive && ClientRunning;
 
     public static (int vaId, string key) Credentials()
     {
@@ -464,6 +467,7 @@ public sealed class FsAirlinesService : IDisposable
     private void Attach(IntPtr window, HashSet<int> ids)
     {
         _client = window;
+        FsaClientWindow.KeepTrackingContinuously(window);   // from now on, whatever this window is busy with
         _log.Attach();
         WantPageRead();
         _lastControlIds = ids;
@@ -557,6 +561,7 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (_client == IntPtr.Zero && !_guardRunning) return;
         _client = IntPtr.Zero;
+        FsaClientWindow.KeepTrackingContinuously(IntPtr.Zero);
         _hangWatch.Reset();
         if (ClientHidden) { ClientHidden = false; _hiddenFrom = null; ClientVisibilityChanged?.Invoke(); }
         _dialog = null;
@@ -617,8 +622,10 @@ public sealed class FsAirlinesService : IDisposable
             _answeredDialog = IntPtr.Zero;
         }
         if (dlg == null) _answeredDialog = IntPtr.Zero;
-        if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; return; }
+        if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; RemindOfDialog(); return; }
         _dialog = dlg;
+        _dialogSaidUtc = DateTime.UtcNow;
+        _dialogReminders = 0;
         // logged: a box nobody answers holds the hidden client for as long as it stays up (two hours, 2026-11-30)
         Log.Info("fsairlines", dlg != null
             ? $"client message box: {dlg.Title}. {dlg.Text} [{string.Join(" / ", dlg.Buttons.Select(b => b.label))}]"
@@ -626,11 +633,64 @@ public sealed class FsAirlinesService : IDisposable
         WantPageRead();   // a question came or went
         if (dlg != null && PolicyExit.Current != FsaPolicyExit.Stage.ExitPressed)   // after our Exit, the question is ours to answer
         {
-            string text = string.Join(". ", new[] { dlg.Title, dlg.Text }.Where(t => t.Length > 0).Distinct());
+            string text = DialogText(dlg);
             string buttons = string.Join(" or ", dlg.Buttons.Select(b => b.label));
-            Say($"FS Airlines client asks: {text}. {buttons}. Answer it on the Flight tab of FSA Companion.");
+            // the client's own "Flight Aborted" box IS the abort: its log says nothing more until the box is answered
+            // (2026-11-30: the box stood two hours while the flight still counted as under way here)
+            if (IsAbortBox(dlg) && Guard.FlightActive)
+            {
+                Guard.EndFlight();
+                Recorder.Stop();
+                EndedWithoutReport();
+                Api.Gate.Forget(FsaApiClient.BookingState);
+                MarkAborted();
+                PolicyExit.Reset();   // the client stopped the flight itself: nothing left to submit
+                Log.Info("fsairlines", "flight aborted (the client's own message box)");
+                Say($"FS Airlines aborted the flight: {text}. {buttons}. Answer it on the Flight tab of FSA Companion.");
+            }
+            else Say($"FS Airlines client asks: {text}. {buttons}. Answer it on the Flight tab of FSA Companion.");
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private DateTime _dialogSaidUtc;
+    private int _dialogReminders;
+
+    /// <summary>A message box is repeated this often while nobody answers it.</summary>
+    public const int DialogReminderSeconds = 180;
+    /// <summary>A message box with a single button is answered by FSA Companion after this long (when the setting allows).</summary>
+    public const int DialogAcknowledgeSeconds = 60;
+
+    private static string DialogText(FsaClientWindow.FsaDialog dlg) =>
+        string.Join(". ", new[] { dlg.Title, dlg.Text }.Where(t => t.Length > 0).Distinct());
+
+    /// <summary>The client's box that ends a flight without a report ("Flight Aborted").</summary>
+    public static bool IsAbortBox(FsaClientWindow.FsaDialog dlg) =>
+        dlg.Title.Contains("Flight Aborted", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The same box is still up. While it is, the client does nothing at all (no tracking, no upload), and a hidden
+    /// client's box is seen by nobody: it was spoken once and then stood for two hours (2026-11-30). A box with one
+    /// button offers no choice, so after a minute FSA Companion presses it and says so; a real question is repeated
+    /// every few minutes until it is answered.
+    /// </summary>
+    private void RemindOfDialog()
+    {
+        var dlg = _dialog;
+        if (dlg == null || PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed) return;
+        double waited = (DateTime.UtcNow - _dialogSaidUtc).TotalSeconds;
+        if (dlg.Buttons.Count == 1 && S.FsAirlinesAcknowledgeMessages)
+        {
+            if (waited < DialogAcknowledgeSeconds) return;
+            Log.Info("fsairlines", $"client message box answered by FSA Companion after {waited:0} s: {dlg.Buttons[0].label}");
+            if (AnswerDialog(0))
+                Say($"Nobody answered the FS Airlines client's message, so FSA Companion pressed {dlg.Buttons[0].label}. The client does nothing while a message is up.");
+            return;
+        }
+        if (waited < DialogReminderSeconds * (_dialogReminders + 1)) return;
+        _dialogReminders++;
+        Log.Info("fsairlines", $"client message box still unanswered after {waited:0} s");
+        Say($"The FS Airlines client is still waiting for an answer: {DialogText(dlg)}. It does nothing else until it is answered. Answer it on the Flight tab of FSA Companion.");
     }
 
     /// <summary>Answers the client's message box with one of its buttons.</summary>
@@ -1170,7 +1230,7 @@ public sealed class FsAirlinesService : IDisposable
     /// </summary>
     /// <summary>A client silence counts as a freeze to tell the pilot about after this long (the client writes every
     /// few seconds in flight; 15 s is only logged).</summary>
-    public const int FreezeNoticeSeconds = 60;
+    public const int FreezeNoticeSeconds = 20;
 
     private DateTime? _freezeSaidFor;
 
@@ -1178,14 +1238,31 @@ public sealed class FsAirlinesService : IDisposable
     public DateTime? FreezeSinceUtc => _hangWatch.StalledSinceUtc is { } since && Guard.FlightActive
                                        && (DateTime.UtcNow - since).TotalSeconds >= FreezeNoticeSeconds ? since : null;
 
-    /// <summary>Said once per freeze, a minute in: until now the pilot heard nothing until the client caught up,
-    /// sometimes half an hour later and after the landing it should have measured.</summary>
+    /// <summary>
+    /// Said once per freeze, twenty seconds in (with the wake-ups running, a silence that long in flight is not
+    /// normal). What loses a flight is the client's check on waking: an altitude far from where it last looked reads
+    /// as a jump, and it aborts. A freeze flown level survived (2026-11-29); every one flown through a climb or a
+    /// descent did not. So the pilot is asked to hold the altitude, at once, while it can still help.
+    /// </summary>
     private void SayClientFreeze()
     {
+        // a freeze the pilot was told about has ended: say so (a long one is also announced by the client's own
+        // catch-up line, with how long it missed)
+        if (_freezeSaidFor is { } told && _hangWatch.StalledSinceUtc == null)
+        {
+            _freezeSaidFor = null;
+            if ((DateTime.UtcNow - told).TotalSeconds < 60 && Guard.FlightActive) Say("The FS Airlines client is tracking again.");
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
         if (FreezeSinceUtc is not { } since || _freezeSaidFor == since) return;
+        if (_dialog != null) return;   // silent because its message box is up: that is said, and repeated, as a message
         _freezeSaidFor = since;
-        Say("The FS Airlines client has stopped tracking. Keep flying: it usually catches up by itself, and FS Airlines Companion will say when it does. "
-            + "Until then it will not see what the aircraft does, including the landing.");
+        bool airborne = LastFrame is { OnGround: < 0.5 } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 30;
+        Say(airborne
+            ? "The FS Airlines client has stopped tracking. Hold your altitude if you can: a climb or descent it does not see can make it abort the flight when it wakes. "
+              + "FSA Companion is trying to wake it and will say when it is tracking again."
+            : "The FS Airlines client has stopped tracking. Stay on the ground if you can until it is tracking again; FSA Companion is trying to wake it and will say when it is.");
+        Log.Warn("fsairlines", $"client freeze told to the pilot ({(airborne ? "airborne" : "on the ground")})");
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -2155,6 +2232,9 @@ public sealed class FsAirlinesService : IDisposable
     {
         // a hidden client STAYS hidden when FSA Companion closes (the pilot's choice): the next start finds it and
         // keeps it in the tray, or puts it back on the desktop if hiding has been switched off
+        // — except with a flight under way: off the desktop, and with nobody left to wake it, its tracking can stall
+        if (Guard.FlightActive) FsaClientWindow.PutBackIfHidden();
+        FsaClientWindow.KeepTrackingContinuously(IntPtr.Zero);
         _timer.Stop();
         _timer.Dispose();
         Live.Dispose();

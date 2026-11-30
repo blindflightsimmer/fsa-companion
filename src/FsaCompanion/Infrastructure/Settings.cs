@@ -36,6 +36,10 @@ public class UserSettings
     /// as a precaution against the client freezing mid-flight.</summary>
     public bool FsAirlinesClientAutosaveOff { get; set; } = true;
 
+    /// <summary>A message of the client's with a single button (OK) is answered by FSA Companion when nobody has
+    /// answered it within a minute: while a message is up the client tracks nothing.</summary>
+    public bool FsAirlinesAcknowledgeMessages { get; set; } = true;
+
     /// <summary>Hide the client's window in the system tray (off the desktop and taskbar, still read and worked as normal).</summary>
     public bool FsAirlinesHideClient { get; set; } = true;
     public int FsAirlinesVaId { get; set; } = 0;

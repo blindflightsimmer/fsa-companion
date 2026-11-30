@@ -62,7 +62,11 @@ public static class FlightDebrief
             if (fpm is int rate)
             {
                 string word = LandingWord(rate);
-                landing.Add($"Touchdown at {rate:N0} feet per minute: {word}.");
+                // said plainly when the figure is not FS Airlines' own (its tracker recorded none: frozen over the landing)
+                bool own = !(input.TouchdownFpm is int fsa && fsa != 0);
+                landing.Add(own
+                    ? $"Touchdown at {rate:N0} feet per minute: {word}. FS Airlines recorded no landing rate for this flight, so this is FSA Companion's own measurement."
+                    : $"Touchdown at {rate:N0} feet per minute: {word}.");
                 int lost = rate switch { <= 300 => 0, <= 450 => 10, <= 600 => 25, _ => 40 };
                 score -= lost;
                 if (lost > 0) reasons.Add(word + " landing");

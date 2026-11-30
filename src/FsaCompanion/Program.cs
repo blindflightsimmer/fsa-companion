@@ -38,7 +38,12 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Log.Error("App", "unhandled UI exception", e.Exception);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("App", "unhandled exception", e.ExceptionObject as Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            Log.Error("App", "unhandled exception", e.ExceptionObject as Exception);
+            // going down: a client left off the desktop would have nobody to keep it tracking
+            Services.FsaClientWindow.PutBackIfHidden();
+        };
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("App", "unobserved task exception", e.Exception); e.SetObserved(); };
 
         try

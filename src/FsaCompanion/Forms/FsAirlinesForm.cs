@@ -67,6 +67,15 @@ public sealed partial class FsAirlinesForm : Form
         Shown += async (_, _) => { _poll.Start(); await OnTabShownAsync(); };
         Activated += async (_, _) => { if (_tabs.SelectedIndex == FlightTab && FlightIsStale) await RefreshFlightAsync(); };
         FormClosed += (_, _) => { _poll.Stop(); _poll.Dispose(); _flightRefreshTimer.Dispose(); };
+        // closing mid-flight leaves the tracker with nobody to keep it tracking (FsaClientWindow.KeepTracking): ask first
+        FormClosing += (_, e) =>
+        {
+            if (e.CloseReason != CloseReason.UserClosing || _closingForUpdate || !_svc.TrackingFlight) return;
+            if (MessageBox.Show(this, "FS Airlines is tracking a flight. FSA Companion keeps the tracker awake; if you close it now, " +
+                    "the tracker can stop tracking and lose the flight. The tracker's window will be put back on the desktop.\n\nClose FSA Companion anyway?",
+                    "Flight in progress", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                e.Cancel = true;
+        };
         WireFlightStage();
         // Alt+F4 and File, Exit quit, as in any Windows program. Escape minimises instead, so the pilot can get
         // the window out of the way while FS Airlines events, the penalty guard and the hotkeys keep working.

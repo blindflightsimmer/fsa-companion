@@ -14,6 +14,7 @@ public sealed partial class FsAirlinesForm
     [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     private const int SW_RESTORE = 9;
+    private bool _closingForUpdate;
 
     private MenuStrip BuildMenu()
     {
@@ -155,6 +156,7 @@ public sealed partial class FsAirlinesForm
             {
                 _announcer.AnnounceImmediate("Installing the update. FSA Companion will start again in a moment.");
                 await Task.Delay(2500);   // let the sentence be heard before the app closes
+                _closingForUpdate = true;
                 Close();
                 return;
             }

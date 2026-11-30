@@ -39,6 +39,7 @@ public sealed class FsaLiveTracker : IDisposable
     private readonly Func<bool> _speakNotices;
     private readonly Func<Task<string?>> _airlinePage;
     private readonly FsaLiveChanges _changes = new();
+    private readonly FsaStartsSaid _startsSaid = new();
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     private readonly Dictionary<(int, int), Airport?> _airportAt = new();
     private List<FsaLiveRow>? _rows;
@@ -208,8 +209,15 @@ public sealed class FsaLiveTracker : IDisposable
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Log.Info("live", $"booked check: {ex.Message}"); }
             }
             foreach (var f in result.flights) if (f.Airline.Length > 0) AirlineName = f.Airline;
+            // a flight that drops off the map and comes back (its tracker froze, a read missed it) is the same flight:
+            // "has started" is said once, not at every return (2026-11-30: four times for one flight)
+            var newlyStarted = started.Where(f => IsMine(f) || _startsSaid.FirstSaid(f, DateTime.UtcNow)).ToList();
+            if (newlyStarted.Count < started.Count) Log.Info("live", $"back on the map, not announced again: {started.Count - newlyStarted.Count}");
+            foreach (var f in ended)
+                if (f.ArrLat is double la && f.ArrLon is double lo && FsaLiveFlights.DistanceNm(f.Lat, f.Lon, la, lo) <= FsaLiveFlights.LandedWithinNm)
+                    _startsSaid.Landed(f);
             if (_speakNotices())
-                foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, bookedNow)))
+                foreach (var line in FsaLiveFlights.Notices(newlyStarted, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, bookedNow)))
                 {
                     Log.Info("live", "said: " + line);
                     _say(line);

@@ -46,7 +46,7 @@ public static class FsaClientWindow
     private static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, StringBuilder l, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
     private static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
@@ -360,9 +360,56 @@ public static class FsaClientWindow
     /// flight lost to the altitude jump on waking). A SENT message (every read FSA Companion makes) is answered
     /// inside that wait and does not end it; a POSTED one does. Never blocks, and is harmless when the loop is running.
     /// </summary>
-    public static void KeepTracking(IntPtr main)
+    public static bool KeepTracking(IntPtr main) =>
+        main != IntPtr.Zero && IsWindow(main) && PostMessage(main, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+
+    // ---- the wake-up runs on its own thread ----
+    // FSA Companion's once-a-second look at the client runs on its window thread and waits for the client's answers;
+    // a busy window (a list loading, a dialog opening, a slow read) would delay a wake-up posted from there. This
+    // timer belongs to nobody's window: it posts whatever else FSA Companion is doing, so a wait in the client can
+    // never last longer than WakeEveryMs.
+    public const int WakeEveryMs = 500;
+    private static IntPtr _wakeTarget;
+    private static System.Threading.Timer? _wakeTimer;
+    private static long _wakesPosted, _wakesFailed;
+    private static DateTime _wakeFailureLoggedUtc;
+
+    /// <summary>Wake-ups posted to the client and refused by Windows since FSA Companion started (for the freeze log).</summary>
+    public static (long posted, long failed) WakeCounts => (Interlocked.Read(ref _wakesPosted), Interlocked.Read(ref _wakesFailed));
+
+    /// <summary>Starts (or, with zero, stops) the wake-ups for this client window.</summary>
+    public static void KeepTrackingContinuously(IntPtr main)
     {
-        if (main != IntPtr.Zero && IsWindow(main)) PostMessage(main, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+        _wakeTarget = main;
+        if (main == IntPtr.Zero) return;   // the timer stays; it has nothing to post to
+        _wakeTimer ??= new System.Threading.Timer(_ =>
+        {
+            IntPtr target = _wakeTarget;
+            if (target == IntPtr.Zero) return;
+            if (!IsWindow(target)) return;   // closed: the 1 s look finds that out and clears the target
+            if (PostMessage(target, WM_NULL, IntPtr.Zero, IntPtr.Zero)) { Interlocked.Increment(ref _wakesPosted); return; }
+            int error = Marshal.GetLastWin32Error();
+            Interlocked.Increment(ref _wakesFailed);
+            if ((DateTime.UtcNow - _wakeFailureLoggedUtc).TotalSeconds < 60) return;
+            _wakeFailureLoggedUtc = DateTime.UtcNow;
+            Log.Warn("fsairlines", $"wake-up message to the client refused by Windows (error {error}); its tracking can stall");
+        }, null, WakeEveryMs, WakeEveryMs);
+    }
+
+    /// <summary>
+    /// The client is hidden off the desktop and FSA Companion is going away (closing mid-flight, or failing): put
+    /// it back on the desktop without bringing it forward. Off the desktop it gets no window messages at all, and
+    /// with nobody posting wake-ups its tracking can stall for as long as it stays there; on the desktop its own
+    /// repaints keep it going, as they did before FSA Companion existed.
+    /// </summary>
+    public static void PutBackIfHidden()
+    {
+        try
+        {
+            IntPtr main = Find();
+            if (main != IntPtr.Zero && IsOffDesktop(main)) { ShowOnDesktop(main, null, activate: false); Log.Info("fsairlines", "client put back on the desktop"); }
+        }
+        catch { /* leaving: nothing more can be done */ }
     }
 
     /// <summary>The window sits wholly off the desktop (hidden by FSA Companion, perhaps by a run that did not
