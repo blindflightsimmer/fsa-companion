@@ -57,6 +57,7 @@ public sealed class FsAirlinesService : IDisposable
     private DateTime _lastServerWarning = DateTime.MinValue;
     private bool _readingPage;
     private int _tick;
+    private readonly FsaHangWatch _hangWatch = new();
     private bool _tickBusy;
     private FsaClientWindow.FsaDialog? _dialog;
     private FsaPage? _lastOcrPage;
@@ -403,6 +404,9 @@ public sealed class FsAirlinesService : IDisposable
             }
             if (snap.w != _client) Attach(snap.w, snap.Item2!);
             if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
+            // the client going silent mid-flight (the 2-28 minute freezes): record what it and the network are doing
+            _hangWatch.Step(snap.w, Guard.FlightActive, snap.Item4 is { Count: > 0 },
+                () => _sim.IsConnected && _lastFrameUtc != default ? (DateTime.UtcNow - _lastFrameUtc).TotalSeconds : null);
             WatchControls(snap.Item2!);
             WatchLoginWhileHidden(snap.Item2!);
             KeepHidden();
@@ -496,6 +500,7 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (_client == IntPtr.Zero && !_guardRunning) return;
         _client = IntPtr.Zero;
+        _hangWatch.Reset();
         if (ClientHidden) { ClientHidden = false; _hiddenFrom = null; ClientVisibilityChanged?.Invoke(); }
         _dialog = null;
         _lastOcrPage = _lastPage = null;
