@@ -9,7 +9,9 @@ namespace FsaCompanion.Forms;
 /// </summary>
 internal sealed class FsaDebriefDialog : Form
 {
-    public FsaDebriefDialog(string title, IReadOnlyList<DebriefSection> sections, string? shareText, Action<string> say)
+    /// <param name="nextTraining">A pilot in training: a Next training flight button, which closes the debrief with
+    /// <see cref="DialogResult.Yes"/> so the caller opens the training window — one window at a time.</param>
+    public FsaDebriefDialog(string title, IReadOnlyList<DebriefSection> sections, string? shareText, Action<string> say, bool nextTraining = false)
     {
         Text = title;
         StartPosition = FormStartPosition.CenterParent;
@@ -34,6 +36,8 @@ internal sealed class FsaDebriefDialog : Form
             };
             buttons.Controls.Add(share);
         }
+        if (nextTraining)
+            buttons.Controls.Add(new Button { Text = "Next &training flight", DialogResult = DialogResult.Yes, AutoSize = true });
         buttons.Controls.Add(close);
         Controls.Add(list);
         Controls.Add(buttons);

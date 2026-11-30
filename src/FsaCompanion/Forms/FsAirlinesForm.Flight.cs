@@ -708,7 +708,8 @@ public sealed partial class FsAirlinesForm
                 }
                 else if (progress.NeedsTraining)
                 {
-                    sections.Insert(1, new DebriefSection("Training", FsaTraining.Continue(first, progress, null, icao => FsAirlinesService.AirportName(_svc.Airports, icao)).Take(1).ToList()));
+                    sections.Insert(1, new DebriefSection("Training", FsaTraining.Continue(first, progress, null, icao => FsAirlinesService.AirportName(_svc.Airports, icao)).Take(1)
+                        .Append("Press Next training flight, below, to choose your next one.").ToList()));
                     offerTraining = true;
                 }
             }
@@ -718,9 +719,19 @@ public sealed partial class FsAirlinesForm
             _lastDebrief = (title, sections, share);
             _showDebrief.Visible = true;
             Log.Info("debrief", $"{last.Number} {last.Dep}-{last.Arr}: {result.Score} {result.Verdict}, {_svc.Recorder.Samples.Count} samples");
-            if (!PostWindow(() => new FsaDebriefDialog(title, sections, share, SayResult)))
+            // one window: a pilot in training reaches the next training flight from the debrief's own button
+            var filed = mine;
+            if (!PostWindow(() =>
+                {
+                    var dlg = new FsaDebriefDialog(title, sections, share, SayResult, nextTraining: offerTraining);
+                    dlg.FormClosed += (_, _) =>
+                    {
+                        if (dlg.DialogResult == DialogResult.Yes && !IsDisposed)
+                            BeginInvoke(new Action(async () => await OfferTrainingAsync(onlyWhileTraining: true, justFiled: filed)));
+                    };
+                    return dlg;
+                }))
                 _announcer.AnnounceWithQueue((congrats != null ? congrats + " " : "") + $"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
-            if (offerTraining) await OfferTrainingAsync(onlyWhileTraining: true, justFiled: mine);
         }
         catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }
     }
