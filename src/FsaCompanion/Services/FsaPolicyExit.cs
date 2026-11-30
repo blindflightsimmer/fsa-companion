@@ -5,7 +5,7 @@ namespace FsaCompanion.Services;
 /// records as harder than the limit (<see cref="Infrastructure.UserSettings.FsAirlinesHardLandingLimitFpm"/>, 800 feet
 /// per minute by default), or a penalty such as wrong airport or crash. The report uploads only after End flight,
 /// minutes after the touchdown, so there is time: once the aircraft has slowed on the ground, the client's own Exit
-/// is pressed and its "Abort flight?" question answered Yes. Exit keeps the booking (it goes back to the hangar at
+/// is pressed and its "Abort flight?" question ("Confirm to abort the flight", OK or Cancel) answered OK. Exit keeps the booking (it goes back to the hangar at
 /// the departure airport), which is why Exit is used and the client is never killed. Waiting for the aircraft to
 /// slow keeps all of this out of the landing roll. Pure: <see cref="Step"/> says what to do next,
 /// <see cref="FsAirlinesService"/> does it.
@@ -175,5 +175,5 @@ public sealed class FsaPolicyExit
     /// <summary>Spoken when the client could not be closed: the pilot must do it.</summary>
     public static string FailedText(string reason) =>
         $"FSA Companion could not exit the FS Airlines client: {reason}. Do not end the flight. " +
-        "Press Exit in the FS Airlines client and answer Yes to abort, so it is not submitted.";
+        "Press Exit in the FS Airlines client and answer OK to abort, so it is not submitted.";
 }

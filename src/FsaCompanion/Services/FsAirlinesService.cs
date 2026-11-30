@@ -1175,12 +1175,24 @@ public sealed class FsAirlinesService : IDisposable
     /// and answers its question with the same posted press the Flight tab uses. Returns true when the client has
     /// just closed because of it, so the caller closes quietly (the rule speaks for it).
     /// </summary>
+    /// <summary>At a standstill (under this speed for this long) the never-submit exit goes ahead even when the sim
+    /// does not report the aircraft on the ground.</summary>
+    public const double StoppedKts = 5;
+    public const int StoppedSeconds = 20;
+    private DateTime? _stoppedSinceUtc;
+
     private bool StepPolicyExit(bool clientAlive, int? exitId)
     {
         if (!PolicyExit.Active) return false;
         bool? slow = null;
         if (LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 5)
-            slow = f.OnGround > 0.5 && f.GroundSpeedKts < FsaPolicyExit.SlowKts;
+        {
+            // slowed on the ground, or at a standstill wherever the sim says it is: after a water landing or a crash
+            // the aircraft is never "on the ground", and waiting for that would wait for ever
+            if (f.GroundSpeedKts < StoppedKts) _stoppedSinceUtc ??= DateTime.UtcNow; else _stoppedSinceUtc = null;
+            bool stopped = _stoppedSinceUtc is { } since && (DateTime.UtcNow - since).TotalSeconds >= StoppedSeconds;
+            slow = (f.OnGround > 0.5 && f.GroundSpeedKts < FsaPolicyExit.SlowKts) || stopped;
+        }
         var buttons = _dialog?.Buttons.Select(b => b.label).ToList();
         var (act, button) = PolicyExit.Step(DateTime.UtcNow, clientAlive, slow, exitId != null, buttons);
         switch (act)
@@ -1223,7 +1235,7 @@ public sealed class FsAirlinesService : IDisposable
         FsaPolicyExit.Stage.WaitingToSlow or FsaPolicyExit.Stage.ExitPressed =>
             $"Not to be submitted: {PolicyExit.Reason}. FSA Companion will exit the FS Airlines client once you have slowed down.",
         FsaPolicyExit.Stage.Failed =>
-            $"Not to be submitted: {PolicyExit.Reason}, and FSA Companion could not exit the client. Do not end the flight: press Exit in the client and answer Yes.",
+            $"Not to be submitted: {PolicyExit.Reason}, and FSA Companion could not exit the client. Do not end the flight: press Exit in the client and answer OK.",
         _ => null,
     };
 

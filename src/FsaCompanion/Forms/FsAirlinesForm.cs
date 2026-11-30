@@ -595,7 +595,7 @@ public sealed partial class FsAirlinesForm : Form
         if (pc.Control.Id == 9 && _svc.PolicyExit.BlocksEndFlight)
         {
             SayResult($"Not ended: {_svc.PolicyExit.Reason}, so under the airline's policy this flight must not be submitted. " +
-                      (_svc.PolicyExit.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer Yes."));
+                      (_svc.PolicyExit.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer OK."));
             return;
         }
         // Fly!: the silent ready check first (booking vs simulator); a mismatch asks before going on

@@ -464,11 +464,21 @@ public static class FsaClientWindow
         return new FsaDialog(found, Text(found), string.Join(" ", texts), buttons);
     }
 
-    /// <summary>Presses a button of the client's message box (posted, never waited on).</summary>
+    /// <summary>
+    /// Presses a button of the client's message box (posted, never waited on). The box is told its button was
+    /// chosen (WM_COMMAND with the button's id, what the box itself receives from a click): unlike a simulated
+    /// click on the button, that does not depend on the box being the active window, which a hidden client's box
+    /// never is. A button with no id falls back to the simulated click.
+    /// </summary>
     public static bool PressDialogButton(IntPtr button)
     {
         Driven?.Invoke();
-        return IsWindow(button) && PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+        if (!IsWindow(button)) return false;
+        int id = GetDlgCtrlID(button);
+        IntPtr box = GetParent(button);
+        return id > 0 && box != IntPtr.Zero
+            ? PostMessage(box, WM_COMMAND, (IntPtr)(id & 0xFFFF), button)   // BN_CLICKED is 0 in the high word
+            : PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
     }
 
     // ---------------- accessibility labels on the client itself ----------------
