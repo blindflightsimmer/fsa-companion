@@ -619,6 +619,10 @@ public sealed class FsAirlinesService : IDisposable
         if (dlg == null) _answeredDialog = IntPtr.Zero;
         if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; return; }
         _dialog = dlg;
+        // logged: a box nobody answers holds the hidden client for as long as it stays up (two hours, 2026-11-30)
+        Log.Info("fsairlines", dlg != null
+            ? $"client message box: {dlg.Title}. {dlg.Text} [{string.Join(" / ", dlg.Buttons.Select(b => b.label))}]"
+            : "client message box closed");
         WantPageRead();   // a question came or went
         if (dlg != null && PolicyExit.Current != FsaPolicyExit.Stage.ExitPressed)   // after our Exit, the question is ours to answer
         {
