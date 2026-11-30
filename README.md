@@ -213,7 +213,7 @@ The buttons are:
 
 - **Say flight summary**: speaks the flight in one sentence, with the suggested departure stand;
 - **Weather at both airports**;
-- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward. SimBrief cannot look a route up by itself from a link: with an empty route it plans the flight direct. So when the route is empty you hear *"SimBrief opened with no route. Before Generate Flight, open Route Finder and press Find Route, or SimBrief will plan the flight direct."*;
+- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in;
 - **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
 - **Load packages for this flight**;
 - **Unload my packages**;

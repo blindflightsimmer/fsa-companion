@@ -961,10 +961,6 @@ public sealed partial class FsAirlinesForm : Form
             if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan");
         }
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        // SimBrief plans a blank route direct, and nothing in the link can make it look one up: its Route Finder
-        // is a button on the page, so the pilot is told before they press Generate
-        if (!FsaPlanMatch.IsRealRoute(FsaPlanMatch.RouteInLink(url)))
-            SayResult("SimBrief opened with no route. Before Generate Flight, open Route Finder and press Find Route, or SimBrief will plan the flight direct.");
     }
 
     private Task CancelAsync() => OnceAsync("cancel", false, async () => { await CancelCoreAsync(); return true; });
