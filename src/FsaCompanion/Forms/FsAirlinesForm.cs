@@ -486,6 +486,7 @@ public sealed partial class FsAirlinesForm : Form
                     cb.CheckedChanged += (_, _) =>
                     {
                         if (_updatingValues) return;
+                        _toggledAt[c.Id] = DateTime.UtcNow;
                         FsaClientWindow.Click(_svc.ClientWindow, c.Id);   // a click toggles the client's box
                         _clientSignature = "";
                     };
@@ -544,6 +545,7 @@ public sealed partial class FsAirlinesForm : Form
 
     private bool _updatingValues;
     private readonly Dictionary<int, string> _clientValues = new();
+    private readonly Dictionary<int, DateTime> _toggledAt = new();
 
     private void UpdateClientControlValues(FsaPage page)
     {
@@ -555,13 +557,22 @@ public sealed partial class FsAirlinesForm : Form
                 var ctl = FindClientControl(pc.Control.Id);
                 switch (ctl)
                 {
-                    case CheckBox cb when cb.Checked != pc.Control.Checked: cb.Checked = pc.Control.Checked; break;
+                    // (not for a moment after the pilot toggled it: a page read from before the click would set it
+                    // back, and the screen reader says checked, not checked, checked)
+                    case CheckBox cb when cb.Checked != pc.Control.Checked:
+                        if (!_toggledAt.TryGetValue(pc.Control.Id, out var at) || (DateTime.UtcNow - at).TotalSeconds >= 3) cb.Checked = pc.Control.Checked;
+                        break;
                     case ComboBox combo when !combo.Focused && combo.SelectedIndex != pc.Control.SelectedIndex
                                              && pc.Control.SelectedIndex < combo.Items.Count:
                         combo.SelectedIndex = pc.Control.SelectedIndex; break;
                     case TextBox tb when !tb.Focused && !pc.Control.Password && tb.Text != pc.Control.Text:
                         tb.Text = pc.Control.Text; _clientValues[pc.Control.Id] = pc.Control.Text; break;
-                    case Button b: b.Enabled = pc.Control.Enabled; break;
+                    case Button b:
+                        // a button going out of use while it has focus: focus moves to the page's list first, or the
+                        // keyboard is left on a control that takes no keys
+                        if (b.Enabled && !pc.Control.Enabled && b.Focused) _pageList.Focus();
+                        b.Enabled = pc.Control.Enabled;
+                        break;
                 }
             }
         }
@@ -787,9 +798,12 @@ public sealed partial class FsAirlinesForm : Form
             standAt = 3;
             lines.Insert(standAt, _svc.Stands.DepartureLine ?? "Departure stand: checking...");
         }
+        // the weather lines asked for earlier stay (a refresh used to drop them from under the cursor)
+        lines.AddRange(_flightList.Items.Cast<object>().Select(o => o.ToString() ?? "")
+            .Where(l => l.StartsWith($"METAR {b.Dep}:", StringComparison.Ordinal) || l.StartsWith($"METAR {b.Arr}:", StringComparison.Ordinal)));
         _flightList.SetLines(lines);
         if (standAt >= 0) _ = FillDepartureStandAsync(b, standAt);
-        _ = LoadBriefingAsync();
+        _ = LoadBriefingAsync($"{b.Title}|{b.Dep}|{b.Arr}");
         _flightStatus.Text = BookedStatus(b);
         ApplyStage();
     }
@@ -805,9 +819,14 @@ public sealed partial class FsAirlinesForm : Form
         _flightList.SetLines(now);
     }
 
-    private async Task LoadBriefingAsync()
+    private string? _briefingFor;
+
+    private async Task LoadBriefingAsync(string flightKey)
     {
-        _briefingList.SetLines(new[] { "Loading the briefing..." });
+        // the same flight's briefing stays on screen while it is read again: replacing it with "Loading..." on
+        // every refresh threw the pilot off the line they were reading
+        if (_briefingFor != flightKey || _briefingList.Items.Count == 0) _briefingList.SetLines(new[] { "Loading the briefing..." });
+        _briefingFor = flightKey;
         var (briefing, error) = await _svc.GetBriefingAsync();
         if (IsDisposed) return;
         _briefing = briefing;

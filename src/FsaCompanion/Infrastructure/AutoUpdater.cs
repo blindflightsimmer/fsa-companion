@@ -117,10 +117,27 @@ param([int]$ProcessId, [string]$Source, [string]$Target, [string]$Exe, [string]$
 function Say($t) { Add-Content -Path $Log -Value ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $t) }
 Say "waiting for FSA Companion ($ProcessId) to close"
 try { Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction Stop } catch { }
+if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
+    Say "still running after a minute; closing it"
+    Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+}
 Start-Sleep -Milliseconds 500
+# the version in use is kept first, so a copy that fails part-way is undone (never a mix of old and new files)
+$Backup = Join-Path ([IO.Path]::GetTempPath()) "FSACompanion-before-update"
+if (Test-Path $Backup) { Remove-Item $Backup -Recurse -Force -ErrorAction SilentlyContinue }
+robocopy "$Target" "$Backup" /E /R:2 /W:1 /NFL /NDL /NJH /NP | Out-Null
+$kept = $LASTEXITCODE -lt 8
+if (-not $kept) { Say "the version in use could not be kept aside (robocopy $LASTEXITCODE)" }
 robocopy "$Source" "$Target" /E /R:10 /W:1 /NFL /NDL /NJH /NP | Out-Null
 $code = $LASTEXITCODE
-if ($code -lt 8) { Say "copied (robocopy $code)" } else { Say "copy FAILED (robocopy $code); starting the old version" }
+if ($code -lt 8) { Say "copied (robocopy $code)" }
+elseif ($kept) {
+    robocopy "$Backup" "$Target" /E /R:10 /W:1 /NFL /NDL /NJH /NP | Out-Null
+    Say "copy FAILED (robocopy $code); the old version was put back (robocopy $LASTEXITCODE) and is started"
+}
+else { Say "copy FAILED (robocopy $code); starting what is there" }
 Start-Process -FilePath $Exe -WorkingDirectory $Target
+if ($code -lt 8 -and (Test-Path $Backup)) { Remove-Item $Backup -Recurse -Force -ErrorAction SilentlyContinue }
 """;
 }

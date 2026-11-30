@@ -284,9 +284,7 @@ internal sealed class CompanionApp
     private void ShowMainWindow()
     {
         if (_form.IsDisposed) return;
-        if (_form.WindowState == FormWindowState.Minimized) _form.WindowState = FormWindowState.Normal;
-        _form.Show();
-        _form.Activate();
+        _form.BringForward();   // (the open dialog, when there is one)
     }
 
     private void Shutdown()

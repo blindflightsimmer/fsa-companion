@@ -68,3 +68,14 @@ public class CapturePolicyTests
         Assert.False(FsaCapturePolicy.IsReason(e, line, e.Text));
     }
 }
+
+public class TransferQuoteNumberTests
+{
+    [Theory]
+    [InlineData("2217 nm", 2217)]
+    [InlineData("2.217 nm", 2217)]      // the website writes thousands with a dot in places
+    [InlineData("12,340 nm", 12340)]
+    [InlineData("85 nm", 85)]
+    [InlineData("", 0)]
+    public void A_distance_is_read_whole(string text, int nm) => Assert.Equal(nm, FsaAircraftTransferParser.WholeNumber(text));
+}

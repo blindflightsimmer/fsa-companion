@@ -144,8 +144,9 @@ public class FsAirlinesPanel : UserControl
     /// the boxes (not yet saved).</summary>
     private async Task TestAsync()
     {
-        _test.Enabled = false;
         _status.Text = "Testing...";
+        if (_test.Focused) _status.Focus();   // before the button is switched off, or focus is left on it
+        _test.Enabled = false;
         try
         {
             int va = int.TryParse(_vaId.Text.Trim(), out int id) && id > 0 ? id : FsaDefaults.VaId;

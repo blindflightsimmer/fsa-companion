@@ -69,6 +69,13 @@ public sealed partial class FsaWebsite
 /// <summary>Pure: reading the Transfer Aircraft pages.</summary>
 public static class FsaAircraftTransferParser
 {
+    /// <summary>"2217 nm" and "2.217 nm" (the website writes thousands with a dot in places) are both 2217.</summary>
+    internal static int WholeNumber(string? text)
+    {
+        var m = Regex.Match(text ?? "", @"\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+");
+        return m.Success && int.TryParse(m.Value.Replace(".", "").Replace(",", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
+    }
+
     public static FsaAircraftTransferQuote? Quote(string html)
     {
         if (!html.Contains("instant_transfer", StringComparison.Ordinal)) return null;
@@ -79,7 +86,7 @@ public static class FsaAircraftTransferParser
         }
         string icao = Cell("ICAO") ?? "";
         if (icao.Length < 3) return null;
-        int nm = int.TryParse(Regex.Match(Cell("Distance") ?? "", @"\d+").Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ? d : 0;
+        int nm = WholeNumber(Cell("Distance"));
         double hours = double.TryParse(Regex.Match(Cell("Transfer time") ?? "", @"[\d.]+").Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double h) ? h : 0;
         long standard = Money(Cell("Standard Cost")), instant = Money(Cell("Instant Transfer"));
         if (standard <= 0 || instant <= 0) return null;   // a price that could not be read is never offered as free

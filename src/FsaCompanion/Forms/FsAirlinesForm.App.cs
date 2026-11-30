@@ -11,6 +11,8 @@ public sealed partial class FsAirlinesForm
     public const string ProjectUrl = "https://github.com/blindflightsimmer/fsa-companion";
 
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     private const int SW_RESTORE = 9;
 
     private MenuStrip BuildMenu()
@@ -178,6 +180,10 @@ public sealed partial class FsAirlinesForm
     {
         if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, SW_RESTORE);
         Show();
+        // a dialog of ours is open (the debrief, a question, Settings): IT comes forward. Bringing this window,
+        // which is switched off while the dialog is up, left the keyboard on a window that takes no keys
+        IntPtr popup = GetLastActivePopup(Handle);
+        if (popup != IntPtr.Zero && popup != Handle && IsWindowVisible(popup)) { SetForegroundWindow(popup); return; }
         Activate();
         SetForegroundWindow(Handle);
         BringToFront();
