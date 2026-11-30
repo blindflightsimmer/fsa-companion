@@ -37,7 +37,7 @@ public sealed partial class FsAirlinesForm
         buttons.Controls.Add(B("Show &packages", ShowPackagesForSelectedAsync));
         buttons.Controls.Add(B("&Load packages onto an aircraft", () => SelectedDestination() is { } d ? LoadPackagesAsync(d.Icao, null) : NoDestination()));
         buttons.Controls.Add(B("&Charter there", () => CharterToAsync(SelectedDestination()?.Icao)));
-        buttons.Controls.Add(B("&Refresh", () => LoadPackageDestinationsAsync()));
+        buttons.Controls.Add(B("&Refresh", async () => { using (FsaCallGate.Fresh()) await LoadPackageDestinationsAsync(); }));
         col.Controls.Add(buttons);
         col.Controls.Add(Heading("Packages to the destination"));
         col.Controls.Add(_pkgList);
@@ -110,7 +110,10 @@ public sealed partial class FsAirlinesForm
     /// after the pilot confirms. <paramref name="aircraftId"/> picks the aircraft (the booked one); otherwise the
     /// pilot chooses from the aircraft the Packages page can load.
     /// </summary>
-    private async Task LoadPackagesAsync(string destIcao, int? aircraftId)
+    private Task LoadPackagesAsync(string destIcao, int? aircraftId) =>
+        OnceAsync("packages", false, async () => { await LoadPackagesCoreAsync(destIcao, aircraftId); return true; });
+
+    private async Task LoadPackagesCoreAsync(string destIcao, int? aircraftId)
     {
         _pkgStatus.Text = $"Loading the packages to {destIcao}...";
         var (page, error) = await _svc.PackagesAsync(destIcao, 100000);
@@ -157,6 +160,9 @@ public sealed partial class FsAirlinesForm
         if (answer == DialogResult.Cancel) return false;
         if (answer != DialogResult.Yes) return true;
         var (ok, message) = await _svc.ReleasePackagesAsync(b.AircraftId, mine.Select(m => m.Package).ToList());
+        // asked to unload first and it did not work: the booking is NOT cancelled (the fine would be charged and
+        // the packages left on the aircraft)
+        if (!ok && beforeCancel) { SayResult(message.TrimEnd('.') + ". The booking was not cancelled."); return false; }
         SayResult(message);
         return true;
     }

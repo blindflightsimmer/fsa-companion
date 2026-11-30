@@ -154,42 +154,57 @@ public sealed partial class FsAirlinesForm
     /// gives its cost), the booking with this aircraft chosen in the aircraft list (any that can fly it is still
     /// offered), then the offer to plan it in SimBrief. Shared by Where to fly next and the training welcome.
     /// </summary>
-    private async Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false)
+    private Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false) =>
+        FlyRouteCoreAsync(route, aircraft, title, training);
+
+    /// <summary>
+    /// Everything a scheduled flight needs before it is booked, in the order that pays for nothing unused: is an
+    /// aircraft free at the departure (read NOW: a suggestion made earlier may name an aircraft that has since
+    /// flown away or been booked); the pilot's own move agreed (cost, Yes or No); an aircraft moved there if none is
+    /// free (its own price question); only then the pilot's move. False when the pilot said No or something failed
+    /// (already said). <paramref name="aircraft"/>: the one suggested, if any; returned: the one to book, if known.
+    /// </summary>
+    private async Task<(bool ready, FsaAircraft? aircraft)> PrepareDepartureAsync(FsaRoute route, FsaAircraft? aircraft, string why, bool training = false)
+    {
+        bool Fits(FsaAircraft a) => a.FreeForBooking && FsaFlyNext.Allowed(route, a)
+                                    && (!training || FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition);
+        var fleet = await _svc.FleetListAsync();
+        if (aircraft != null && fleet?.FirstOrDefault(a => a.Id == aircraft.Id) is { } now)
+            aircraft = now.FreeForBooking && Same(now.Location, route.Dep) ? now : null;   // where it is now, not when suggested
+        else if (aircraft != null && !Same(aircraft.Location, route.Dep)) aircraft = null;
+        bool aircraftThere = aircraft != null
+                             || fleet == null || fleet.Any(a => Fits(a) && Same(a.Location, route.Dep));   // unreadable: let booking say
+        // a training flight with no training aircraft there: pilots in training cannot move aircraft, so say what to do
+        if (!aircraftThere && training)
+        {
+            SayResult($"No training aircraft is free at {route.Dep} for {route.Number} right now. Pick a training flight with one waiting, or ask a manager to move a training aircraft there.");
+            return (false, null);
+        }
+        var answer = await AskMoveAsync(route.Dep, why);
+        if (answer is MoveAnswer.No or MoveAnswer.Failed) return (false, null);
+        if (!aircraftThere)
+        {
+            var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is free at {route.Dep} for {route.Number}.");
+            if (arrived == null)
+            {
+                if (!handled) SayResult($"No aircraft is free at {route.Dep} for {route.Number} right now.");
+                if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {route.Dep} for {route.Number}, so you were not moved there.");
+                return (false, null);
+            }
+            aircraft = arrived;
+        }
+        if (answer == MoveAnswer.Yes && !await PerformMoveAsync(route.Dep)) return (false, null);
+        return (true, aircraft);
+    }
+
+    private async Task<bool> FlyRouteCoreAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training)
     {
         try
         {
             if (!BookingOpen()) return false;
-            // is an aircraft free at the departure (a training flight: a training aircraft in good condition)?
-            bool aircraftThere = aircraft != null && Same(aircraft.Location, route.Dep);
-            if (!aircraftThere)
-            {
-                bool Fits(FsaAircraft a) => a.FreeForBooking && FsaFlyNext.Allowed(route, a)
-                                            && (!training || FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition);
-                var fleet = await _svc.FleetListAsync();
-                aircraftThere = fleet == null || fleet.Any(a => Fits(a) && Same(a.Location, route.Dep));   // unreadable: let booking say
-            }
-            // a training flight with no training aircraft there: pilots in training cannot move aircraft, so say what to do
-            if (!aircraftThere && training)
-            {
-                SayResult($"No training aircraft is free at {route.Dep} for {route.Number} right now. Pick a training flight with one waiting, or ask a manager to move a training aircraft there.");
-                return false;
-            }
-            // the order, so nothing is paid for that is not used: the pilot's own move agreed (cost, Yes or No), then an
-            // aircraft moved there if none is free (with its own price question), then the pilot's move, then the booking
-            var answer = await AskMoveAsync(route.Dep, $"{route.Number} leaves from {route.Dep}.");
-            if (answer is MoveAnswer.No or MoveAnswer.Failed) return false;
-            if (!aircraftThere)
-            {
-                var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is free at {route.Dep} for {route.Number}.");
-                if (arrived == null)
-                {
-                    if (!handled) SayResult($"No aircraft is free at {route.Dep} for {route.Number} right now.");
-                    if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {route.Dep} for {route.Number}, so you were not moved there.");
-                    return false;
-                }
-                aircraft = arrived;
-            }
-            if (answer == MoveAnswer.Yes && !await PerformMoveAsync(route.Dep)) return false;
+            var (ready, there) = await PrepareDepartureAsync(route, aircraft, $"{route.Number} leaves from {route.Dep}.", training);
+            if (!ready) return false;
+            aircraft = there ?? aircraft;
             if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id, trainingAircraftOnly: training)) return false;
             if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)

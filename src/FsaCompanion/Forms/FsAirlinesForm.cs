@@ -72,6 +72,8 @@ public sealed partial class FsAirlinesForm : Form
         // the window out of the way while FS Airlines events, the penalty guard and the hotkeys keep working.
         KeyDown += (_, e) =>
         {
+            // (Escape that closes a list's drop-down is the list's own; it does not also minimise the window)
+            if (e.KeyCode == Keys.Escape && DeepFocused() is ComboBox { DroppedDown: true }) return;
             if (e.KeyCode == Keys.Escape) { e.Handled = true; WindowState = FormWindowState.Minimized; }
             else if (e.KeyCode == Keys.F5) { e.Handled = true; _ = RefreshCurrentTabAsync(); }
         };
@@ -577,7 +579,14 @@ public sealed partial class FsAirlinesForm : Form
             return;
         }
         // Fly!: the silent ready check first (booking vs simulator); a mismatch asks before going on
-        if (pc.Control.Id == 8 && !await ReadyToFlyAsync()) { _clientSignature = ""; return; }
+        if (pc.Control.Id == 8)
+        {
+            if (!_busyActions.Add("fly")) return;   // a second press while the ready check runs: one Fly!, not two
+            bool ready;
+            try { ready = await ReadyToFlyAsync(); }
+            finally { _busyActions.Remove("fly"); }
+            if (!ready) { _clientSignature = ""; return; }
+        }
         if (pc.Confirm != null &&
             MessageBox.Show(this, pc.Confirm, "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
@@ -710,6 +719,13 @@ public sealed partial class FsAirlinesForm : Form
         if (IsDisposed) return;
         if (!r.Ok || r.Data is not { } b)
         {
+            // not read at all (rate limit, offline) while a booking is known: it stands. Treating "could not be read"
+            // as "no flight" opened the booking pages over a real booking and collapsed the In flight view
+            if (r.Status != "NOT FOUND" && _hasFlight && _svc.Booked != null)
+            {
+                _flightStatus.Text = r.Explain() + ". Showing your flight as it was last read.";
+                return;
+            }
             // "NOT FOUND" is a real answer (no flight); anything else (no sign-in, offline) leaves the stage unknown
             _flightKnown = r.Status == "NOT FOUND";
             _hasFlight = false;
@@ -928,7 +944,9 @@ public sealed partial class FsAirlinesForm : Form
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 
-    private async Task CancelAsync()
+    private Task CancelAsync() => OnceAsync("cancel", false, async () => { await CancelCoreAsync(); return true; });
+
+    private async Task CancelCoreAsync()
     {
         if (_svc.Booked is not { } b) { SayResult("You have no FS Airlines flight booked."); return; }
         if (MessageBox.Show(this, $"Cancel {(b.IsCharter ? "the charter" : b.Number)}, {b.Dep} to {b.Arr}? FS Airlines charges a fine for cancelling.", "FS Airlines",
@@ -1241,8 +1259,11 @@ public sealed partial class FsAirlinesForm : Form
     /// the aircraft asked for (from the Fleet tab), else one of the plan's or the simulator's type — never silently.
     /// <paramref name="lead"/> is said before the booking's own result ("Added BVI3480 to the schedule.").
     /// </summary>
-    private async Task<bool> BookRouteAsync(FsaRoute route, string? preferIcao = null, int? preferAircraftId = null, string lead = "",
-        bool trainingAircraftOnly = false)
+    private Task<bool> BookRouteAsync(FsaRoute route, string? preferIcao = null, int? preferAircraftId = null, string lead = "",
+        bool trainingAircraftOnly = false) =>
+        OnceAsync("book", false, () => BookRouteCoreAsync(route, preferIcao, preferAircraftId, lead, trainingAircraftOnly));
+
+    private async Task<bool> BookRouteCoreAsync(FsaRoute route, string? preferIcao, int? preferAircraftId, string lead, bool trainingAircraftOnly)
     {
         var acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
         if (!acs.Ok || acs.Data is not { Count: > 0 })
@@ -1444,7 +1465,24 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>The move's question on its own (the cost, Yes or No, No by default), so a caller can settle what else is
     /// needed (an aircraft moved there) before anything is paid. Where the pilot is comes from a fresh sign-in when the
     /// one kept across a restart may be out of date.</summary>
-    private async Task<MoveAnswer> AskMoveAsync(string icao, string why)
+    private Task<MoveAnswer> AskMoveAsync(string icao, string why) =>
+        OnceAsync("ask-move", MoveAnswer.Failed, () => AskMoveCoreAsync(icao, why));
+
+    private readonly HashSet<string> _busyActions = new();
+
+    /// <summary>
+    /// One at a time: an action that books, moves, pays or presses the client is not started again while it is
+    /// still under way. These wait on FS Airlines before their first question, so a second press of the button (or
+    /// Enter held down) used to start the whole thing twice: two "Move to X?" boxes, and a second Yes paid again.
+    /// </summary>
+    private async Task<T> OnceAsync<T>(string action, T whenBusy, Func<Task<T>> work)
+    {
+        if (!_busyActions.Add(action)) return whenBusy;
+        try { return await work(); }
+        finally { _busyActions.Remove(action); }
+    }
+
+    private async Task<MoveAnswer> AskMoveCoreAsync(string icao, string why)
     {
         var login = await _svc.FreshPilotAsync();
         if (!login.Ok) { SayResult(login.Explain()); return MoveAnswer.Failed; }
@@ -1458,11 +1496,24 @@ public sealed partial class FsAirlinesForm : Form
     }
 
     /// <summary>The move the pilot said Yes to; false (and says why) when FS Airlines refuses.</summary>
-    private async Task<bool> PerformMoveAsync(string icao)
+    private Task<bool> PerformMoveAsync(string icao) => OnceAsync("move", false, () => PerformMoveCoreAsync(icao));
+
+    private async Task<bool> PerformMoveCoreAsync(string icao)
     {
+        // already there (an earlier answer moved the pilot while this question was still open): nothing to pay
+        if (_svc.Pilot is { } at && !_svc.PilotIsKept && string.Equals(at.Location, icao, StringComparison.OrdinalIgnoreCase)) return true;
         var r = await _svc.PilotCallAsync(pilot => _svc.Api.TransferPilotAsync(pilot, icao));
-        if (!r.Ok) { SayResult(r.Explain()); return false; }
-        await _svc.EnsureLoginAsync(force: true);
+        if (!r.Ok)
+        {
+            // no answer at all: FS Airlines may still have moved the pilot, so where they are is read again
+            if (r.Error != null) await _svc.EnsureLoginAsync(force: true);
+            bool moved = r.Error != null && _svc.Pilot is { } p2 && string.Equals(p2.Location, icao, StringComparison.OrdinalIgnoreCase);
+            if (!moved) { SayResult(r.Explain()); return false; }
+            return true;
+        }
+        // where the pilot is now comes from a new sign-in; if that fails, the move itself still says where
+        var login = await _svc.EnsureLoginAsync(force: true);
+        if (!login.Ok) _svc.PilotMovedTo(icao);
         return true;
     }
 

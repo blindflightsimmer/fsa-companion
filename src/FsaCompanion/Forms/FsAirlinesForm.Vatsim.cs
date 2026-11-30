@@ -393,7 +393,10 @@ public sealed partial class FsAirlinesForm
     /// <summary>One aircraft to <paramref name="at"/>: the website's quote, instant (there now) or standard (there in
     /// some hours), the move and the check that it moved; every outcome is spoken. The aircraft when it is now there.
     /// Shared by the offers above and the Fleet tab's Move this aircraft.</summary>
-    private async Task<FsaAircraft?> MoveAircraftToAsync(FsaAircraft ac, string at)
+    private Task<FsaAircraft?> MoveAircraftToAsync(FsaAircraft ac, string at) =>
+        OnceAsync<FsaAircraft?>("move-aircraft", null, () => MoveAircraftToCoreAsync(ac, at));
+
+    private async Task<FsaAircraft?> MoveAircraftToCoreAsync(FsaAircraft ac, string at)
     {
         if (Same(ac.Location, at)) { SayResult($"{ac.Registration} is already at {at}."); return ac; }
         var (quote, error) = await _svc.QuoteAircraftTransferAsync(ac.Id, at);

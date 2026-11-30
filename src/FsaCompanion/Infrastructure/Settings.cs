@@ -112,6 +112,9 @@ public static class SettingsManager
         catch (Exception ex)
         {
             Log.Warn("Settings", $"settings.json unreadable, using defaults: {ex.Message}");
+            // kept beside it: the defaults are saved over settings.json in this same start
+            try { File.Copy(AppPaths.SettingsFile, AppPaths.SettingsFile + ".unreadable", overwrite: true); }
+            catch (Exception copy) { Log.Warn("Settings", $"could not keep the unreadable settings: {copy.Message}"); }
             Current = new UserSettings();
         }
         Current.FsAirlinesEnabled = true;   // the whole app is FS Airlines support; there is nothing to switch off

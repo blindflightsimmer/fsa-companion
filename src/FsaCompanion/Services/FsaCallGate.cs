@@ -179,6 +179,7 @@ public sealed class FsaCallGate
         Task<Answer>? shared = null;
         lock (_lock)
         {
+            ForgetDeferredLocked();
             var e = Get(key);
             if (e != null && Covers(e, count))
             {
@@ -207,11 +208,17 @@ public sealed class FsaCallGate
         await Task.Yield();
         try
         {
+            int generation;
+            lock (_lock) generation = _generation.GetValueOrDefault(function);
             var a = await SendAsync(function, args).ConfigureAwait(false);
             lock (_lock)
             {
+                // (not kept when the function was forgotten while this was on its way: it describes the time before)
                 if (a.Error == null && a.Status is "SUCCESS" or "NOT FOUND")
-                    Put(key, new Entry(a.Status, a.DataJson ?? "null", count, _now()));
+                {
+                    if (_generation.GetValueOrDefault(function) == generation)
+                        Put(key, new Entry(a.Status, a.DataJson ?? "null", count, _now()));
+                }
                 else if (IsRateLimit(a.Status) && Get(key) is { } old)
                     return Slice(old, count);
             }
@@ -240,13 +247,45 @@ public sealed class FsaCallGate
     {
         lock (_lock)
         {
-            foreach (var k in _kept.Keys.Where(k => functions.Contains(k.Split('|')[0])).ToList()) _kept.Remove(k);
-            if (_folder != null && Directory.Exists(_folder))
-                foreach (var f in functions)
-                    foreach (var file in Directory.EnumerateFiles(_folder, FileStem(f) + "*.json"))
-                        try { File.Delete(file); } catch (IOException) { }
+            foreach (var f in functions) _generation[f] = _generation.GetValueOrDefault(f) + 1;
+            // refused for now: the kept answer is all there is to show until the block lifts, so it is forgotten
+            // then, not now (deleting it left the Fleet and Airline tabs with only "rate limit exceeded")
+            if (IsBlocked) foreach (var f in functions) _forgetLater.Add(f);
+            else ForgetLocked(functions);
         }
         Forgotten?.Invoke(functions);
+    }
+
+    /// <summary>Bumped by every forget of a function: an answer asked for before the forget is not kept after it
+    /// (a booking read still on its way when the booking was made would otherwise be stored as current).</summary>
+    private readonly Dictionary<string, int> _generation = new();
+    private readonly HashSet<string> _forgetLater = new();
+    private readonly List<string> _forgetKeysLater = new();
+
+    private void ForgetLocked(IEnumerable<string> functions)
+    {
+        var fs = functions.ToList();
+        foreach (var k in _kept.Keys.Where(k => fs.Contains(k.Split('|')[0])).ToList()) _kept.Remove(k);
+        if (_folder != null && Directory.Exists(_folder))
+            foreach (var f in fs)
+                foreach (var file in Directory.EnumerateFiles(_folder, FileStem(f) + "*.json"))
+                    try { File.Delete(file); } catch (IOException) { }
+    }
+
+    private void ForgetKeyLocked(string key)
+    {
+        _kept.Remove(key);
+        if (_folder != null) try { File.Delete(PathFor(key)); } catch (IOException) { }
+    }
+
+    /// <summary>The block has lifted: what was to be forgotten while it lasted is forgotten now.</summary>
+    private void ForgetDeferredLocked()
+    {
+        if (IsBlocked || (_forgetLater.Count == 0 && _forgetKeysLater.Count == 0)) return;
+        ForgetLocked(_forgetLater);
+        foreach (var k in _forgetKeysLater) ForgetKeyLocked(k);
+        _forgetLater.Clear();
+        _forgetKeysLater.Clear();
     }
 
     /// <summary>Forgets one call's kept answer (one list, not every list of that function).</summary>
@@ -255,8 +294,9 @@ public sealed class FsaCallGate
         string key = Key(function, args);
         lock (_lock)
         {
-            _kept.Remove(key);
-            if (_folder != null) try { File.Delete(PathFor(key)); } catch (IOException) { }
+            _generation[function] = _generation.GetValueOrDefault(function) + 1;
+            if (IsBlocked) _forgetKeysLater.Add(key);
+            else ForgetKeyLocked(key);
         }
         Forgotten?.Invoke(new[] { function });
     }

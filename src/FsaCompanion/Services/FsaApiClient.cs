@@ -47,6 +47,8 @@ public sealed class FsaApiClient
         var mine = new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) };
         string? hist = Gate.Peek("getFlightReports", mine), log = Gate.Peek("getFlightReports", new Dictionary<string, string>());
         if (hist == null || log == null) return;
+        // a pilot with no flights yet is kept as NOT FOUND (no list at all): their first flight starts the list
+        if (hist.Trim() == "null") hist = "[]";
         try
         {
             using var h = JsonDocument.Parse(hist);
@@ -410,7 +412,8 @@ public sealed class FsaApiClient
         args["route_id"] = Num(routeId);
         args["ac_id"] = Num(aircraftId);
         var (st, data, err) = await CallAsync("bookFlight", args, ct: ct);
-        if (st == "SUCCESS") Gate.Forget(BookingAndBudget);
+        // (no answer at all — a timeout — may still have booked: what is kept is not trusted either way)
+        if (st == "SUCCESS" || err != null) Gate.Forget(BookingAndBudget);
         var row = Rows(data).FirstOrDefault();
         string msg = row.ValueKind == JsonValueKind.Object ? S(row, "message") : "";
         return new(st, msg, err);
@@ -419,7 +422,7 @@ public sealed class FsaApiClient
     public async Task<FsaResult<double>> CancelFlightAsync(FsaPilot p, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("cancelFlight", PilotArgs(p), ct: ct);
-        if (st == "SUCCESS") Gate.Forget(BookingAndBudget);
+        if (st == "SUCCESS" || err != null) Gate.Forget(BookingAndBudget);
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "loss") : 0, err);
     }
@@ -436,7 +439,7 @@ public sealed class FsaApiClient
         var args = PilotArgs(p);
         args["icao"] = icao;
         var (st, data, err) = await CallAsync("transferPilot", args, ct: ct);
-        if (st == "SUCCESS") Gate.Forget("getPilotData");   // the cost; where the pilot is comes from the next sign-in
+        if (st == "SUCCESS" || err != null) Gate.Forget("getPilotData");   // the cost; where the pilot is comes from the next sign-in
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "cost") : 0, err);
     }

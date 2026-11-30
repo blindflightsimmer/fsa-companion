@@ -63,7 +63,12 @@ public sealed class FsAirlinesService : IDisposable
     /// <summary>In flight the client's window is captured only with a reason (see <see cref="FsaCapturePolicy"/>).</summary>
     /// Only on the client's Flying page, where every line has another source (the sim, the client's log): any
     /// other page shown during a flight (Divert, the end-of-flight pages) is read as freely as before.
-    public bool CapturesNeedReason => Guard.FlightActive && _lastOcrPage?.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase) == true;
+    /// Also when the text reader cannot read at all (no English reading pack, or its helper failing): a picture
+    /// nothing can read is not taken every poll for the whole flight.
+    public bool CapturesNeedReason => Guard.FlightActive
+        && (_lastOcrPage?.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase) == true || OcrCannotRead);
+
+    private bool OcrCannotRead => _lastOcrPage == null && Ocr.Problem is FsaOcr.OcrProblem.NoLanguage or FsaOcr.OcrProblem.HelperFailed;
     /// <summary>In flight: a reason to read the client's page again is open (or the safety net is due).</summary>
     public bool PageReadDue => _capture.Due(DateTime.UtcNow);
     public void WantPageRead() => _capture.Want(DateTime.UtcNow);
@@ -805,7 +810,7 @@ public sealed class FsAirlinesService : IDisposable
 
     private void OnGuardFrame(object? sender, SimConnectManager.FsaGuardData d)
     {
-        if (_ui != null && SynchronizationContext.Current != _ui) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
+        if (_ui != null && SynchronizationContext.Current is not WindowsFormsSynchronizationContext) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
         LastFrame = d;
         _lastFrameUtc = DateTime.UtcNow;
         if (Recorder.Recording) Recorder.Add(FlightSample.From(d, _lastFrameUtc));
@@ -837,8 +842,9 @@ public sealed class FsAirlinesService : IDisposable
         if (_readingPage) return _lastPage;
         // in flight the window is captured only with a reason: otherwise the page already read stands, with the
         // sim's own figures (nothing else on the Flying page changes without the client's log or controls saying so)
-        if (_lastOcrPage != null && !_capture.Allowed(DateTime.UtcNow, CapturesNeedReason))
-            return _lastPage = _lastOcrPage.Title == "Flying" ? WithSimFigures(_lastOcrPage) : _lastOcrPage;
+        if (!_capture.Allowed(DateTime.UtcNow, CapturesNeedReason))
+            return _lastOcrPage == null ? null   // nothing was ever read (the text reader cannot): no picture for it either
+                : _lastPage = _lastOcrPage.Title == "Flying" ? WithSimFigures(_lastOcrPage) : _lastOcrPage;
         _capture.Captured(DateTime.UtcNow);
         _readingPage = true;
         IntPtr w = _client;
@@ -1267,7 +1273,21 @@ public sealed class FsAirlinesService : IDisposable
 
     /// <summary>The pilot came from the sign-in kept across a restart: where they are may have changed since (a move
     /// or a flight while the app was closed).</summary>
+    private string? _routeAskedAbout;
+
     public bool PilotIsKept { get; private set; }
+
+    /// <summary>FS Airlines moved the pilot and the sign-in that would say so failed: the new airport is known anyway
+    /// (left at the old one, the next move was priced from the wrong airport and a move to where the pilot already
+    /// is was offered).</summary>
+    public void PilotMovedTo(string icao)
+    {
+        if (Pilot is not { } me) return;
+        Log.Info("fsairlines", $"pilot location after the move: {me.Location} -> {icao}");
+        Pilot = me with { Location = icao.ToUpperInvariant() };
+        KeepLogin(refreshTime: false);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>The pilot as FS Airlines has them now, for anything that moves them or depends on where they are: a
     /// kept sign-in is replaced by a fresh one (one call, once).</summary>
@@ -1426,8 +1446,10 @@ public sealed class FsAirlinesService : IDisposable
         FsaRoute? Find(List<FsaRoute>? list) => charter ? null : list?.FirstOrDefault(x => x.Number == mine.number && x.Dep == mine.dep && x.Arr == mine.arr)
                     ?? list?.FirstOrDefault(x => x.Number == mine.number);
         var route = Find(routes);
-        if (route == null && !charter && routes != null)
+        string routeKey = $"{mine.number}|{mine.dep}|{mine.arr}";
+        if (route == null && !charter && routes != null && _routeAskedAbout != routeKey)
         {
+            _routeAskedAbout = routeKey;   // once: a route deleted or renumbered since the booking is never found, however often asked
             // kept a week: a flight added to the schedule since is read in now
             using var fresh = FsaCallGate.Fresh();
             route = Find(routes = await RoutesAsync(refresh: true));
@@ -1435,7 +1457,7 @@ public sealed class FsAirlinesService : IDisposable
         // nobody else can move or fly an aircraft this pilot has booked: the list already held describes it, and
         // so does the one kept on disk from before a restart, however old, as long as it lists this aircraft
         var ac = _aircraft?.FirstOrDefault(a => a.Id == mine.acId) ?? KeptAircraft(mine.acId)
-                 ?? (await AircraftAsync())?.FirstOrDefault(a => a.Id == mine.acId);
+                 ?? (await FleetListAsync())?.FirstOrDefault(a => a.Id == mine.acId);
         Booked = new FsaBookedFlight(mine.number, mine.dep, mine.arr, mine.pax, mine.eco, mine.bus, mine.first, mine.cargo, mine.acId, route, ac, inProgress);
         StateChanged?.Invoke(this, EventArgs.Empty);
         return new("SUCCESS", Booked);
@@ -1706,7 +1728,8 @@ public sealed class FsAirlinesService : IDisposable
                 ? FormattableString.Invariant($"Loaded {loaded} packages, {FsaWeight.Text(packages.Sum(p => p.SizeKg))}.")
                 : $"Loaded {loaded} of {packages.Count} packages. FS Airlines said: {r.message}");
         }
-        return r;
+        // what is on board could not be read back: the website answering at all is not proof it loaded anything
+        return (false, $"FS Airlines was asked to load {packages.Count} packages, but what is on the aircraft now could not be checked ({onBoard.Explain()}). Refresh the Packages tab before loading again.");
     }
 
     /// <summary>The packages this pilot loaded onto the given aircraft (the Packages page's table for it, filtered to
@@ -1734,7 +1757,7 @@ public sealed class FsAirlinesService : IDisposable
             int still = onBoard.Data.Count(p => packages.Any(x => x.Id == p.Id));
             return (still == 0, still == 0 ? $"Unloaded {packages.Count} packages." : $"{still} of {packages.Count} packages are still on board. FS Airlines said: {r.message}");
         }
-        return r;
+        return (false, $"FS Airlines was asked to unload {packages.Count} packages, but what is on the aircraft now could not be checked ({onBoard.Explain()}). Refresh the Packages tab to see.");
     }
 
     // ---------------- ready-to-fly check ----------------

@@ -23,6 +23,11 @@ internal sealed class CompanionApp
 
     public Form CreateMainWindow()
     {
+        // The service is built before any window exists, so nothing has set up the UI thread's context yet. Without
+        // one, a notice raised from a worker thread (the rate-limit notice) started the speech queue's timer on a
+        // thread that never runs it, and every queued sentence after that was silent until restart.
+        if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext)
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         _announcer = new ScreenReaderAnnouncer(IntPtr.Zero);
         _sim = new SimConnectManager();
         _nav = NavDatabase.Find(SettingsManager.Current.NavDatabasePath);
@@ -154,6 +159,8 @@ internal sealed class CompanionApp
         try
         {
             await Task.Delay(2500);   // after the welcome
+            // switched off: nothing here would be said, so nothing is read for it
+            if (!SettingsManager.Current.SpeakCompetitionNews) return;
             var login = await _service.EnsureLoginAsync();
             if (!login.Ok || _form.IsDisposed) return;
             int me = login.Data!.PilotId;

@@ -93,6 +93,7 @@ public sealed partial class FsAirlinesForm
             // the pilot is somewhere new and has a new flight on record: lists that depend on either read again
             // when next shown (the bookable schedule, packages here, the logbook)
             _routes = null;
+            _flyNextLoaded = false;   // the suggestions were for where the pilot and the aircraft were before this flight
             _pkgDestinations = null;
             _reports = null;
             _careerList.Items.Clear();
@@ -235,6 +236,13 @@ public sealed partial class FsAirlinesForm
     /// <summary>One booking at a time: false (and says so) while a flight is booked or under way.</summary>
     private bool BookingOpen()
     {
+        // never read (FS Airlines refused or did not answer): a booking may exist, and a paid move to another
+        // airport before FS Airlines refuses the second booking would strand the pilot away from it
+        if (!_flightKnown && _svc.HasLogin)
+        {
+            SayResult("Whether you already have a flight booked could not be read from FS Airlines yet. Press F5 on the Flight tab, then try again.");
+            return false;
+        }
         if (!_hasFlight || _svc.Booked is not { } b) return true;
         SayResult($"You already have {(b.IsCharter ? "a charter" : b.Number)}, {b.Dep} to {b.Arr}, booked. Cancel it on the Flight tab to book another.");
         return false;
@@ -388,8 +396,10 @@ public sealed partial class FsAirlinesForm
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             route = t.Matches[pick.ChosenIndex];
         }
-        if (await MoveToAsync(route.Dep, $"{route.Number} departs {route.Dep}.") != true) return;
-        if (await BookRouteAsync(route, trip.AircraftIcao, t.AircraftId) && !t.IsReturn)
+        // an aircraft at the departure is settled before the pilot's move is paid for
+        var (ready, there) = await PrepareDepartureAsync(route, null, $"{route.Number} departs {route.Dep}.");
+        if (!ready) return;
+        if (await BookRouteAsync(route, there?.Icao ?? trip.AircraftIcao, there?.Id ?? t.AircraftId) && !t.IsReturn)
             _ = _svc.UpdateScheduleRouteAsync(route, trip);   // the schedule's route and times from the plan, in the background
     }
 
@@ -401,7 +411,23 @@ public sealed partial class FsAirlinesForm
         var trip = await t.Fresh();
         if (trip == null) return;
         string from = t.IsReturn ? "The trip back" : "Your plan";
-        if (await MoveToAsync(trip.Origin, $"A charter leaves from where you are, and {from.ToLowerInvariant()} departs {trip.Origin}.") != true) return;
+        // an aircraft to charter at the departure is settled before the pilot's move is paid for
+        bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && Same(a.Location, trip.Origin)) ?? true;
+        var answer = await AskMoveAsync(trip.Origin, $"A charter leaves from where you are, and {from.ToLowerInvariant()} departs {trip.Origin}.");
+        if (answer is MoveAnswer.No or MoveAnswer.Failed) return;
+        int? arrivedId = null;
+        if (!freeThere)
+        {
+            var (handled, arrived) = await OfferAircraftMoveAsync(trip.Origin, null, trip.Destination, $"The airline has no aircraft free at {trip.Origin} to charter.");
+            if (arrived == null)
+            {
+                if (!handled) SayResult($"The airline has no aircraft free at {trip.Origin} to charter right now.");
+                if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {trip.Origin} to charter, so you were not moved there.");
+                return;
+            }
+            arrivedId = arrived.Id;
+        }
+        if (answer == MoveAnswer.Yes && !await PerformMoveAsync(trip.Origin)) return;
         if (!ShowBook(CharterKind)) return;
         _charterDest.Text = trip.Destination;
         _limitPax.Checked = trip.Passengers > 0;
@@ -409,7 +435,7 @@ public sealed partial class FsAirlinesForm
         _limitCargo.Checked = trip.CargoKg > 0;
         if (trip.CargoKg > 0) _limitCargoValue.Value = Math.Clamp((decimal)trip.CargoKg, _limitCargoValue.Minimum, _limitCargoValue.Maximum);
         _charterPreferIcao = trip.AircraftIcao.Length > 0 ? trip.AircraftIcao : null;
-        _charterPreselect = t.AircraftId;
+        _charterPreselect = arrivedId ?? t.AircraftId;
         await LoadCharterAircraftAsync();
         if (IsDisposed) return;
         _charterStatus.Text = $"{from} is filled in: to {trip.Destination}" +
@@ -450,9 +476,9 @@ public sealed partial class FsAirlinesForm
             else _sbStatus.Text = await UpdateTripActionsAsync(t, trip);
             return;
         }
-        var moved = await MoveToAsync(route.Dep, lead + $"{route.Number} departs {route.Dep}.");
-        if (moved != true) { if (moved == false) SayResult(lead + "Not booked."); return; }
-        await BookRouteAsync(route, trip.AircraftIcao, t.AircraftId, lead);
+        var (ready, there) = await PrepareDepartureAsync(route, null, lead + $"{route.Number} departs {route.Dep}.");
+        if (!ready) { SayResult(lead + "Not booked."); return; }
+        await BookRouteAsync(route, there?.Icao ?? trip.AircraftIcao, there?.Id ?? t.AircraftId, lead);
     }
 
     // =====================================================================

@@ -219,9 +219,11 @@ public sealed class FsaLiveTracker : IDisposable
             FlightsAtUtc = DateTime.UtcNow;
             LastError = null;
             CoverageSince ??= DateTime.UtcNow;
-            if (started.Count + ended.Count > 0) FlightsChanged?.Invoke(ended.Count > 0);
-            if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
             var othersEnded = ended.Where(f => !IsMine(f)).ToList();
+            // "ended" for the airline's log means ANOTHER pilot's flight: this pilot's own report already made the
+            // log be read again when it was filed, and forgetting it twice more cost a read each for nothing
+            if (started.Count + ended.Count > 0) FlightsChanged?.Invoke(othersEnded.Count > 0);
+            if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
             if (othersEnded.Count > 0) OtherFlightsEnded?.Invoke(othersEnded);
             Raise();
         }
@@ -248,7 +250,7 @@ public sealed class FsaLiveTracker : IDisposable
     private void Raise()
     {
         if (_disposed) return;
-        if (_ui != null && SynchronizationContext.Current != _ui) _ui.Post(_ => { if (!_disposed) Updated?.Invoke(); }, null);
+        if (_ui != null && SynchronizationContext.Current is not WindowsFormsSynchronizationContext) _ui.Post(_ => { if (!_disposed) Updated?.Invoke(); }, null);
         else Updated?.Invoke();
     }
 
