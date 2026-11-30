@@ -33,22 +33,28 @@ public sealed partial class FsAirlinesForm
         filters.Controls.Add(new Label { Text = "Airports:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         filters.Controls.Add(_eventWhere);
         col.Controls.Add(filters);
-        col.Controls.Add(Heading("VATSIM events (press Enter to fly to one)"));
+        col.Controls.Add(Heading("VATSIM events (press Enter to fly into or out of one)"));
         col.Controls.Add(_eventList);
         var eventButtons = Row();
-        var flyEvent = new Button { Text = "&Fly to this event", AutoSize = true };
-        flyEvent.Click += async (_, _) => await FlySelectedEventAsync();
+        var flyInto = new Button { Text = "Fly &into this event", AutoSize = true };
+        flyInto.Click += async (_, _) => await FlySelectedEventAsync(into: true);
+        var flyOut = new Button { Text = "Fly &out of this event", AutoSize = true };
+        flyOut.Click += async (_, _) => await FlySelectedEventAsync(into: false);
         var details = new Button { Text = "Event &details", AutoSize = true };
         details.Click += (_, _) => ShowEventDetails();
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => await LoadVatsimAsync(refresh: true);
-        eventButtons.Controls.Add(flyEvent); eventButtons.Controls.Add(details); eventButtons.Controls.Add(refresh);
+        eventButtons.Controls.Add(flyInto); eventButtons.Controls.Add(flyOut); eventButtons.Controls.Add(details); eventButtons.Controls.Add(refresh);
         col.Controls.Add(eventButtons);
-        col.Controls.Add(Heading("Busiest airports on VATSIM now (press Enter to fly from one)"));
+        col.Controls.Add(Heading("Busiest airports on VATSIM now (press Enter to fly into or out of one)"));
         col.Controls.Add(_busyList);
-        var flyBusy = new Button { Text = "Fly from this &airport", AutoSize = true };
-        flyBusy.Click += async (_, _) => await FlySelectedBusyAsync();
-        col.Controls.Add(flyBusy);
+        var busyButtons = Row();
+        var busyInto = new Button { Text = "Fly into this &airport", AutoSize = true };
+        busyInto.Click += async (_, _) => await FlySelectedBusyAsync(into: true);
+        var busyOut = new Button { Text = "Fly out of this air&port", AutoSize = true };
+        busyOut.Click += async (_, _) => await FlySelectedBusyAsync(into: false);
+        busyButtons.Controls.Add(busyInto); busyButtons.Controls.Add(busyOut);
+        col.Controls.Add(busyButtons);
         page.Controls.Add(col);
 
         _eventWhen.Items.AddRange(new object[] { "On now", "Next 24 hours", "Next 7 days", "All upcoming" });
@@ -57,8 +63,8 @@ public sealed partial class FsAirlinesForm
         _eventWhere.SelectedIndex = 0;
         _eventWhen.SelectedIndexChanged += async (_, _) => await ShowEventsAsync();
         _eventWhere.SelectedIndexChanged += async (_, _) => await ShowEventsAsync();
-        _eventList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await FlySelectedEventAsync(); } };
-        _busyList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await FlySelectedBusyAsync(); } };
+        _eventList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; if (AskInto("event") is bool into) await FlySelectedEventAsync(into); } };
+        _busyList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; if (AskInto("airport") is bool into) await FlySelectedBusyAsync(into); } };
         _vatsimStatus.Text = "Reading VATSIM's events and traffic...";
         return page;
     }
@@ -106,7 +112,7 @@ public sealed partial class FsAirlinesForm
         _eventList.AccessibleName = $"VATSIM events, {_shownEvents.Count}";
         if (_shownEvents.Count > 0) _eventList.SelectedIndex = 0;
         _vatsimStatus.Text = $"{_shownEvents.Count} VATSIM events" + (_eventWhere.SelectedIndex == 1 ? " at airports in our schedule" : "") +
-                             $", and the {_shownBusy.Count} busiest airports on VATSIM now. Press Enter on one to fly there.";
+                             $", and the {_shownBusy.Count} busiest airports on VATSIM now. Press Enter on one to fly into or out of it.";
     }
 
     private void ShowEventDetails()
@@ -121,29 +127,70 @@ public sealed partial class FsAirlinesForm
         PostWindow(() => new FsaNoticeDialog(e.Name, "Event", lines));
     }
 
-    private async Task FlySelectedEventAsync()
+    /// <summary>Enter on a list: into or out of it (null when cancelled).</summary>
+    private bool? AskInto(string what)
+    {
+        using var pick = new FsaPickDialog($"Fly into or out of this {what}", "Fly", new[] { $"Fly into this {what}", $"Fly out of this {what}" }, "&Next");
+        return pick.ShowDialog(this) == DialogResult.OK && pick.ChosenIndex >= 0 ? pick.ChosenIndex == 0 : null;
+    }
+
+    /// <summary>Into or out of the selected event: with more than one way (several airports, or routes it names), the
+    /// pilot chooses; then <see cref="FlyIntoAsync"/> or <see cref="FlyBetweenAsync"/>.</summary>
+    private async Task FlySelectedEventAsync(bool into)
     {
         int i = _eventList.SelectedIndex;
         if (i < 0 || i >= _shownEvents.Count) return;
         var e = _shownEvents[i];
-        string here = _svc.Pilot?.Location ?? "";
-        var legs = VatsimEvents.Legs(e, Name, here);
+        var legs = VatsimEvents.Legs(e, Name, into);
         if (legs.Count == 0) { SayResult("This event names no airport to fly to."); return; }
         var leg = legs[0];
         if (legs.Count > 1)
         {
-            using var pick = new FsaPickDialog($"Fly to {e.Name}", "How to fly to the event", legs.Select(l => l.Label).ToList(), "&Next");
+            using var pick = new FsaPickDialog($"Fly {(into ? "into" : "out of")} {e.Name}", into ? "Where to fly into" : "Where to fly out of", legs.Select(l => l.Label).ToList(), "&Next");
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             leg = legs[pick.ChosenIndex];
         }
-        await FlyBetweenAsync(leg.Dep, leg.Arr, e.Name);
+        if (leg.Dep != null && leg.Arr != null) await FlyBetweenAsync(leg.Dep, leg.Arr, e.Name);   // an event route: both ends known
+        else if (into) await FlyIntoAsync(leg.Arr!, e.Name);
+        else await FlyBetweenAsync(leg.Dep, null, e.Name);
     }
 
-    private async Task FlySelectedBusyAsync()
+    private async Task FlySelectedBusyAsync(bool into)
     {
         int i = _busyList.SelectedIndex;
         if (i < 0 || i >= _shownBusy.Count) return;
-        await FlyBetweenAsync(_shownBusy[i].Icao, null, $"From {Name(_shownBusy[i].Icao)}");
+        string icao = _shownBusy[i].Icao;
+        if (into) await FlyIntoAsync(icao, $"Into {Name(icao)}");
+        else await FlyBetweenAsync(icao, null, $"Out of {Name(icao)}");
+    }
+
+    /// <summary>
+    /// Into <paramref name="arr"/>: from the airport the pilot is at, or from another one they type; then the flights
+    /// from there to <paramref name="arr"/> (or a charter). The move to another airport is asked for, with its cost,
+    /// only once a flight or charter is chosen. Already at <paramref name="arr"/>, only another airport is offered.
+    /// </summary>
+    private async Task FlyIntoAsync(string arr, string title)
+    {
+        if (!BookingOpen()) return;
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return; }
+        string here = login.Data!.Location;
+        bool there = Same(here, arr);
+        var options = new List<string>();
+        if (!there) options.Add($"Fly from where I am, {Name(here)}");
+        options.Add("Fly from another airport (you are asked to move there once you choose a flight)");
+        using (var pick = new FsaPickDialog(there ? $"You are already at {Name(arr)}" : $"Fly into {Name(arr)}: where from?", "Start from", options, "&Next"))
+        {
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            if (!there && pick.ChosenIndex == 0) { await FlyBetweenAsync(here, arr, title); return; }
+        }
+        string? from = FsaInputBox.Ask(this, title, $"Fly from which airport? Type its ICAO code. You will fly from there to {arr}.");
+        if (string.IsNullOrWhiteSpace(from)) return;
+        from = from.Trim().ToUpperInvariant();
+        if (from.Length != 4 || !from.All(char.IsLetterOrDigit)) { SayResult($"{from} is not an airport code. Type the four-letter ICAO code."); return; }
+        if (Same(from, arr)) { SayResult($"That is {arr} itself. Choose another airport to fly from."); return; }
+        if (_svc.Airports != null && _svc.Airports.GetAirport(from) == null) { SayResult($"{from} is not in your navigation database, so it was not used. Check the code."); return; }
+        await FlyBetweenAsync(from, arr, title);   // the move is offered once a flight or charter is chosen
     }
 
     /// <summary>
@@ -169,25 +216,23 @@ public sealed partial class FsAirlinesForm
             }
             var flights = VatsimFlights.Scheduled(routes, dep, arr, here, DateTime.UtcNow);
             bool canAdd = dep != null && arr != null && _svc.CanAddRoutes != false;
-            const string Charter = "Book a charter instead", Add = "Add it to the airline schedule";
-            var items = flights.Take(40).Select(r => RouteLine(r, here)).ToList();
-            var extras = new List<string> { Charter };
-            if (canAdd) extras.Add(Add);
-            string where = dep != null && arr != null ? $"{dep} to {arr}" : dep != null ? $"from {dep}" : $"to {arr}";
+            // one step: a scheduled flight from the list, or the two other ways on as their own buttons
+            string where = dep != null && arr != null ? $"{Name(dep)} to {Name(arr)}" : dep != null ? $"from {Name(dep)}" : $"to {Name(arr!)}";
+            var items = flights.Count > 0 ? flights.Take(40).Select(r => RouteLine(r, here)).ToList()
+                : new List<string> { $"The airline has no scheduled flight {where}. Book a charter" + (canAdd ? ", or add it to the airline schedule." : ".") };
+            var extra = new List<(string, DialogResult)> { ("Book a c&harter instead", DialogResult.Retry) };
+            if (canAdd) extra.Add(("&Add it to the airline schedule", DialogResult.Ignore));
+            DialogResult answer;
+            int k;
             using (var pick = new FsaPickDialog(flights.Count > 0 ? $"{title}: scheduled flights {where}" : $"{title}: no scheduled flight {where}",
-                       flights.Count > 0 ? "Scheduled flights" : "What to do", items.Concat(extras).ToList(), "&Next"))
+                       flights.Count > 0 ? "Scheduled flights" : "No scheduled flight", items, "&Book this flight", 0, extra, showOk: flights.Count > 0))
             {
-                if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
-                int k = pick.ChosenIndex;
-                if (k < items.Count)
-                {
-                    var route = flights[k];
-                    await FlyRouteAsync(route, null, title);
-                    return;
-                }
-                if ((items.Concat(extras).ElementAt(k)) == Add) { await AddBetweenAsync(dep!, arr!, title); return; }
+                answer = pick.ShowDialog(this);
+                k = pick.ChosenIndex;
             }
-            await CharterBetweenAsync(dep, arr, title);
+            if (answer == DialogResult.OK && k >= 0 && k < flights.Count) await FlyRouteAsync(flights[k], null, title);
+            else if (answer == DialogResult.Retry) await CharterBetweenAsync(dep, arr, title);
+            else if (answer == DialogResult.Ignore) await AddBetweenAsync(dep!, arr!, title);
         }
         catch (Exception ex)
         {
@@ -228,8 +273,17 @@ public sealed partial class FsAirlinesForm
             await LoadCharterAircraftAsync();
             if (_charterList.Count == 0) { SayResult($"{arrived.Registration} is at {at}, but the charter list does not show it yet. Press Refresh charter aircraft list in a moment."); return; }
         }
-        _charterAircraft.Focus();
-        SayResult($"Charter to {Name(dest)} ready. Choose the aircraft and press Book charter.");
+        // step by step: the aircraft, then the charter's summary to confirm (BookCharterAsync), then SimBrief
+        var names = _charterAircraft.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
+        using (var pick = new FsaPickDialog($"Charter to {Name(dest)}: aircraft", "Aircraft you can charter", names, "&Next", Math.Max(0, _charterAircraft.SelectedIndex)))
+        {
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            _charterAircraft.SelectedIndex = pick.ChosenIndex;
+        }
+        await BookCharterAsync();
+        if (_hasFlight && _svc.Booked is { IsCharter: true } &&
+            MessageBox.Show(this, $"The charter to {dest} is booked. Plan it in SimBrief now?", title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            await PlanInSimBriefAsync();
     }
 
     /// <summary>A new schedule route for a pilot who may add routes: the usual Add to schedule window with the two

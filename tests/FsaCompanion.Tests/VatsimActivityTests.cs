@@ -45,16 +45,16 @@ public class VatsimActivityTests(ITestOutputHelper output)
     {
         var milk = VatsimEvents.Parse(EventsJson).First(e => e.Id == 1);
         Assert.Equal("Spilled Milk Run Monday: YBCG and YSSY. On now until 1100 UTC. Routes: YBCG to YSSY, YSSY to YBCG.", VatsimEvents.Describe(milk, Now, i => i));
+        var zurichD = VatsimEvents.Parse(EventsJson).First(e => e.Id == 2);
+        Assert.Equal("Zurich Night: LSZH. tomorrow 1800 UTC to 2100 UTC, in 32 hours.", VatsimEvents.Describe(zurichD, Now, i => i));
+        var into = VatsimEvents.Legs(milk, i => i, into: true);
+        Assert.Equal(new[] { "The event route YBCG to YSSY", "The event route YSSY to YBCG", "Into YBCG", "Into YSSY" }, into.Select(l => l.Label));
+        Assert.Equal((null, "YBCG"), (into[2].Dep, into[2].Arr));
+        var outOf = VatsimEvents.Legs(milk, i => i, into: false);
+        Assert.Equal(new[] { "The event route YBCG to YSSY", "The event route YSSY to YBCG", "Out of YBCG", "Out of YSSY" }, outOf.Select(l => l.Label));
+        Assert.Equal(("YSSY", (string?)null), (outOf[3].Dep, outOf[3].Arr));
         var zurich = VatsimEvents.Parse(EventsJson).First(e => e.Id == 2);
-        Assert.Equal("Zurich Night: LSZH. tomorrow 1800 UTC to 2100 UTC, in 32 hours.", VatsimEvents.Describe(zurich, Now, i => i));
-        var legs = VatsimEvents.Legs(milk, i => i, here: "YSSY");
-        Assert.Equal(new[]
-        {
-            "Fly the event route YBCG to YSSY", "Fly the event route YSSY to YBCG",
-            "Fly into YBCG", "Fly out of YBCG", "Fly out of YSSY",    // already at YSSY: not offered "into" it
-        }, legs.Select(l => l.Label));
-        Assert.Equal((null, "YBCG"), (legs[2].Dep, legs[2].Arr));
-        Assert.Equal(("YSSY", (string?)null), (legs[4].Dep, legs[4].Arr));
+        Assert.Equal(new[] { "Into LSZH" }, VatsimEvents.Legs(zurich, i => i, into: true).Select(l => l.Label));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class VatsimActivityTests(ITestOutputHelper output)
         foreach (var e in VatsimEvents.Filter(events!, now, VatsimEventWhen.Next24Hours).Take(12))
         {
             output.WriteLine(VatsimEvents.Describe(e, now, i => i));
-            output.WriteLine("   " + string.Join(" | ", VatsimEvents.Legs(e, i => i, "EGLL").Select(l => l.Label)));
+            output.WriteLine("   " + string.Join(" | ", VatsimEvents.Legs(e, i => i, into: true).Select(l => l.Label)));
         }
         var busy = await v.BusyAirportsAsync();
         Assert.NotNull(busy);
@@ -126,5 +126,29 @@ public class VatsimActivityTests(ITestOutputHelper output)
         Assert.Equal(1234567, FsaAircraftTransferParser.Money("1.234.567 v$"));
         Assert.Equal("Transfer aircraft The transfer costs were 75.264v$.",
             FsaAircraftTransferParser.MainText("<div id=\"MainText\"><h2>Transfer aircraft</h2><p>The transfer costs were 75.264v$.</p><div class='linkarea'>x"));
+    }
+
+    [Fact]
+    public void Every_shape_of_event_gives_the_right_choices()
+    {
+        static VatsimEvent E(string[] airports, (string, string)[] routes) =>
+            new(9, "Test", "Event", Now, Now.AddHours(3), airports, routes, "", "");
+        // one airport: one choice each way, so no airport question
+        var one = E(new[] { "EKCH" }, Array.Empty<(string, string)>());
+        Assert.Equal(new[] { (null as string, "EKCH") }, VatsimEvents.Legs(one, i => i, into: true).Select(l => (l.Dep, l.Arr)));
+        Assert.Equal(new[] { ("EKCH", null as string) }, VatsimEvents.Legs(one, i => i, into: false).Select(l => (l.Dep, l.Arr)));
+        // several airports, no routes: each airport is a choice
+        var many = E(new[] { "KBOS", "KBDL", "KPVD" }, Array.Empty<(string, string)>());
+        Assert.Equal(new[] { "Into KBOS", "Into KBDL", "Into KPVD" }, VatsimEvents.Legs(many, i => i, into: true).Select(l => l.Label));
+        // routes only, no airports listed: flying in offers the routes and the airports they end at; out, where they start
+        var routes = E(Array.Empty<string>(), new[] { ("EGLL", "EDDF"), ("EGKK", "EDDF"), ("EDDF", "LIRF") });
+        Assert.Equal(new[] { "The event route EGLL to EDDF", "The event route EGKK to EDDF", "The event route EDDF to LIRF", "Into EDDF", "Into LIRF" },
+            VatsimEvents.Legs(routes, i => i, into: true).Select(l => l.Label));
+        Assert.Equal(new[] { "The event route EGLL to EDDF", "The event route EGKK to EDDF", "The event route EDDF to LIRF", "Out of EGLL", "Out of EGKK", "Out of EDDF" },
+            VatsimEvents.Legs(routes, i => i, into: false).Select(l => l.Label));
+        // an event route always carries both ends
+        Assert.All(VatsimEvents.Legs(routes, i => i, into: true).Where(l => l.Label.StartsWith("The event route")), l => Assert.True(l.Dep != null && l.Arr != null));
+        // nothing to fly to: no choices (the tab says so)
+        Assert.Empty(VatsimEvents.Legs(E(Array.Empty<string>(), Array.Empty<(string, string)>()), i => i, into: true));
     }
 }

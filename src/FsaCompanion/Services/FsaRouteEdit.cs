@@ -137,7 +137,18 @@ public sealed class FsaRouteEditForm
 {
     private readonly List<KeyValuePair<string, string>> _fields;
 
-    public FsaRouteEditForm(List<KeyValuePair<string, string>> fields) => _fields = fields;
+    private readonly Dictionary<string, string> _locked;
+
+    /// <param name="locked">Text fields the page shows but locks (disabled): never sent back, as a browser would not,
+    /// but still what the route IS — a route someone has booked shows its airports locked (BVI0883, 2026-11-30).</param>
+    public FsaRouteEditForm(List<KeyValuePair<string, string>> fields, Dictionary<string, string>? locked = null)
+    {
+        _fields = fields;
+        _locked = locked ?? new Dictionary<string, string>();
+    }
+
+    /// <summary>What the page shows for a field: the value sent back, else the locked value.</summary>
+    private string Shown(string name) => _fields.Any(f => f.Key == name) ? Value(name) : _locked.GetValueOrDefault(name, "");
 
     public IReadOnlyList<KeyValuePair<string, string>> Fields => _fields;
 
@@ -146,9 +157,9 @@ public sealed class FsaRouteEditForm
 
     /// <summary>The form is the route asked for: same number and airports (a guard against a wrong id).</summary>
     public bool IsRoute(FsaRoute r) =>
-        Value("number").Trim().Equals(r.Number, StringComparison.OrdinalIgnoreCase)
-        && Value("dep").Trim().Equals(r.Dep, StringComparison.OrdinalIgnoreCase)
-        && Value("arr").Trim().Equals(r.Arr, StringComparison.OrdinalIgnoreCase);
+        Shown("number").Trim().Equals(r.Number, StringComparison.OrdinalIgnoreCase)
+        && Shown("dep").Trim().Equals(r.Dep, StringComparison.OrdinalIgnoreCase)
+        && Shown("arr").Trim().Equals(r.Arr, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Every value is plain ASCII. Anything else (an accented remark) is skipped rather than risked: the page is read
@@ -222,17 +233,25 @@ public static class FsaRouteEditParser
             if (!Regex.IsMatch(body, @"name\s*=\s*[""']?route[""'\s>]", RegexOptions.IgnoreCase)) continue;
             if (!Regex.IsMatch(body, @"name\s*=\s*[""']?valider[""']?[^>]*value\s*=\s*[""']?Edit", RegexOptions.IgnoreCase)) continue;
             var fields = new List<KeyValuePair<string, string>>();
+            var locked = new Dictionary<string, string>();
             foreach (Match c in Regex.Matches(body, @"<(input|select|textarea)\b([^>]*)>", RegexOptions.IgnoreCase))
-                AddControl(fields, c.Groups[1].Value, c.Groups[2].Value, body, c.Index + c.Length);
-            return fields.Any(f => f.Key == "route") ? new FsaRouteEditForm(fields) : null;
+                AddControl(fields, locked, c.Groups[1].Value, c.Groups[2].Value, body, c.Index + c.Length);
+            return fields.Any(f => f.Key == "route") ? new FsaRouteEditForm(fields, locked) : null;
         }
         return null;
     }
 
-    private static void AddControl(List<KeyValuePair<string, string>> fields, string tag, string attrs, string body, int at)
+    private static void AddControl(List<KeyValuePair<string, string>> fields, Dictionary<string, string> locked, string tag, string attrs, string body, int at)
     {
         string? name = Attr(attrs, "name");
-        if (string.IsNullOrEmpty(name) || HasFlag(attrs, "disabled")) return;
+        if (string.IsNullOrEmpty(name)) return;
+        if (HasFlag(attrs, "disabled"))
+        {
+            // not sent, but remembered for what the route is (a locked text field's value)
+            if (tag.Equals("input", StringComparison.OrdinalIgnoreCase) && (Attr(attrs, "type") ?? "text").Equals("text", StringComparison.OrdinalIgnoreCase))
+                locked.TryAdd(name, Attr(attrs, "value") ?? "");
+            return;
+        }
         switch (tag.ToLowerInvariant())
         {
             case "input":

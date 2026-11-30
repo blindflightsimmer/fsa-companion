@@ -1018,6 +1018,10 @@ public sealed partial class FsAirlinesForm : Form
         var kindRow = Row();
         kindRow.Controls.Add(new Label { Text = "How do you want to book:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         kindRow.Controls.Add(_bookKind);
+        // move yourself to any airport (no flight or aircraft needed): the cost is said first, a failure is spoken
+        var movePilot = new Button { Text = "Move &me to an airport", AutoSize = true };
+        movePilot.Click += async (_, _) => await MovePilotAsync();
+        kindRow.Controls.Add(movePilot);
         tabCol.Controls.Add(kindRow);
         _bookKind.Items.AddRange(new object[] { "My SimBrief plan", "Airline schedule", "Charter", "Where to fly next" });
         _bookKind.SelectedIndex = SettingsManager.Current.SimBriefUsername.Trim().Length > 0 ? SimBriefKind : ScheduledKind;
@@ -1356,6 +1360,20 @@ public sealed partial class FsAirlinesForm : Form
         _charterStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
         if (r.Booked) { _debriefShown = false; await RefreshFlightAsync(); }
         SayResult(r.Booked ? $"Charter booked, {ac.Registration} to {dest}." : r.Message);
+    }
+
+    /// <summary>Move me to an airport: asks where, then the usual move (its cost, Yes or No, any failure spoken).</summary>
+    private async Task MovePilotAsync()
+    {
+        var login = await _svc.EnsureLoginAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return; }
+        string here = login.Data!.Location;
+        string? to = FsaInputBox.Ask(this, "Move me", $"You are at {FsAirlinesService.AirportName(_svc.Airports, here)}. Move to which airport? Type its ICAO code.");
+        if (string.IsNullOrWhiteSpace(to)) return;
+        to = to.Trim().ToUpperInvariant();
+        if (to.Length != 4 || !to.All(char.IsLetterOrDigit)) { SayResult($"{to} is not an airport code. Type the four-letter ICAO code."); return; }
+        if (_svc.Airports != null && _svc.Airports.GetAirport(to) == null) { SayResult($"{to} is not in your navigation database, so it was not used. Check the code."); return; }
+        await TransferAsync(to);
     }
 
     private async Task TransferAsync(string? icao)
@@ -1780,7 +1798,11 @@ internal sealed class FsaPickDialog : Form
     private readonly DisplayListBox _list;
     public int ChosenIndex => _list.SelectedIndex;
 
-    public FsaPickDialog(string title, string listName, IReadOnlyList<string> items, string okText, int initialIndex = 0)
+    /// <param name="extra">More buttons after the main one, each closing the window with its own result (Retry,
+    /// Ignore...): other ways on from the same step. <paramref name="showOk"/> false leaves only those (a list that is
+    /// just a message).</param>
+    public FsaPickDialog(string title, string listName, IReadOnlyList<string> items, string okText, int initialIndex = 0,
+        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true)
     {
         Text = title;
         StartPosition = FormStartPosition.CenterParent;
@@ -1788,12 +1810,14 @@ internal sealed class FsaPickDialog : Form
         _list = new DisplayListBox { Dock = DockStyle.Fill, AccessibleName = $"{listName}, {items.Count}", Font = new Font("Segoe UI", 10f) };
         _list.SetLines(items);
         if (items.Count > 0) _list.SelectedIndex = initialIndex >= 0 && initialIndex < items.Count ? initialIndex : 0;
-        var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
+        var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom, Visible = showOk };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
         Controls.Add(_list);
         Controls.Add(ok);
+        foreach (var (text, result) in extra ?? Array.Empty<(string, DialogResult)>())
+            Controls.Add(new Button { Text = text, DialogResult = result, Dock = DockStyle.Bottom });
         Controls.Add(cancel);
-        AcceptButton = ok;
+        if (showOk) AcceptButton = ok;
         CancelButton = cancel;
     }
 }

@@ -170,4 +170,16 @@ public class FsaRouteEditTests
         Assert.Single(changed);
         Assert.StartsWith("limit_pax_ch:", changed[0]);
     }
+
+    [Fact]
+    public void A_route_with_locked_airports_is_still_recognised_and_its_airports_are_not_sent()
+    {
+        // BVI0883's form, 2026-11-30: the airports shown but disabled
+        string html = Html().Replace("name=\"dep\" size=\"7\" maxlength=\"7\" value=\"KBOS\" >", "name=\"dep\" size=\"7\" maxlength=\"7\" value=\"KBOS\"  disabled >")
+                            .Replace("name=\"arr\" size=\"7\" maxlength=\"7\" value=\"CYHZ\" >", "name=\"arr\" size=\"7\" maxlength=\"7\" value=\"CYHZ\"  disabled >");
+        var form = FsaRouteEditParser.Parse(html)!;
+        Assert.True(form.IsRoute(Bvi3479));
+        Assert.DoesNotContain(form.Fields, f => f.Key is "dep" or "arr");
+        Assert.False(form.IsRoute(Bvi3479 with { Dep = "KJFK" }));
+    }
 }

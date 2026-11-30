@@ -131,17 +131,18 @@ public static class VatsimEvents
         return $"{e.Name}{where}. {when}.{routes}";
     }
 
-    /// <summary>The ways to fly to an event: each route it names, then into and out of each of its airports. A pilot
-    /// already at one of its airports is not offered "into" that one.</summary>
-    public static List<VatsimEventLeg> Legs(VatsimEvent e, Func<string, string> nameOf, string? here = null)
+    /// <summary>The ways to fly into an event (<paramref name="into"/>) or out of it: each route it names that ends
+    /// (or starts) at one of its airports, then each of its airports. An event naming routes but no airports offers
+    /// the routes' ends (or starts).</summary>
+    public static List<VatsimEventLeg> Legs(VatsimEvent e, Func<string, string> nameOf, bool into)
     {
         var legs = new List<VatsimEventLeg>();
-        foreach (var (dep, arr) in e.Routes) legs.Add(new(dep, arr, $"Fly the event route {nameOf(dep)} to {nameOf(arr)}"));
-        foreach (var ap in e.Airports)
-        {
-            if (!string.Equals(ap, here, StringComparison.OrdinalIgnoreCase)) legs.Add(new(null, ap, $"Fly into {nameOf(ap)}"));
-            legs.Add(new(ap, null, $"Fly out of {nameOf(ap)}"));
-        }
+        var airports = e.Airports.Count > 0 ? e.Airports.ToList()
+            : e.Routes.Select(r => into ? r.Arr : r.Dep).Distinct().ToList();
+        foreach (var (dep, arr) in e.Routes)
+            if (airports.Contains(into ? arr : dep)) legs.Add(new(dep, arr, $"The event route {nameOf(dep)} to {nameOf(arr)}"));
+        foreach (var ap in airports)
+            legs.Add(into ? new(null, ap, $"Into {nameOf(ap)}") : new(ap, null, $"Out of {nameOf(ap)}"));
         return legs;
     }
 
