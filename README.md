@@ -284,7 +284,7 @@ FSA Companion also gives the client's own window proper labels, so its buttons a
 
 While you fly, FSA Companion records your aircraft's figures from the simulator once a second: position, height, speed, vertical speed, bank, heading, flaps, gear and g. FS Airlines' own black box is only a list of events, and its map track has no height or speed, so this recording is what the debrief is judged from. It is kept on disk, so restarting FSA Companion during a flight does not lose it. It costs nothing from FS Airlines: the money and fuel come from the report the app already reads for the competition.
 
-When the report is uploaded, the debrief opens as a window: one list, read line by line, with each section starting on its own heading line ending in a colon.
+When the report is uploaded, the debrief opens as a window with each section in its own list, under its own heading. Tab moves from section to section, and each says its name and how many lines it has; arrow through a section's lines. It opens on the Verdict.
 
 - **Verdict**: a mark out of 100 and a word (Excellent, Good, Fair or Needs work), with what cost points, for example *"Good flight: 85 out of 100. Points off for unstable at 500 feet."*, and your FS Airlines rating.
 - **Landing**: the touchdown rate and how it felt (butter, smooth, good, firm, hard or very hard), the speed and whether the wings were level, which runway and how far past the threshold the wheels met it (in the touchdown zone, a little long or long), how far you were from the centreline, a bounce, and how much runway was left when you were down to taxi speed.
