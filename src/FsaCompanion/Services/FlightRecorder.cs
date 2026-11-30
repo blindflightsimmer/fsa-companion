@@ -62,6 +62,7 @@ public sealed class FlightRecorder
     public void Start()
     {
         Close();
+        _finished = false;
         _samples.Clear();
         try
         {
@@ -76,7 +77,8 @@ public sealed class FlightRecorder
     {
         if (Recording) return;
         // what is on file is an earlier flight, not this one's start: begin again rather than join two flights
-        if (_samples.Count > 0 && (DateTime.UtcNow - _samples[^1].Utc).TotalMinutes > 30) { Start(); return; }
+        // (a flight whose report was filed is marked as over, however recently it ended)
+        if (_finished || (_samples.Count > 0 && (DateTime.UtcNow - _samples[^1].Utc).TotalMinutes > 30)) { Start(); return; }
         try
         {
             _writer = new StreamWriter(_path, append: true, Encoding.ASCII) { AutoFlush = false };
@@ -91,6 +93,20 @@ public sealed class FlightRecorder
     {
         Recording = false;
         Close();
+    }
+
+    private const string FinishedMark = "END";
+    private bool _finished;
+
+    /// <summary>The flight's report was filed: the recording is complete, and a flight started next (even minutes
+    /// later, with FSA Companion restarted in between) is never joined onto it. An aborted flight is only stopped:
+    /// Continue Flight carries on the same recording.</summary>
+    public void Finish()
+    {
+        bool was = Recording;
+        try { if (was) _writer?.WriteLine(FinishedMark); } catch (Exception ex) { Log.Warn("recorder", $"finish: {ex.Message}"); }
+        Stop();
+        if (was) _finished = true;
     }
 
     public void Add(FlightSample s)
@@ -127,7 +143,10 @@ public sealed class FlightRecorder
         {
             if (!File.Exists(_path)) return;
             foreach (var line in File.ReadLines(_path))
-                if (FlightSample.FromCsv(line) is { } s) _samples.Add(s);
+            {
+                if (line.Trim() == FinishedMark) { _finished = true; continue; }
+                if (FlightSample.FromCsv(line) is { } s) { _samples.Add(s); _finished = false; }
+            }
         }
         catch (Exception ex) { Log.Warn("recorder", $"load: {ex.Message}"); }
     }

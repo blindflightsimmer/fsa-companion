@@ -193,6 +193,8 @@ public sealed class FsaLiveTracker : IDisposable
 
             bool IsMine(FsaLiveFlight f) => ReferenceEquals(FsaLiveFlights.Mine(new[] { f }, myName, booked), f);
             var (started, ended) = _changes.Step(result.flights);
+            // "back in the hangar" is said only from a booked list read now, never from an older one
+            IReadOnlyList<FsaBookedLive>? bookedNow = result.booked;
             // a flight gone far from its destination: one look at the booked list says whether it is back in the hangar
             if (ended.Any(f => !(f.ArrLat is double a && f.ArrLon is double b && FsaLiveFlights.DistanceNm(f.Lat, f.Lon, a, b) <= FsaLiveFlights.LandedWithinNm))
                 && result.booked == null)
@@ -200,13 +202,14 @@ public sealed class FsaLiveTracker : IDisposable
                 try
                 {
                     string table = await Task.Run(() => _http.GetStringAsync(FsaLiveFlights.TableUrl(va))).ConfigureAwait(true);
-                    if (FsaLiveFlights.ParseBooked(table, va) is { } again) Booked = again;
+                    // (not read: an old list may still hold the flight from before it started, so none is used)
+                    if (FsaLiveFlights.ParseBooked(table, va) is { } again) Booked = bookedNow = again;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Log.Info("live", $"booked check: {ex.Message}"); }
             }
             foreach (var f in result.flights) if (f.Airline.Length > 0) AirlineName = f.Airline;
             if (_speakNotices())
-                foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, Booked)))
+                foreach (var line in FsaLiveFlights.Notices(started, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, bookedNow)))
                 {
                     Log.Info("live", "said: " + line);
                     _say(line);

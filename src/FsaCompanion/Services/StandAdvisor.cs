@@ -130,6 +130,11 @@ public sealed class StandAdvisor
     private bool _arrRechecked;
     private bool _arrPickedAbove10k;
     private bool _arrBusy;
+    /// <summary>The first look found no stand (none fits, or the airport has none in the database): said once, not
+    /// asked again every second for the rest of the flight; the look at 10,000 ft may still find one.</summary>
+    private bool _arrNone;
+    /// <summary>When the first look last began: one that failed (no answer) is tried again after a minute.</summary>
+    private DateTime _arrTriedUtc = DateTime.MinValue;
     private NavStand? _parkedOn;
     private DateTime _slowSince = DateTime.MaxValue;
 
@@ -150,6 +155,7 @@ public sealed class StandAdvisor
         {
             // a diversion: the stand at the old destination means nothing now
             _arrPick = null; _arrLine = null; _arrRechecked = false; _parkedOn = null;
+            _arrNone = false; _arrTriedUtc = DateTime.MinValue;
         }
         _arrDest = dest;
         bool onGround = f.OnGround > 0.5;
@@ -158,12 +164,13 @@ public sealed class StandAdvisor
         if (onGround && nm <= StandPicker.AirportRadiusNm) { WatchParking(f, db, dest); if (_parkedOn != null) return; }
         else _slowSince = DateTime.MaxValue;
 
-        if (_arrPick == null && (!onGround ? nm <= ArrivalPickNm : nm <= StandPicker.AirportRadiusNm && f.GroundSpeedKts > 3))
+        if (_arrPick == null && !_arrNone && (DateTime.UtcNow - _arrTriedUtc).TotalSeconds >= 60 && (!onGround ? nm <= ArrivalPickNm : nm <= StandPicker.AirportRadiusNm && f.GroundSpeedKts > 3))
         {
             _arrPickedAbove10k = !onGround && f.IndicatedAltitudeFt > ArrivalRecheckFt;
+            _arrTriedUtc = DateTime.UtcNow;
             _ = ArrivalCheckAsync(b, dest, f, first: true);
         }
-        else if (_arrPick != null && !_arrRechecked && _arrPickedAbove10k && !onGround && f.IndicatedAltitudeFt <= ArrivalRecheckFt)
+        else if ((_arrPick != null || _arrNone) && !_arrRechecked && _arrPickedAbove10k && !onGround && f.IndicatedAltitudeFt <= ArrivalRecheckFt)
         {
             _arrRechecked = true;
             _ = ArrivalCheckAsync(b, dest, f, first: false);
@@ -196,6 +203,7 @@ public sealed class StandAdvisor
             if (stands.Count == 0)
             {
                 if (first) { _arrPick = null; _arrLine = $"Arrival stand: the navigation database has no stands for {dest}."; _changed(); }
+                _arrNone = true;
                 _arrRechecked = true;
                 return;
             }
@@ -224,6 +232,7 @@ public sealed class StandAdvisor
             {
                 if (first || old != null) _say($"No free stand at {where} fits {SizeWords(check)}.{check.VatsimNote}");
                 _arrPick = null;
+                _arrNone = true;
                 _arrLine = $"Arrival stand: no free stand at {dest} fits {SizeWords(check)}.{check.VatsimNote}";
             }
             else
@@ -238,7 +247,12 @@ public sealed class StandAdvisor
                     _say(assigned
                         ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
                         : $"Your arrival stand {old.Stand.Identity} is {ReasonWords(old.Stand, check)}. New arrival stand: {Speak(pick, check)}");
+                else if (old == null)   // none was free at the first look; one is now
+                    _say(assigned
+                        ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
+                        : $"Arrival stand at {where}: {Speak(pick, check)}");
                 _arrPick = pick;
+                _arrNone = false;
             }
             Log.Info("stands", $"arrival {(first ? "pick" : "recheck")} {dest}: {pick?.Stand.Identity ?? "none"} (span {check.SpanM?.ToString("0.#") ?? "?"} m, {check.Blocked.Count} taken, vatsim {check.Vatsim}, assigned {assigned})");
             _changed();
@@ -254,6 +268,8 @@ public sealed class StandAdvisor
         _arrPick = null;
         _arrLine = null;
         _arrRechecked = false;
+        _arrNone = false;
+        _arrTriedUtc = DateTime.MinValue;
         _parkedOn = null;
         _slowSince = DateTime.MaxValue;
     }

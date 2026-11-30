@@ -22,6 +22,14 @@ internal static class Program
             return;
         }
 
+        // Everything this app says and shows is English: numbers are written the English way ("1,520 feet",
+        // "2.1 g") whatever Windows is set to, or a German or Dutch Windows makes it "1.520 feet", which a screen
+        // reader reads as one point five two. Dates and times keep the Windows format.
+        var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.CurrentCulture.Clone();
+        culture.NumberFormat = (System.Globalization.NumberFormatInfo)System.Globalization.CultureInfo.InvariantCulture.NumberFormat.Clone();
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
+        System.Globalization.CultureInfo.CurrentCulture = culture;
+
         Log.Init();
         SettingsManager.Load();
         // Must run before anything touches a SimConnect type (CompanionApp is only JIT-compiled after this).

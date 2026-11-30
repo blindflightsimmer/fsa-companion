@@ -123,6 +123,7 @@ public sealed class FsAirlinesService : IDisposable
         _timer.Tick += (_, _) => Tick();
         _sim.FsaGuardDataReceived += OnGuardFrame;
         FsaClientWindow.Driven = WantPageRead;
+        Vatsim.AirportAt = icao => _airports()?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null;
         Live = new FsaLiveTracker(() => Credentials().vaId, airports,
             () => Pilot is { } p ? $"{p.Name} {p.Surname}".Trim() : null,
             () => Booked is { IsCharter: false } b ? b.Number : null,
@@ -205,6 +206,9 @@ public sealed class FsAirlinesService : IDisposable
         ScheduleOtherReportCheck(OtherReportFirstCheck);
     }
 
+    private readonly HashSet<string> _saidOtherReports = new(StringComparer.OrdinalIgnoreCase);
+    private static string OtherReportKey(FsaAirlineFlight r) => $"{r.Pilot.Trim()}|{r.Number.Trim()}|{r.When:O}";
+
     private void ScheduleOtherReportCheck(TimeSpan after)
     {
         _otherReportTimer?.Dispose();
@@ -227,15 +231,20 @@ public sealed class FsAirlinesService : IDisposable
             var now = DateTime.UtcNow;
             var late = OtherReportLastCheck - TimeSpan.FromSeconds(30);
             // a late check reads afresh: the first check's answer (without this flight in it) would otherwise be kept
-            if (_awaitedReports.All(a => now - a.endedUtc >= late))
+            // (ANY late flight: another flight ending in between must not leave this one judged on the older copy)
+            if (_awaitedReports.Any(a => now - a.endedUtc >= late))
                 Api.Gate.ForgetKey("getFlightReports", FsaApiClient.AirlineLogArgs);
             var log = await Api.GetAirlineFlightsAsync(FsaApiClient.AirlineLogCount);
             if (!log.Ok || log.Data == null) { Log.Info("fsairlines", $"other pilots' reports: {log.Explain()}"); return; }
             foreach (var a in _awaitedReports.ToList())
             {
-                var report = log.Data.FirstOrDefault(r => FsaCompetition.IsReportOf(r, a.flight.Pilot, a.flight.Number, a.endedUtc));
+                // never a report already said: every charter shares one flight number, so a pilot's earlier
+                // report would otherwise be read out again as this flight's
+                var report = log.Data.FirstOrDefault(r => FsaCompetition.IsReportOf(r, a.flight.Pilot, a.flight.Number, a.endedUtc)
+                                                          && !_saidOtherReports.Contains(OtherReportKey(r)));
                 if (report != null)
                 {
+                    _saidOtherReports.Add(OtherReportKey(report));
                     _awaitedReports.Remove(a);
                     string line = FsaCompetition.OtherPilotReport(log.Data, report, a.flight.To, now);
                     Log.Info("fsairlines", "other pilot's report: " + line);
@@ -655,7 +664,7 @@ public sealed class FsAirlinesService : IDisposable
                 ClearAborted();
                 _reportUploadFailed = false;
                 Guard.EndFlight();
-                Recorder.Stop();
+                Recorder.Finish();
                 FiledTouchdownFpm = _touchdownFpm;
                 FiledPenalties = _logPenalties.ToList();
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
@@ -1818,6 +1827,7 @@ public sealed class FsAirlinesService : IDisposable
 
     /// <summary>VATSIM's events and live traffic (VATSIM's public data, none of the FS Airlines allowance).</summary>
     public VatsimActivity Vatsim { get; } = new();
+    // (its AirportAt is set in the constructor: the navigation database says where a departure airport is)
 
     /// <summary>The website's quote for moving an aircraft to <paramref name="icao"/> (nothing changes yet).</summary>
     public async Task<(FsaAircraftTransferQuote? quote, string? error)> QuoteAircraftTransferAsync(int aircraftId, string icao)

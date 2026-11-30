@@ -32,6 +32,9 @@ public sealed class VatsimActivity
     private static readonly TimeSpan EventsTtl = TimeSpan.FromMinutes(15), TrafficTtl = TimeSpan.FromMinutes(2);
 
     private readonly HttpClient _http;
+    /// <summary>Where an airport is (the navigation database), for telling a pilot waiting to depart from one who
+    /// has landed and parked at the other end. Null: no check.</summary>
+    public Func<string, (double lat, double lon)?>? AirportAt { get; set; }
     private (DateTime at, List<VatsimEvent>? events) _events;
     private (DateTime at, List<VatsimBusyAirport>? busy) _busy;
 
@@ -61,7 +64,7 @@ public sealed class VatsimActivity
         {
             await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl);
             using var doc = await JsonDocument.ParseAsync(stream);
-            var list = VatsimTraffic.Busiest(doc.RootElement);
+            var list = VatsimTraffic.Busiest(doc.RootElement, airportAt: AirportAt);
             _busy = (DateTime.UtcNow, list);
             return list;
         }
@@ -175,8 +178,17 @@ public static class VatsimTraffic
 
     /// <summary>Each airport's pilots waiting to leave (connected and slow, or prefiled) and pilots on their way in
     /// (connected, moving, planned to it), busiest first.</summary>
-    public static List<VatsimBusyAirport> Busiest(JsonElement root, int max = 30)
+    public static List<VatsimBusyAirport> Busiest(JsonElement root, int max = 30, Func<string, (double lat, double lon)?>? airportAt = null)
     {
+        // a pilot on the ground is departing only while still at the departure airport: one who has landed and
+        // parked (or is taxiing in) at the other end is neither departing nor inbound any more
+        bool AwayFromDeparture(JsonElement p, string? dep)
+        {
+            if (airportAt == null || dep is not { Length: 4 }) return false;
+            if (!(p.TryGetProperty("latitude", out var la) && la.TryGetDouble(out double lat)
+                  && p.TryGetProperty("longitude", out var lo) && lo.TryGetDouble(out double lon))) return false;
+            return airportAt(dep.ToUpperInvariant()) is { } at && FsaLiveFlights.DistanceNm(lat, lon, at.lat, at.lon) > 10;
+        }
         var dep = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var arr = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         void Add(Dictionary<string, int> d, string? icao) { if (icao is { Length: 4 }) d[icao.ToUpperInvariant()] = d.GetValueOrDefault(icao.ToUpperInvariant()) + 1; }
@@ -185,7 +197,7 @@ public static class VatsimTraffic
             {
                 if (!p.TryGetProperty("flight_plan", out var fp) || fp.ValueKind != JsonValueKind.Object) continue;
                 int gs = p.TryGetProperty("groundspeed", out var g) && g.TryGetInt32(out int v) ? v : 0;
-                if (gs < OnGroundKts) Add(dep, Str(fp, "departure"));
+                if (gs < OnGroundKts) { if (!AwayFromDeparture(p, Str(fp, "departure"))) Add(dep, Str(fp, "departure")); }
                 else Add(arr, Str(fp, "arrival"));
             }
         if (root.TryGetProperty("prefiles", out var pre) && pre.ValueKind == JsonValueKind.Array)

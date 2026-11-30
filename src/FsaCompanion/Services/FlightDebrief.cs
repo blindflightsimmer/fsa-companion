@@ -55,7 +55,8 @@ public static class FlightDebrief
 
         // ---------------- landing ----------------
         var landing = new List<string>();
-        int? fpm = input.TouchdownFpm is int v ? Math.Abs(v) : t > 0 ? (int)Math.Round(Math.Abs(Math.Min(0, s[t - 1].VsFpm))) : null;
+        // 0 is FS Airlines' "not recorded", never a landing rate: the recording's own figure is used then
+        int? fpm = input.TouchdownFpm is int v && v != 0 ? Math.Abs(v) : t > 0 ? (int)Math.Round(Math.Abs(Math.Min(0, s[t - 1].VsFpm))) : null;
         if (t > 0)
         {
             if (fpm is int rate)
@@ -368,7 +369,7 @@ public static class FlightDebrief
             // the report page also lists the landing fee and a bonus; their net is what is left of the gross profit
             double rest = gross - (r.PaxIncome + r.CargoIncome + r.PackagesIncome - fuelCost - r.CrewCost - r.Salary);
             if (Math.Abs(rest) >= 1) l.Add($"Bonus and landing fee together {(rest >= 0 ? "plus" : "minus")} {V(Math.Abs(rest))}.");
-            l.Add($"Profit {V(gross)}, times {r.Multiplier:0}: {V(r.Earned)} for the airline.");
+            l.Add($"Profit {V(gross)}, times {r.Multiplier:0.##}: {V(r.Earned)} for the airline.");
         }
         if (r.FuelUsedKg > 0)
             l.Add($"Burned {FsaWeight.Text(r.FuelUsedKg)}" + (r.FuelTakeoffKg > 0 && r.FuelLandKg > 0
