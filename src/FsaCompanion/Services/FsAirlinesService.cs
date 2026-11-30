@@ -444,6 +444,8 @@ public sealed class FsAirlinesService : IDisposable
                     if (FsaCapturePolicy.IsReason(e, line, _lastPhase)) WantPageRead();   // before the event moves _lastPhase on
                     OnLogEvent(e);
                 }
+            // once a second: ends the client's wait for a window message, during which it tracks nothing
+            FsaClientWindow.KeepTracking(snap.w);
             // the client going silent mid-flight (the 2-28 minute freezes): record what it and the network are doing
             _hangWatch.Step(snap.w, Guard.FlightActive, snap.Item4 is { Count: > 0 },
                 () => _sim.IsConnected && _lastFrameUtc != default ? (DateTime.UtcNow - _lastFrameUtc).TotalSeconds : null);

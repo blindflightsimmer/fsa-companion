@@ -347,6 +347,24 @@ public static class FsaClientWindow
         finally { CloseHandle(h); }
     }
 
+    private const uint WM_NULL = 0x0000;
+
+    /// <summary>
+    /// Posts the client an empty message (WM_NULL, which every window ignores) so its tracking keeps running. The
+    /// client tracks the flight from its WINDOW thread's message loop (FSAirlines.exe 2.6.2, 0x43d041): it asks
+    /// PeekMessage whether a message is waiting, without removing it; if none is, it runs one tracking pass; if one
+    /// is, it calls GetMessage to fetch it. When the message PeekMessage saw is gone by then (a repaint that was
+    /// settled in between is the usual way), GetMessage WAITS for the next posted message, and nothing tracks until
+    /// one comes. On screen, mouse moves and repaints end that wait within moments; kept off the desktop the window
+    /// gets none, and the wait lasted 2 to 30 minutes (the "freezes": window answering, no CPU, tracking silent, the
+    /// flight lost to the altitude jump on waking). A SENT message (every read FSA Companion makes) is answered
+    /// inside that wait and does not end it; a POSTED one does. Never blocks, and is harmless when the loop is running.
+    /// </summary>
+    public static void KeepTracking(IntPtr main)
+    {
+        if (main != IntPtr.Zero && IsWindow(main)) PostMessage(main, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+    }
+
     /// <summary>The window sits wholly off the desktop (hidden by FSA Companion, perhaps by a run that did not
     /// close cleanly).</summary>
     public static bool IsOffDesktop(IntPtr main)
