@@ -148,6 +148,7 @@ public static class FsaClientWindow
     /// </summary>
     public static bool ClickButtonByText(IntPtr main, string caption)
     {
+        Driven?.Invoke();
         if (!IsAlive(main)) return false;
         IntPtr found = IntPtr.Zero;
         EnumChildWindows(main, (h, _) =>
@@ -165,6 +166,7 @@ public static class FsaClientWindow
     /// <summary>A press, exactly as a mouse click on the button would make it (and a toggle on a check box).</summary>
     public static bool Click(IntPtr main, int id)
     {
+        Driven?.Invoke();
         var h = GetDlgItem(main, id);
         if (h == IntPtr.Zero || !IsWindowVisible(h)) return false;
         return PostMessage(h, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
@@ -173,6 +175,7 @@ public static class FsaClientWindow
     /// <summary>Types into an edit box: the text plus the change/leave notifications its owner listens for.</summary>
     public static bool SetText(IntPtr main, int id, string text)
     {
+        Driven?.Invoke();
         var h = GetDlgItem(main, id);
         if (h == IntPtr.Zero) return false;
         SendMessage(h, WM_SETTEXT, IntPtr.Zero, text);
@@ -190,6 +193,7 @@ public static class FsaClientWindow
     /// <summary>Picks a dropdown entry and tells the owner, as a real selection would.</summary>
     public static bool SelectIndex(IntPtr main, int id, int index)
     {
+        Driven?.Invoke();
         var h = GetDlgItem(main, id);
         if (h == IntPtr.Zero) return false;
         SendMessage(h, CB_SETCURSEL, (IntPtr)index, IntPtr.Zero);
@@ -209,6 +213,9 @@ public static class FsaClientWindow
         if (MostlyBlack(bmp)) { bmp.Dispose(); bmp = Render(main, w, h, 0); }
         return bmp;
     }
+
+    /// <summary>Raised whenever FSA Companion presses, types or selects in the client: its page may change.</summary>
+    public static Action? Driven;
 
     public static DateTime LastCaptureStartUtc { get; private set; }
     public static int LastCaptureMs { get; private set; }
@@ -383,7 +390,11 @@ public static class FsaClientWindow
     }
 
     /// <summary>Presses a button of the client's message box (posted, never waited on).</summary>
-    public static bool PressDialogButton(IntPtr button) => IsWindow(button) && PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+    public static bool PressDialogButton(IntPtr button)
+    {
+        Driven?.Invoke();
+        return IsWindow(button) && PostMessage(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+    }
 
     // ---------------- accessibility labels on the client itself ----------------
 

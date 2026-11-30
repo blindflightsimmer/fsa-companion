@@ -58,6 +58,13 @@ public sealed class FsAirlinesService : IDisposable
     private bool _readingPage;
     private int _tick;
     private readonly FsaHangWatch _hangWatch = new();
+    private readonly FsaCapturePolicy _capture = new();
+
+    /// <summary>In flight the client's window is captured only with a reason (see <see cref="FsaCapturePolicy"/>).</summary>
+    public bool CapturesNeedReason => Guard.FlightActive;
+    /// <summary>In flight: a reason to read the client's page again is open (or the safety net is due).</summary>
+    public bool PageReadDue => _capture.Due(DateTime.UtcNow);
+    public void WantPageRead() => _capture.Want(DateTime.UtcNow);
     private bool _tickBusy;
     private FsaClientWindow.FsaDialog? _dialog;
     private FsaPage? _lastOcrPage;
@@ -113,6 +120,7 @@ public sealed class FsAirlinesService : IDisposable
         };
         _timer.Tick += (_, _) => Tick();
         _sim.FsaGuardDataReceived += OnGuardFrame;
+        FsaClientWindow.Driven = WantPageRead;
         Live = new FsaLiveTracker(() => Credentials().vaId, airports,
             () => Pilot is { } p ? $"{p.Name} {p.Surname}".Trim() : null,
             () => Booked is { IsCharter: false } b ? b.Number : null,
@@ -403,7 +411,13 @@ public sealed class FsAirlinesService : IDisposable
                 return;
             }
             if (snap.w != _client) Attach(snap.w, snap.Item2!);
-            if (snap.Item4 != null) foreach (var line in snap.Item4) OnLogEvent(FsaLogParser.Parse(line));
+            if (snap.Item4 != null)
+                foreach (var line in snap.Item4)
+                {
+                    var e = FsaLogParser.Parse(line);
+                    if (FsaCapturePolicy.IsReason(e, line, _lastPhase)) WantPageRead();   // before the event moves _lastPhase on
+                    OnLogEvent(e);
+                }
             // the client going silent mid-flight (the 2-28 minute freezes): record what it and the network are doing
             _hangWatch.Step(snap.w, Guard.FlightActive, snap.Item4 is { Count: > 0 },
                 () => _sim.IsConnected && _lastFrameUtc != default ? (DateTime.UtcNow - _lastFrameUtc).TotalSeconds : null);
@@ -422,6 +436,7 @@ public sealed class FsAirlinesService : IDisposable
     {
         _client = window;
         _log.Attach();
+        WantPageRead();
         _lastControlIds = ids;
         _dialog = null;
         _guardRunning = true;
@@ -539,6 +554,7 @@ public sealed class FsAirlinesService : IDisposable
         if (ids.Contains(31) && !_lastControlIds.Contains(31)) Say("FS Airlines has a saved flight to continue.");
         if (ids.Contains(19) && !_lastControlIds.Contains(19)) Say("An FS Airlines client update is available.");
         _lastControlIds = ids;
+        WantPageRead();   // another page
         if (S.FsAirlinesFixClientLabels) _ = Task.Run(RelabelStatic);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -554,6 +570,7 @@ public sealed class FsAirlinesService : IDisposable
         if (dlg == null) _answeredDialog = IntPtr.Zero;
         if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; return; }
         _dialog = dlg;
+        WantPageRead();   // a question came or went
         if (dlg != null && PolicyExit.Current != FsaPolicyExit.Stage.ExitPressed)   // after our Exit, the question is ours to answer
         {
             string text = string.Join(". ", new[] { dlg.Title, dlg.Text }.Where(t => t.Length > 0).Distinct());
@@ -768,13 +785,19 @@ public sealed class FsAirlinesService : IDisposable
     /// <paramref name="figuresOnly"/> re-uses the last OCR and only refreshes the Flying page's sim figures
     /// (cheap, no OCR) — the window calls it every poll while the page itself has not changed.
     /// </summary>
-    public async Task<FsaPage?> ReadPageAsync(int maxAgeMs = 1500, bool figuresOnly = false)
+    public async Task<FsaPage?> ReadPageAsync(int maxAgeMs = 1500, bool figuresOnly = false, bool reason = false)
     {
         if (!ClientRunning) return null;
+        if (reason) WantPageRead();
         if (figuresOnly && _lastOcrPage != null)
             return _lastPage = _lastOcrPage.Title == "Flying" ? WithSimFigures(_lastOcrPage) : _lastOcrPage;
         if (_lastPage != null && (DateTime.UtcNow - _lastPageUtc).TotalMilliseconds < maxAgeMs) return _lastPage;
         if (_readingPage) return _lastPage;
+        // in flight the window is captured only with a reason: otherwise the page already read stands, with the
+        // sim's own figures (nothing else on the Flying page changes without the client's log or controls saying so)
+        if (_lastOcrPage != null && !_capture.Allowed(DateTime.UtcNow, Guard.FlightActive))
+            return _lastPage = _lastOcrPage.Title == "Flying" ? WithSimFigures(_lastOcrPage) : _lastOcrPage;
+        _capture.Captured(DateTime.UtcNow);
         _readingPage = true;
         IntPtr w = _client;
         try
@@ -811,11 +834,12 @@ public sealed class FsAirlinesService : IDisposable
     /// column's ink — but not the figures, which change every second on Confirm Flight and Flying and used to
     /// re-read (and rewrite the list under NVDA) constantly. Worker-thread safe.
     /// </summary>
-    public static string PageStructure(IntPtr w)
+    public static string PageStructure(IntPtr w, bool withInk = true)
     {
         var controls = FsaClientWindow.Controls(w);
         var sb = new System.Text.StringBuilder(string.Join("|", controls.Select(c => $"{c.Id}:{c.Text}:{c.Enabled}:{c.Checked}:{c.SelectedIndex}")));
-        using var bmp = FsaClientWindow.Capture(w);
+        // in flight (withInk false) the controls alone say whether the page changed: no picture is taken for it
+        using var bmp = withInk ? FsaClientWindow.Capture(w) : null;
         if (bmp != null)
         {
             sb.Append('#');

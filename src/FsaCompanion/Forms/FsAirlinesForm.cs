@@ -330,14 +330,17 @@ public sealed partial class FsAirlinesForm : Form
                 return;
             }
             IntPtr w = _svc.ClientWindow;
-            string sig = await Task.Run(() => FsAirlinesService.PageStructure(w));
+            // in flight the client's window is pictured only with a reason (FsaCapturePolicy): its controls say
+            // whether the page changed, and its log says when something painted did
+            bool quiet = _svc.CapturesNeedReason;
+            string sig = await Task.Run(() => FsAirlinesService.PageStructure(w, withInk: !quiet));
             bool dialogChanged = (_svc.CurrentDialog?.Handle ?? IntPtr.Zero) != _shownDialog;
             bool structural = force || sig != _clientSignature;
             _clientSignature = sig;
             FsaPage? pageData;
-            if (structural || (DateTime.UtcNow - _lastOcr).TotalSeconds >= 6)
+            if (structural || (quiet ? _svc.PageReadDue : (DateTime.UtcNow - _lastOcr).TotalSeconds >= 6))
             {
-                pageData = await _svc.ReadPageAsync(structural ? 0 : 3000);
+                pageData = await _svc.ReadPageAsync(structural ? 0 : quiet ? 1000 : 3000, reason: structural);
                 _lastOcr = DateTime.UtcNow;
             }
             else pageData = await _svc.ReadPageAsync(figuresOnly: true);
