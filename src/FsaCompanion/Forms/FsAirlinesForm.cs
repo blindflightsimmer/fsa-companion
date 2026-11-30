@@ -1020,7 +1020,7 @@ public sealed partial class FsAirlinesForm : Form
         kindRow.Controls.Add(_bookKind);
         // move yourself to any airport (no flight or aircraft needed): the cost is said first, a failure is spoken
         var movePilot = new Button { Text = "Move &me to an airport", AutoSize = true };
-        movePilot.Click += async (_, _) => await MovePilotAsync();
+        movePilot.Click += async (_, _) => await SafelyAsync(MovePilotAsync);
         kindRow.Controls.Add(movePilot);
         tabCol.Controls.Add(kindRow);
         _bookKind.Items.AddRange(new object[] { "My SimBrief plan", "Airline schedule", "Charter", "Where to fly next" });
@@ -1368,11 +1368,7 @@ public sealed partial class FsAirlinesForm : Form
         var login = await _svc.EnsureLoginAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         string here = login.Data!.Location;
-        string? to = FsaInputBox.Ask(this, "Move me", $"You are at {FsAirlinesService.AirportName(_svc.Airports, here)}. Move to which airport? Type its ICAO code.");
-        if (string.IsNullOrWhiteSpace(to)) return;
-        to = to.Trim().ToUpperInvariant();
-        if (to.Length != 4 || !to.All(char.IsLetterOrDigit)) { SayResult($"{to} is not an airport code. Type the four-letter ICAO code."); return; }
-        if (_svc.Airports != null && _svc.Airports.GetAirport(to) == null) { SayResult($"{to} is not in your navigation database, so it was not used. Check the code."); return; }
+        if (AskAirport("Move me", $"You are at {FsAirlinesService.AirportName(_svc.Airports, here)}. Move to which airport? Type its ICAO code.") is not { } to) return;
         await TransferAsync(to);
     }
 
@@ -1485,19 +1481,16 @@ public sealed partial class FsAirlinesForm : Form
         buttons.Controls.Add(charterThis);
         // move the aircraft itself (the website's Transfer Aircraft: instant or standard), by default to where you are
         var moveAircraft = new Button { Text = "Mo&ve this aircraft", AutoSize = true };
-        moveAircraft.Click += async (_, _) =>
+        moveAircraft.Click += async (_, _) => await SafelyAsync(async () =>
         {
             if (await CurrentAircraftAsync() is not { } a) return;
             string here = _svc.Pilot?.Location ?? "";
-            string? to = FsaInputBox.Ask(this, $"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
-                Same(here, a.Location) ? "" : here);
-            if (string.IsNullOrWhiteSpace(to)) return;
-            to = to.Trim().ToUpperInvariant();
-            if (to.Length < 3 || _svc.Airports?.GetAirport(to) == null && to.Length != 4) { SayResult($"{to} is not an airport code."); return; }
-            if (await MoveAircraftToAsync(a, to) == null && !Same(a.Location, to)) return;
-            await LoadFleetAsync();   // the move refreshed the aircraft list: show it
-            _fleetList.Focus();
-        };
+            if (AskAirport($"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
+                    Same(here, a.Location) ? "" : here) is not { } to) return;
+            await MoveAircraftToAsync(a, to);
+            // instant or standard, or a move that may have gone through: show the aircraft list as it is now
+            if (_svc.FleetMayHaveChanged(_fleetReadAt)) { await LoadFleetAsync(); _fleetList.Focus(); }
+        });
         buttons.Controls.Add(moveAircraft);
         var details = new Button { Text = "Aircraft &details", AutoSize = true };
         details.Click += async (_, _) => await ShowAircraftDetailsAsync();

@@ -653,12 +653,16 @@ public sealed partial class FsAirlinesForm
     /// FSA Companion started after the landing (the file holds the flight before), or closed during the flight and
     /// opened again after it, would otherwise debrief another flight. Empty: the debrief says it was not recorded.
     /// </summary>
-    private IReadOnlyList<FlightSample> RecordingOf(string arr, NavData.IAirportDataProvider? db)
+    private IReadOnlyList<FlightSample> RecordingOf(string dep, string arr, NavData.IAirportDataProvider? db)
     {
         var s = _svc.Recorder.Samples;
-        if (s.Count == 0 || (DateTime.UtcNow - s[^1].Utc).TotalMinutes > 30) return Array.Empty<FlightSample>();
-        if (db?.GetAirport(arr) is { } ap && FlightDebrief.Metres(s[^1].Lat, s[^1].Lon, ap.Latitude, ap.Longitude) > 30 * 1852)
-            return Array.Empty<FlightSample>();
+        if (s.Count == 0) return Array.Empty<FlightSample>();
+        bool Near(FlightSample x, string icao) => db?.GetAirport(icao) is not { } ap || FlightDebrief.Metres(x.Lat, x.Lon, ap.Latitude, ap.Longitude) <= 30 * 1852;
+        // it must end at this flight's arrival, and either start at its departure (a whole flight, however long ago it
+        // landed: a report uploaded later) or have run until a few minutes ago (a recording resumed in the air)
+        if (!Near(s[^1], arr)) return Array.Empty<FlightSample>();
+        bool whole = db?.GetAirport(dep) != null && Near(s[0], dep);
+        if (!whole && (DateTime.UtcNow - s[^1].Utc).TotalMinutes > 30) return Array.Empty<FlightSample>();
         return s;
     }
 
@@ -677,7 +681,7 @@ public sealed partial class FsAirlinesForm
             var mine = _airlineFlights?.FirstOrDefault(f => f.Id == last.Id);
             string arr = mine?.Arr ?? last.Arr;
             var db = _svc.Airports;
-            var input = new FlightDebriefInput(RecordingOf(arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
+            var input = new FlightDebriefInput(RecordingOf(mine?.Dep ?? last.Dep, arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
                 db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
                 icao => FsAirlinesService.AirportName(db, icao));
             var result = FlightDebrief.Build(input);

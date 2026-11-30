@@ -676,10 +676,11 @@ public sealed class FsAirlinesService : IDisposable
                 Log.Warn("fsairlines", $"client tracking stalled {missed} s");
                 break;
             case FsaLogEventKind.ClientReset when Guard.FlightActive && _reportUploadFailed:
-                // the report could not be uploaded and the pilot moved on (saved or left it): the flight is over, not lost
+                // the report could not be uploaded and the pilot moved on (saved or left it): the flight is over, not lost;
+                // the client's later "Boarding" lines must not start a flight (and wipe this one's recording)
                 Guard.EndFlight();
                 Recorder.Stop();
-                _phaseSpeech.Reset();
+                EndedWithoutReport();
                 break;
             case FsaLogEventKind.ClientReset when Guard.FlightActive:
                 // back at its start with no report since the flight began: the flight is no longer being tracked
@@ -1713,17 +1714,19 @@ public sealed class FsAirlinesService : IDisposable
         if (!login.Ok) return (false, login.Explain());
         var (sent, words) = await Web.ConfirmAircraftTransferAsync(Credentials().vaId, Pilot!.PilotId, aircraft.Id, icao, instant, WebSignIn);
         if (!sent) return (false, words);
+        _lastFleetChangeUtc = DateTime.UtcNow;   // the Fleet tab and the move checks read the aircraft again
         List<FsaAircraft>? now;
         using (FsaCallGate.Fresh()) now = await FleetListAsync(refresh: true);
         var after = now?.FirstOrDefault(a => a.Id == aircraft.Id);
         Api.Gate.Forget("getBookableAircraft");
-        if (after == null) return (false, $"FS Airlines was asked to move {aircraft.Registration}, but its aircraft list could not be read to check it");
+        string maybe = $"The move of {aircraft.Registration} may have gone through. Check the Fleet tab before trying again, so it is not paid twice";
+        if (after == null) return (false, $"FS Airlines was asked to move {aircraft.Registration}, but its aircraft list could not be read to check it. {maybe}");
         bool there = string.Equals(after.Location, icao, StringComparison.OrdinalIgnoreCase);
         bool going = !there && !after.FreeForBooking && after.StatusText.Contains("Transfer", StringComparison.OrdinalIgnoreCase);
         if (instant ? there : there || going)
             return (true, there ? $"{aircraft.Registration} is now at {icao}" : $"{aircraft.Registration} is on its way to {icao}");
         string page = words.Length > 200 ? words[..200] : words;
-        return (false, $"{aircraft.Registration} is still at {after.Location}. FS Airlines said: {page}");
+        return (false, $"{aircraft.Registration} still shows at {after.Location}. FS Airlines said: {page}. {maybe}");
     }
 
 

@@ -123,6 +123,7 @@ public class VatsimActivityTests(ITestOutputHelper output)
             "<input type='hidden' name='airport' value='FACT'><p><input type='submit' name='confirm' value='transfer'></p></form>";
         Assert.Equal(new FsaAircraftTransferQuote("FACT", "Cape Town", 2217, 9.8, 18816, 75264), FsaAircraftTransferParser.Quote(page));
         Assert.Null(FsaAircraftTransferParser.Quote("<p>Please choose destination airport</p>"));
+        Assert.Null(FsaAircraftTransferParser.Quote(page.Replace("75.264v$", "")));   // a price that cannot be read is never offered as free
         Assert.Equal(1234567, FsaAircraftTransferParser.Money("1.234.567 v$"));
         Assert.Equal("Transfer aircraft The transfer costs were 75.264v$.",
             FsaAircraftTransferParser.MainText("<div id=\"MainText\"><h2>Transfer aircraft</h2><p>The transfer costs were 75.264v$.</p><div class='linkarea'>x"));

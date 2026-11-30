@@ -81,7 +81,9 @@ public static class FsaAircraftTransferParser
         if (icao.Length < 3) return null;
         int nm = int.TryParse(Regex.Match(Cell("Distance") ?? "", @"\d+").Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ? d : 0;
         double hours = double.TryParse(Regex.Match(Cell("Transfer time") ?? "", @"[\d.]+").Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double h) ? h : 0;
-        return new FsaAircraftTransferQuote(icao, Cell("City") ?? "", nm, hours, Money(Cell("Standard Cost")), Money(Cell("Instant Transfer")));
+        long standard = Money(Cell("Standard Cost")), instant = Money(Cell("Instant Transfer"));
+        if (standard <= 0 || instant <= 0) return null;   // a price that could not be read is never offered as free
+        return new FsaAircraftTransferQuote(icao, Cell("City") ?? "", nm, hours, standard, instant);
     }
 
     /// <summary>"18.816v$" or "1,234,567 v$" as a whole number: the website separates thousands with dots.</summary>

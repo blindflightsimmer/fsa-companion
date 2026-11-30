@@ -37,9 +37,9 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(_eventList);
         var eventButtons = Row();
         var flyInto = new Button { Text = "Fly &into this event", AutoSize = true };
-        flyInto.Click += async (_, _) => await FlySelectedEventAsync(into: true);
+        flyInto.Click += async (_, _) => await SafelyAsync(() => FlySelectedEventAsync(into: true));
         var flyOut = new Button { Text = "Fly &out of this event", AutoSize = true };
-        flyOut.Click += async (_, _) => await FlySelectedEventAsync(into: false);
+        flyOut.Click += async (_, _) => await SafelyAsync(() => FlySelectedEventAsync(into: false));
         var details = new Button { Text = "Event &details", AutoSize = true };
         details.Click += (_, _) => ShowEventDetails();
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
@@ -50,9 +50,9 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(_busyList);
         var busyButtons = Row();
         var busyInto = new Button { Text = "Fly into this &airport", AutoSize = true };
-        busyInto.Click += async (_, _) => await FlySelectedBusyAsync(into: true);
+        busyInto.Click += async (_, _) => await SafelyAsync(() => FlySelectedBusyAsync(into: true));
         var busyOut = new Button { Text = "Fly out of this air&port", AutoSize = true };
-        busyOut.Click += async (_, _) => await FlySelectedBusyAsync(into: false);
+        busyOut.Click += async (_, _) => await SafelyAsync(() => FlySelectedBusyAsync(into: false));
         busyButtons.Controls.Add(busyInto); busyButtons.Controls.Add(busyOut);
         col.Controls.Add(busyButtons);
         page.Controls.Add(col);
@@ -63,8 +63,20 @@ public sealed partial class FsAirlinesForm
         _eventWhere.SelectedIndex = 0;
         _eventWhen.SelectedIndexChanged += async (_, _) => await ShowEventsAsync();
         _eventWhere.SelectedIndexChanged += async (_, _) => await ShowEventsAsync();
-        _eventList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; if (AskInto("event") is bool into) await FlySelectedEventAsync(into); } };
-        _busyList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; if (AskInto("airport") is bool into) await FlySelectedBusyAsync(into); } };
+        _eventList.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.Handled = e.SuppressKeyPress = true;
+            if (SelectedEvent() == null) return;   // the line is a message, not an event: it already says what to do
+            if (AskInto("event") is bool into) await SafelyAsync(() => FlySelectedEventAsync(into));
+        };
+        _busyList.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.Handled = e.SuppressKeyPress = true;
+            if (SelectedBusy() == null) return;
+            if (AskInto("airport") is bool into) await SafelyAsync(() => FlySelectedBusyAsync(into));
+        };
         _vatsimStatus.Text = "Reading VATSIM's events and traffic...";
         return page;
     }
@@ -95,13 +107,17 @@ public sealed partial class FsAirlinesForm
         finally { _vatsimLoading = false; }
     }
 
+    private int _eventsShowRun;
+
     private async Task ShowEventsAsync()
     {
+        int run = ++_eventsShowRun;   // a filter changed again while this one waited: only the newest shows
         if (_allEvents == null) { _vatsimStatus.Text = "VATSIM's events could not be read. Press Refresh to try again."; _eventList.SetLines(Array.Empty<string>()); return; }
         ISet<string>? served = null;
         if (_eventWhere.SelectedIndex == 1)
         {
             var routes = await _svc.RoutesAsync();
+            if (run != _eventsShowRun) return;
             served = routes == null ? null : new HashSet<string>(routes.SelectMany(r => new[] { r.Dep, r.Arr }), StringComparer.OrdinalIgnoreCase);
         }
         var now = DateTime.UtcNow;
@@ -136,11 +152,34 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>Into or out of the selected event: with more than one way (several airports, or routes it names), the
     /// pilot chooses; then <see cref="FlyIntoAsync"/> or <see cref="FlyBetweenAsync"/>.</summary>
+    private VatsimEvent? SelectedEvent() =>
+        _eventList.SelectedIndex >= 0 && _eventList.SelectedIndex < _shownEvents.Count ? _shownEvents[_eventList.SelectedIndex] : null;
+
+    private VatsimBusyAirport? SelectedBusy() =>
+        _busyList.SelectedIndex >= 0 && _busyList.SelectedIndex < _shownBusy.Count ? _shownBusy[_busyList.SelectedIndex] : null;
+
+    /// <summary>A button's or Enter's work, with anything that goes wrong said rather than only logged.</summary>
+    private async Task SafelyAsync(Func<Task> work)
+    {
+        try { await work(); }
+        catch (Exception ex) { Log.Warn("vatsim", ex.ToString()); SayResult("Something went wrong: " + ex.Message); }
+    }
+
+    /// <summary>An airport code typed by the pilot: four letters or digits, known to the navigation database when
+    /// there is one; otherwise said why and null.</summary>
+    private string? AskAirport(string title, string prompt, string initial = "")
+    {
+        string? text = FsaInputBox.Ask(this, title, prompt, initial);
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        string icao = text.Trim().ToUpperInvariant();
+        if (icao.Length != 4 || !icao.All(char.IsLetterOrDigit)) { SayResult($"{icao} is not an airport code. Type the four-letter ICAO code."); return null; }
+        if (_svc.Airports != null && _svc.Airports.GetAirport(icao) == null) { SayResult($"{icao} is not in your navigation database, so it was not used. Check the code."); return null; }
+        return icao;
+    }
+
     private async Task FlySelectedEventAsync(bool into)
     {
-        int i = _eventList.SelectedIndex;
-        if (i < 0 || i >= _shownEvents.Count) return;
-        var e = _shownEvents[i];
+        if (SelectedEvent() is not { } e) { SayResult("Choose an event in the list first."); return; }
         var legs = VatsimEvents.Legs(e, Name, into);
         if (legs.Count == 0) { SayResult("This event names no airport to fly to."); return; }
         var leg = legs[0];
@@ -157,9 +196,8 @@ public sealed partial class FsAirlinesForm
 
     private async Task FlySelectedBusyAsync(bool into)
     {
-        int i = _busyList.SelectedIndex;
-        if (i < 0 || i >= _shownBusy.Count) return;
-        string icao = _shownBusy[i].Icao;
+        if (SelectedBusy() is not { } busy) { SayResult("Choose an airport in the list first."); return; }
+        string icao = busy.Icao;
         if (into) await FlyIntoAsync(icao, $"Into {Name(icao)}");
         else await FlyBetweenAsync(icao, null, $"Out of {Name(icao)}");
     }
@@ -184,12 +222,8 @@ public sealed partial class FsAirlinesForm
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             if (!there && pick.ChosenIndex == 0) { await FlyBetweenAsync(here, arr, title); return; }
         }
-        string? from = FsaInputBox.Ask(this, title, $"Fly from which airport? Type its ICAO code. You will fly from there to {arr}.");
-        if (string.IsNullOrWhiteSpace(from)) return;
-        from = from.Trim().ToUpperInvariant();
-        if (from.Length != 4 || !from.All(char.IsLetterOrDigit)) { SayResult($"{from} is not an airport code. Type the four-letter ICAO code."); return; }
+        if (AskAirport(title, $"Fly from which airport? Type its ICAO code. You will fly from there to {arr}.") is not { } from) return;
         if (Same(from, arr)) { SayResult($"That is {arr} itself. Choose another airport to fly from."); return; }
-        if (_svc.Airports != null && _svc.Airports.GetAirport(from) == null) { SayResult($"{from} is not in your navigation database, so it was not used. Check the code."); return; }
         await FlyBetweenAsync(from, arr, title);   // the move is offered once a flight or charter is chosen
     }
 
@@ -253,25 +287,29 @@ public sealed partial class FsAirlinesForm
     /// can be chartered there; with none, the offer to move an aircraft there.</summary>
     private async Task CharterBetweenAsync(string? dep, string? arr, string title)
     {
-        if (dep != null && await MoveToAsync(dep, $"The charter leaves from {dep}.") != true) return;
-        string? dest = arr;
-        if (dest == null)
+        string at = dep ?? _svc.Pilot?.Location ?? "";
+        // the destination first, and an aircraft at the departure, before anything costs money
+        string? dest = arr ?? AskAirport(title, $"Where to from {at}? Type the destination's ICAO code.");
+        if (dest == null) return;
+        if (Same(dest, at)) { SayResult($"The charter would leave from and land at {at}. Choose another destination."); return; }
+        bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && Same(a.Location, at)) ?? true;
+        int? arrivedId = null;
+        if (!freeThere)
         {
-            dest = FsaInputBox.Ask(this, title, $"Where to from {dep}? Type the destination's ICAO code.");
-            if (string.IsNullOrWhiteSpace(dest)) return;
-            dest = dest.Trim().ToUpperInvariant();
+            var (handled, arrived) = await OfferAircraftMoveAsync(at, null, dest, $"The airline has no aircraft free at {at} to charter.");
+            if (arrived == null) { if (!handled) SayResult($"The airline has no aircraft free at {at} to charter right now."); return; }
+            arrivedId = arrived.Id;
         }
+        if (dep != null && await MoveToAsync(dep, $"The charter leaves from {dep}.") != true) return;
         if (!ShowBook(CharterKind)) return;
         _charterDest.Text = dest;
+        _charterPreselect = arrivedId;
         await LoadCharterAircraftAsync();
         if (_charterList.Count == 0)
         {
-            string at = dep ?? _svc.Pilot?.Location ?? "your airport";
-            var (handled, arrived) = await OfferAircraftMoveAsync(at, null, dest, $"No aircraft can be chartered from {at}.");
-            if (arrived == null) { if (!handled) SayResult($"No aircraft can be chartered from {at} right now."); return; }
-            _charterPreselect = arrived.Id;
-            await LoadCharterAircraftAsync();
-            if (_charterList.Count == 0) { SayResult($"{arrived.Registration} is at {at}, but the charter list does not show it yet. Press Refresh charter aircraft list in a moment."); return; }
+            // aircraft are free there, so the charter page itself could not be read (its words are in the status)
+            SayResult($"The charter aircraft at {at} could not be read: {_charterStatus.Text} Try Refresh charter aircraft list on the Flight tab.");
+            return;
         }
         // step by step: the aircraft, then the charter's summary to confirm (BookCharterAsync), then SimBrief
         var names = _charterAircraft.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
@@ -328,7 +366,8 @@ public sealed partial class FsAirlinesForm
             .Select(a => (a, nm: db.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
             .OrderBy(x => x.nm).Take(30).ToList();
         if (candidates.Count == 0) return (false, null);
-        if (MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}?", "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}? You will hear the cost before anything is paid.", "FS Airlines",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return (true, null);
         FsaAircraft ac;
         using (var pick = new FsaPickDialog($"Aircraft to move to {at}", "Aircraft",
@@ -356,11 +395,17 @@ public sealed partial class FsAirlinesForm
             FormattableString.Invariant($"Standard transfer: {ac.Registration} arrives in {hours} hours, for {quote.StandardCost:N0} v$"),
         };
         bool instant;
-        using (var how = new FsaPickDialog(FormattableString.Invariant($"Move {ac.Registration} from {ac.Location} to {at}, {quote.DistanceNm:N0} nautical miles"), "Transfer", choices, "&Move it"))
+        using (var how = new FsaPickDialog(FormattableString.Invariant($"Move {ac.Registration} from {ac.Location} to {at}, {quote.DistanceNm:N0} nautical miles"), "Transfer", choices, "&Next", initialIndex: 1))
         {
             if (how.ShowDialog(this) != DialogResult.OK || how.ChosenIndex < 0) return null;
             instant = how.ChosenIndex == 0;
         }
+        // the money question, on its own, No by default: the airline pays for the move
+        long cost = instant ? quote.InstantCost : quote.StandardCost;
+        string way = instant ? "an instant transfer" : $"a standard transfer, arriving in {hours} hours";
+        if (MessageBox.Show(this, FormattableString.Invariant($"Move {ac.Registration} to {at} by {way}? The airline pays {cost:N0} v$."), "FS Airlines",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return null;
         var (ok, message) = await _svc.TransferAircraftAsync(ac, at, instant);
         if (!ok) { SayResult(message + "."); return null; }
         if (!instant) { SayResult($"{message}, in about {hours} hours. Book once it has arrived."); return null; }
