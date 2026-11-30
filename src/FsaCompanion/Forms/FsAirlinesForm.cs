@@ -371,7 +371,7 @@ public sealed partial class FsAirlinesForm : Form
         _lastTitle = page.Title;
         // the client's aborted-flight page (Continue Flight / Delete Flight) means an abort is pending, even one made
         // while FSA Companion was closed; its Flying page means the flight is under way again
-        if (page.Title == "Flying") _svc.ClearAborted();
+        if (page.Title == "Flying") _svc.ClearAbortedFromFlyingPage();
         else if (page.Controls.Any(c => c.Name.Trim().Equals("Continue Flight", StringComparison.OrdinalIgnoreCase))) _svc.MarkAborted();
         if (IsFlying() != _stagedFlying) ApplyStage();   // the Flying page can be the first sign of the flight
         bool inFlight = WantsInFlightView(page.Title);

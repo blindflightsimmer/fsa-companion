@@ -19,19 +19,23 @@ public sealed class FsaCapturePolicy
     public static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1.5);
 
     private readonly object _gate = new();
-    private bool _wanted = true;
+    /// <summary>One more look this long after a reason: a page whose text is filled in late (the client waiting on
+    /// its server) changes nothing else that would say so.</summary>
+    public static readonly TimeSpan FollowUp = TimeSpan.FromSeconds(10);
+
+    private bool _wanted = true, _followUp;
     private DateTime _wantedAt = DateTime.MinValue, _lastCapture = DateTime.MinValue;
 
     /// <summary>Something happened that can change what the client's page shows.</summary>
     public void Want(DateTime nowUtc)
     {
-        lock (_gate) { _wanted = true; _wantedAt = nowUtc; }
+        lock (_gate) { _wanted = true; _followUp = true; _wantedAt = nowUtc; }
     }
 
     /// <summary>In flight: a capture is due (a reason is open, or the safety net's time has come).</summary>
     public bool Due(DateTime nowUtc)
     {
-        lock (_gate) return _wanted || nowUtc - _lastCapture >= SafetyNet;
+        lock (_gate) return _wanted || (_followUp && nowUtc - _wantedAt >= FollowUp) || nowUtc - _lastCapture >= SafetyNet;
     }
 
     public bool Allowed(DateTime nowUtc, bool flightActive) => !flightActive || Due(nowUtc);
@@ -42,6 +46,7 @@ public sealed class FsaCapturePolicy
         {
             _lastCapture = nowUtc;
             if (nowUtc - _wantedAt >= SettleTime) _wanted = false;
+            if (nowUtc - _wantedAt >= FollowUp) _followUp = false;
         }
     }
 

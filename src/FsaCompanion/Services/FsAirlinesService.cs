@@ -310,11 +310,21 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (AbortedPending) return;
         AbortedPending = true;
+        _abortedAtUtc = DateTime.UtcNow;
         Log.Info("fsairlines", "aborted flight pending");
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>The aborted flight is over (continued, deleted, or no longer in progress on FS Airlines).</summary>
+    private DateTime _abortedAtUtc;
+
+    /// <summary>The client's Flying page is showing: the flight is under way again — unless the abort was only a
+    /// moment ago, when the client can still be painting the page it is about to leave.</summary>
+    public void ClearAbortedFromFlyingPage()
+    {
+        if ((DateTime.UtcNow - _abortedAtUtc).TotalSeconds >= 20) ClearAborted();
+    }
+
     public void ClearAborted()
     {
         if (!AbortedPending) return;
@@ -489,6 +499,9 @@ public sealed class FsAirlinesService : IDisposable
         {
             var (path, offset) = _log.AttachedAt;
             if (path == null || offset <= 0) return;
+            // what the live log adds while this waits on FS Airlines is kept, not overwritten by the read-back
+            var penaltiesBefore = _logPenalties.ToList();
+            int? touchdownBefore = _touchdownFpm;
             var soFar = FsaLogParser.FlightSoFar(await Task.Run(() => FsaLogWatcher.ReadHistory(path, offset)));
             if (soFar == null || !HasLogin) return;
             // a kept answer made after Fly! already says the flight is in progress, and costs nothing (a restart
@@ -498,23 +511,33 @@ public sealed class FsAirlinesService : IDisposable
             if (!booked.Ok || booked.Data?.InProgressState == null)
                 using (FsaCallGate.Fresh()) booked = await LoadBookedFlightAsync();
             if (!booked.Ok || booked.Data?.InProgressState == null) return;
-            if (Guard.FlightActive || _client == IntPtr.Zero) return;   // the live log got there first, or the client went
-            Guard.StartFlight();
-            ResetFlightRecord();
-            StartGuard();
-            _lastPhase = soFar.Phase;
-            _phaseSpeech.Seed(soFar.Phase);
-            Recorder.Resume();
-            _touchdownFpm = soFar.TouchdownFpm;
+            if (_client == IntPtr.Zero) return;   // the client went
+            // the client restarted after a crash or a kill sits on Continue Flight / Delete Flight: FS Airlines still
+            // has the flight in progress, but nothing is being tracked until the pilot continues it
+            if (_lastControlIds.Contains(31)) { MarkAborted(); return; }
+            var livePenalties = _logPenalties.Where(p => !penaltiesBefore.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+            int? liveTouchdown = _touchdownFpm != touchdownBefore ? _touchdownFpm : null;
+            if (!Guard.FlightActive)
+            {
+                Guard.StartFlight();
+                ResetFlightRecord();
+                StartGuard();
+                _lastPhase = soFar.Phase;
+                _phaseSpeech.Seed(soFar.Phase);
+                Recorder.Resume();
+                foreach (var p in livePenalties) { _logPenalties.Add(p); _penaltiesSpoken.Add(p); }   // spoken when they happened
+            }
+            // (a live line that started the flight a moment earlier does not make the earlier log any less true)
+            _touchdownFpm = liveTouchdown ?? _touchdownFpm ?? soFar.TouchdownFpm;
             foreach (var p in soFar.Penalties)
             {
-                _logPenalties.Add(p);
+                if (!_logPenalties.Contains(p, StringComparer.OrdinalIgnoreCase)) _logPenalties.Add(p);
                 _penaltiesSpoken.Add(p);
             }
-            _overweightLanding = soFar.OverweightLanding;
+            _overweightLanding |= soFar.OverweightLanding;
             // a flight against the policy still waiting to be submitted: the rule applies now (and says so)
-            if (soFar.TouchdownFpm is int restored) ArmHardLandingIfOver(restored, speak: true);
-            ApplyPolicyPenalties(soFar.Penalties);
+            if (_touchdownFpm is int restored) ArmHardLandingIfOver(restored, speak: true);
+            ApplyPolicyPenalties(_logPenalties.ToList());
             Log.Info("fsairlines", $"flight under way read back from the log: phase {soFar.Phase ?? "-"}, touchdown {soFar.TouchdownFpm?.ToString() ?? "-"}, {soFar.Penalties.Count} penalties");
             _ = LoadBookedFlightForGuardAsync();
             StateChanged?.Invoke(this, EventArgs.Empty);
@@ -573,11 +596,18 @@ public sealed class FsAirlinesService : IDisposable
     /// <summary>A message box the client opened is spoken once (its title, text and buttons); the Flight tab
     /// shows it and answers it. Until answered the client does nothing else.</summary>
     private IntPtr _answeredDialog;
+    private DateTime _answeredAtUtc;
 
     private void WatchDialog(FsaClientWindow.FsaDialog? dlg)
     {
         // a question the pilot has just answered can still be in a snapshot taken before the click landed
-        if (dlg != null && dlg.Handle == _answeredDialog) return;
+        // (for a few seconds only: a click that never landed — the hidden client's box is not the active window —
+        // must not hide the question for good while the client waits on it)
+        if (dlg != null && dlg.Handle == _answeredDialog)
+        {
+            if ((DateTime.UtcNow - _answeredAtUtc).TotalSeconds < 4) return;
+            _answeredDialog = IntPtr.Zero;
+        }
         if (dlg == null) _answeredDialog = IntPtr.Zero;
         if (dlg?.Handle == _dialog?.Handle) { _dialog = dlg; return; }
         _dialog = dlg;
@@ -598,6 +628,7 @@ public sealed class FsAirlinesService : IDisposable
         if (d == null || buttonIndex < 0 || buttonIndex >= d.Buttons.Count) return false;
         bool ok = FsaClientWindow.PressDialogButton(d.Buttons[buttonIndex].handle);
         _answeredDialog = d.Handle;
+        _answeredAtUtc = DateTime.UtcNow;
         _dialog = null;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return ok;
@@ -811,6 +842,7 @@ public sealed class FsAirlinesService : IDisposable
         _capture.Captured(DateTime.UtcNow);
         _readingPage = true;
         IntPtr w = _client;
+        bool read = false;
         try
         {
             var page = await Task.Run(async () =>
@@ -822,7 +854,8 @@ public sealed class FsAirlinesService : IDisposable
                 var words = await Ocr.ReadAsync(bmp, FsaPageBuilder.OcrRegions, masks).ConfigureAwait(false);
                 return words == null ? null : FsaPageBuilder.Build(words, controls);
             });
-            if (page == null) { WantPageRead(); return null; }   // not read: the reason for reading stands
+            read = page != null;
+            if (page == null) return null;
             _lastOcrPage = page;
             if (page.Title == "Divert") _divertPageSeen = true;
             if (page.Title == "Flying") { _flyingPage = page; page = WithSimFigures(page); }
@@ -837,7 +870,11 @@ public sealed class FsAirlinesService : IDisposable
             }
             return page;
         }
-        finally { _readingPage = false; }
+        finally
+        {
+            _readingPage = false;
+            if (!read) WantPageRead();   // not read (no picture, the text reader failed or threw): the reason stands
+        }
     }
 
     /// <summary>

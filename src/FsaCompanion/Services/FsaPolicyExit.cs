@@ -80,6 +80,7 @@ public sealed class FsaPolicyExit
         Current = Stage.Idle;
         Reason = "";
         FailReason = "";
+        _exitMissingSince = null;
     }
 
     /// <param name="clientAlive">The client's window still exists.</param>
@@ -124,9 +125,19 @@ public sealed class FsaPolicyExit
         return _exitPresses < MaxExitPresses ? PressExit(now, exitAvailable) : Fail("it did not respond to Exit");
     }
 
+    /// <summary>How long the Exit button may go unseen before giving up: one read of a busy client that misses it
+    /// (a 250 ms timeout) must not hand a flight that should not be submitted back to the pilot for good.</summary>
+    public static readonly TimeSpan ExitButtonWait = TimeSpan.FromSeconds(10);
+    private DateTime? _exitMissingSince;
+
     private (Act, int) PressExit(DateTime now, bool exitAvailable)
     {
-        if (!exitAvailable) return Fail("its Exit button is not showing");
+        if (!exitAvailable)
+        {
+            _exitMissingSince ??= now;
+            return now - _exitMissingSince.Value < ExitButtonWait ? (Act.None, -1) : Fail("its Exit button is not showing");
+        }
+        _exitMissingSince = null;
         Current = Stage.ExitPressed;
         _exitAt = now;
         _exitPresses++;

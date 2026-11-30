@@ -85,10 +85,21 @@ public class FsaPolicyExitTests
     public void No_exit_button_fails_and_still_blocks_end_flight()
     {
         var r = Armed();
-        Assert.Equal(Act.Failed, r.Step(T0.AddSeconds(30), true, true, exitAvailable: false, null).act);
+        // one read that misses the button (a busy client) is not the end: it is looked for for ten seconds
+        Assert.Equal(Act.None, r.Step(T0.AddSeconds(30), true, true, exitAvailable: false, null).act);
+        Assert.True(r.Active);
+        Assert.Equal(Act.Failed, r.Step(T0.AddSeconds(41), true, true, exitAvailable: false, null).act);
         Assert.Contains("Exit button", r.FailReason);
         Assert.True(r.BlocksEndFlight);
         Assert.False(r.Active);
+    }
+
+    [Fact]
+    public void An_exit_button_missed_on_one_read_is_pressed_on_the_next()
+    {
+        var r = Armed();
+        Assert.Equal(Act.None, r.Step(T0.AddSeconds(30), true, true, exitAvailable: false, null).act);
+        Assert.Equal(Act.PressExit, r.Step(T0.AddSeconds(31), true, true, exitAvailable: true, null).act);
     }
 
     [Fact]

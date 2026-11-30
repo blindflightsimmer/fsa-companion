@@ -26,6 +26,7 @@ public class CapturePolicyTests
         Assert.False(p.Allowed(T0.AddMinutes(4), true));
         Assert.True(p.Allowed(T0.AddMinutes(5), true));          // the safety net
         p.Captured(T0.AddMinutes(5));
+        Assert.False(p.Allowed(T0.AddMinutes(5.5), true));
         p.Want(T0.AddMinutes(6));                                // a penalty in the log
         Assert.True(p.Allowed(T0.AddMinutes(6), true));
     }
@@ -40,6 +41,10 @@ public class CapturePolicyTests
         Assert.True(p.Due(T0.AddSeconds(61)));
         p.Captured(T0.AddSeconds(61.6));
         Assert.False(p.Due(T0.AddSeconds(63)));
+        // one more look ten seconds after the reason, for a page filled in late
+        Assert.True(p.Due(T0.AddSeconds(70)));
+        p.Captured(T0.AddSeconds(70.5));
+        Assert.False(p.Due(T0.AddSeconds(80)));
     }
 
     [Theory]

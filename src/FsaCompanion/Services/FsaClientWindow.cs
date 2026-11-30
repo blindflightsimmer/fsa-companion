@@ -259,6 +259,7 @@ public static class FsaClientWindow
     // ---------------- hiding the client (off the screen, off the taskbar) ----------------
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(IntPtr h, int i, int v);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr h);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
@@ -280,6 +281,9 @@ public static class FsaClientWindow
     /// </summary>
     public static Placement? HideFromDesktop(IntPtr main)
     {
+        // these calls wait on the client's own window thread: never made while it is not answering (its mid-flight
+        // freezes), or FSA Companion's window would freeze with it
+        if (IsHungAppWindow(main)) return null;
         if (!IsAlive(main) || !GetWindowRect(main, out var r)) return null;
         if (IsIconic(main)) { ShowWindow(main, SW_RESTORE); GetWindowRect(main, out r); }
         int ex = GetWindowLong(main, GWL_EXSTYLE);
@@ -297,6 +301,7 @@ public static class FsaClientWindow
     /// else at the top left of the desktop. <paramref name="activate"/> brings it to the front.</summary>
     public static void ShowOnDesktop(IntPtr main, Placement? was, bool activate)
     {
+        if (IsHungAppWindow(main)) { Log.Warn("fsairlines", "client not answering: not moved back on screen"); return; }
         if (!IsAlive(main) || !GetWindowRect(main, out var r)) return;
         int ex = was?.ExStyle ?? (GetWindowLong(main, GWL_EXSTYLE) & ~WS_EX_TOOLWINDOW);
         int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
