@@ -224,8 +224,13 @@ public sealed partial class FsAirlinesForm
     /// <summary>The client aborted the flight; FS Airlines still has it in progress until the client is told.</summary>
     private string AbortedStatus(string what) =>
         $"Aborted: {what}. FS Airlines still lists it as in progress until the client is told. " + (_svc.ClientRunning
-            ? "Press Delete Flight in the client below to end it and put it back in the hangar, or Continue Flight to carry on from the FSA Autosave."
-            : "Press Start the FS Airlines client: it offers Delete Flight, to end it and put it back in the hangar, or Continue Flight, to carry on from the FSA Autosave.");
+            ? "Press Delete Flight in the client below to end it and put it back in the hangar." + ContinueNote
+            : "Press Start the FS Airlines client: it offers Delete Flight, to end it and put it back in the hangar." + ContinueNote);
+
+    /// <summary>Continue Flight carries on from the client's FSA Autosave, which FSA Companion switches off by default.</summary>
+    private static string ContinueNote => Settings.FsAirlinesClientAutosaveOff
+        ? " Continue Flight has no autosave to carry on from, because FSA Companion switches the client's autosave off."
+        : " Continue Flight carries on from the FSA Autosave.";
 
     /// <summary>One booking at a time: false (and says so) while a flight is booked or under way.</summary>
     private bool BookingOpen()

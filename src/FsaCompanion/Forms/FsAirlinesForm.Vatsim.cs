@@ -210,7 +210,7 @@ public sealed partial class FsAirlinesForm
     private async Task FlyIntoAsync(string arr, string title)
     {
         if (!BookingOpen()) return;
-        var login = await _svc.EnsureLoginAsync();
+        var login = await _svc.FreshPilotAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         string here = login.Data!.Location;
         bool there = Same(here, arr);
@@ -237,7 +237,7 @@ public sealed partial class FsAirlinesForm
         try
         {
             if (!BookingOpen()) return;
-            var login = await _svc.EnsureLoginAsync();
+            var login = await _svc.FreshPilotAsync();
             if (!login.Ok) { SayResult(login.Explain()); return; }
             string here = login.Data!.Location;
             var routes = await _svc.RoutesAsync();
@@ -293,14 +293,22 @@ public sealed partial class FsAirlinesForm
         if (dest == null) return;
         if (Same(dest, at)) { SayResult($"The charter would leave from and land at {at}. Choose another destination."); return; }
         bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && Same(a.Location, at)) ?? true;
+        // the pilot's own move agreed first, then an aircraft moved there if none is free, then the pilot's move
+        var answer = dep != null ? await AskMoveAsync(dep, $"The charter leaves from {dep}.") : MoveAnswer.There;
+        if (answer is MoveAnswer.No or MoveAnswer.Failed) return;
         int? arrivedId = null;
         if (!freeThere)
         {
             var (handled, arrived) = await OfferAircraftMoveAsync(at, null, dest, $"The airline has no aircraft free at {at} to charter.");
-            if (arrived == null) { if (!handled) SayResult($"The airline has no aircraft free at {at} to charter right now."); return; }
+            if (arrived == null)
+            {
+                if (!handled) SayResult($"The airline has no aircraft free at {at} to charter right now.");
+                if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {at} to charter, so you were not moved there.");
+                return;
+            }
             arrivedId = arrived.Id;
         }
-        if (dep != null && await MoveToAsync(dep, $"The charter leaves from {dep}.") != true) return;
+        if (answer == MoveAnswer.Yes && !await PerformMoveAsync(dep!)) return;
         if (!ShowBook(CharterKind)) return;
         _charterDest.Text = dest;
         _charterPreselect = arrivedId;
@@ -360,11 +368,12 @@ public sealed partial class FsAirlinesForm
         Func<FsaAircraft, bool>? only = null)
     {
         var fleet = await _svc.FleetListAsync();
+        if (fleet == null) { SayResult($"{lead} The airline's aircraft list could not be read, so no aircraft could be offered to move. Try again in a moment."); return (true, null); }
         var db = _svc.Airports;
-        if (fleet == null || db?.GetAirport(at) is not { } here) return (false, null);
-        double trip = to != null && db.GetAirport(to) is { } dest ? FlightDebrief.Metres(here.Latitude, here.Longitude, dest.Latitude, dest.Longitude) / 1852 : 0;
+        var here = db?.GetAirport(at);   // without a navigation database: no distances, the list unsorted, no range check
+        double trip = here != null && to != null && db!.GetAirport(to) is { } dest ? FlightDebrief.Metres(here.Latitude, here.Longitude, dest.Latitude, dest.Longitude) / 1852 : 0;
         var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)) && (only == null || only(a)))
-            .Select(a => (a, nm: db.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
+            .Select(a => (a, nm: here != null && db!.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
             .OrderBy(x => x.nm).Take(30).ToList();
         if (candidates.Count == 0) return (false, null);
         if (MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}? You will hear the cost before anything is paid.", "FS Airlines",

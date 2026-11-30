@@ -1307,6 +1307,7 @@ public sealed partial class FsAirlinesForm : Form
         _charterStatus.Text = "Loading the aircraft you can charter...";
         var (dep, list, error) = await _svc.CharterAircraftAsync();
         if (IsDisposed) return;
+        _charterLoadFailed = list == null && error != null;   // could not be read, as against none to charter
         if (list == null || list.Count == 0)
         {
             _charterStatus.Text = (error ?? "No aircraft can be chartered from your airport") + ".";
@@ -1341,11 +1342,19 @@ public sealed partial class FsAirlinesForm : Form
     /// the airline moved to the pilot's airport, then chosen in the list.</summary>
     private async Task<bool> MoveAircraftForCharterAsync(string? lead = null)
     {
-        var login = await _svc.EnsureLoginAsync();
+        if (!BookingOpen()) return false;
+        var login = await _svc.FreshPilotAsync();
         if (!login.Ok) { SayResult(login.Explain()); return false; }
         string here = login.Data!.Location;
+        // where the charter goes first, so only aircraft with the range for it are offered
         string dest = _charterDest.Text.Trim().ToUpperInvariant();
-        var (handled, arrived) = await OfferAircraftMoveAsync(here, null, dest.Length == 4 ? dest : null, lead ?? $"You are at {here}.");
+        if (dest.Length != 4 || _svc.Airports?.GetAirport(dest) == null)
+        {
+            if (AskAirport("Charter", $"Where will the charter go from {here}? Type the destination's ICAO code.", dest) is not { } typed) return false;
+            dest = typed;
+            _charterDest.Text = dest;
+        }
+        var (handled, arrived) = await OfferAircraftMoveAsync(here, null, dest, lead ?? $"You are at {here}.");
         if (arrived == null) { if (!handled) SayResult($"The airline has no free aircraft that could be moved to {here}."); return false; }
         _charterPreselect = arrived.Id;
         await LoadCharterAircraftAsync(speak: true);
@@ -1356,7 +1365,11 @@ public sealed partial class FsAirlinesForm : Form
     private async Task BookCharterAsync()
     {
         if (_charterList.Count == 0) await LoadCharterAircraftAsync();
-        if (_charterList.Count == 0 && !await MoveAircraftForCharterAsync("No aircraft can be chartered from your airport.")) return;
+        if (_charterList.Count == 0 && (_charterLoadFailed || !await MoveAircraftForCharterAsync("No aircraft can be chartered from your airport.")))
+        {
+            if (_charterLoadFailed) SayResult(_charterStatus.Text + " Try Refresh charter aircraft list.");
+            return;
+        }
         if (_charterAircraft.SelectedIndex < 0 || _charterAircraft.SelectedIndex >= _charterList.Count) { SayResult("Choose a charter aircraft first."); _charterAircraft.Focus(); return; }
         string dest = _charterDest.Text.Trim().ToUpperInvariant();
         if (dest.Length < 3) { SayResult("Enter the destination's ICAO code."); _charterDest.Focus(); return; }
@@ -1388,12 +1401,14 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>Move me to an airport: asks where, then the usual move (its cost, Yes or No, any failure spoken).</summary>
     private async Task MovePilotAsync()
     {
-        var login = await _svc.EnsureLoginAsync();
+        var login = await _svc.FreshPilotAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         string here = login.Data!.Location;
         if (AskAirport("Move me", $"You are at {FsAirlinesService.AirportName(_svc.Airports, here)}. Move to which airport? Type its ICAO code.") is not { } to) return;
         await TransferAsync(to);
     }
+
+    private bool _charterLoadFailed;
 
     private async Task TransferAsync(string? icao)
     {
@@ -1411,17 +1426,39 @@ public sealed partial class FsAirlinesForm : Form
     /// </summary>
     private async Task<bool?> MoveToAsync(string icao, string why)
     {
-        var login = await _svc.EnsureLoginAsync();
-        if (!login.Ok) { SayResult(login.Explain()); return null; }
+        var answer = await AskMoveAsync(icao, why);
+        return answer switch
+        {
+            MoveAnswer.There => true,
+            MoveAnswer.No => false,
+            MoveAnswer.Yes => await PerformMoveAsync(icao) ? true : null,
+            _ => null,
+        };
+    }
+
+    private enum MoveAnswer { There, Yes, No, Failed }
+
+    /// <summary>The move's question on its own (the cost, Yes or No, No by default), so a caller can settle what else is
+    /// needed (an aircraft moved there) before anything is paid. Where the pilot is comes from a fresh sign-in when the
+    /// one kept across a restart may be out of date.</summary>
+    private async Task<MoveAnswer> AskMoveAsync(string icao, string why)
+    {
+        var login = await _svc.FreshPilotAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return MoveAnswer.Failed; }
         var p = login.Data!;
-        if (string.Equals(p.Location, icao, StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(p.Location, icao, StringComparison.OrdinalIgnoreCase)) return MoveAnswer.There;
         var cost = await _svc.Api.GetTransferCostAsync(p.Location, icao);
         string costText = cost.Ok ? FormattableString.Invariant($"{cost.Data:N0} v$") : "an unknown amount";
         string question = (why.Length > 0 ? why + " " : "") + $"You are at {p.Location}. Move to {icao}? It costs {costText}.";
-        if (MessageBox.Show(this, question, "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            return false;
+        return MessageBox.Show(this, question, "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
+            ? MoveAnswer.Yes : MoveAnswer.No;
+    }
+
+    /// <summary>The move the pilot said Yes to; false (and says why) when FS Airlines refuses.</summary>
+    private async Task<bool> PerformMoveAsync(string icao)
+    {
         var r = await _svc.PilotCallAsync(pilot => _svc.Api.TransferPilotAsync(pilot, icao));
-        if (!r.Ok) { SayResult(r.Explain()); return null; }
+        if (!r.Ok) { SayResult(r.Explain()); return false; }
         await _svc.EnsureLoginAsync(force: true);
         return true;
     }
@@ -1507,6 +1544,7 @@ public sealed partial class FsAirlinesForm : Form
         moveAircraft.Click += async (_, _) => await SafelyAsync(async () =>
         {
             if (await CurrentAircraftAsync() is not { } a) return;
+            if (!a.FreeForBooking) { SayResult($"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be moved now."); return; }
             string here = _svc.Pilot?.Location ?? "";
             if (AskAirport($"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
                     Same(here, a.Location) ? "" : here) is not { } to) return;

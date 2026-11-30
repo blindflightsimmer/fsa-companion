@@ -1156,17 +1156,25 @@ public sealed class FsAirlinesService : IDisposable
     {
         if (allowKept && KeptLogin() is { } kept)
         {
-            Pilot = kept; FsaWeight.Pounds = FsaWeight.IsPounds(kept.WeightUnit);
+            Pilot = kept; PilotIsKept = true; FsaWeight.Pounds = FsaWeight.IsPounds(kept.WeightUnit);
             Log.Info("fsairlines", "pilotLogin: SUCCESS (kept)");
             StateChanged?.Invoke(this, EventArgs.Empty);
             return new("SUCCESS", kept);
         }
         var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
-        if (r.Ok) { Pilot = r.Data; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); }
+        if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); }
         else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = "FS Airlines did not accept the username or password" };
         StateChanged?.Invoke(this, EventArgs.Empty);
         return r;
     }
+
+    /// <summary>The pilot came from the sign-in kept across a restart: where they are may have changed since (a move
+    /// or a flight while the app was closed).</summary>
+    public bool PilotIsKept { get; private set; }
+
+    /// <summary>The pilot as FS Airlines has them now, for anything that moves them or depends on where they are: a
+    /// kept sign-in is replaced by a fresh one (one call, once).</summary>
+    public Task<FsaResult<FsaPilot>> FreshPilotAsync() => PilotIsKept ? EnsureLoginAsync(force: true) : EnsureLoginAsync();
 
     private FsaPilot? KeptLogin()
     {
@@ -1177,7 +1185,8 @@ public sealed class FsAirlinesService : IDisposable
             var r = d.RootElement;
             if (!string.Equals(r.GetProperty("user").GetString(), S.FsAirlinesUsername.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
             if (r.GetProperty("va").GetInt32() != Credentials().vaId) return null;
-            if (DateTime.UtcNow - r.GetProperty("at").GetDateTime() > KeptLoginFor) return null;
+            var at = r.GetProperty("at").GetDateTime();
+            if (DateTime.UtcNow - at > KeptLoginFor || at > DateTime.UtcNow.AddMinutes(5)) return null;   // old, or a clock moved
             var p = System.Text.Json.JsonSerializer.Deserialize<FsaPilot>(FsaSecret.Unprotect(r.GetProperty("pilot").GetString() ?? ""));
             return p is { PilotId: > 0 } ? p : null;
         }
@@ -1192,8 +1201,10 @@ public sealed class FsAirlinesService : IDisposable
         {
             if (Pilot == null) return;
             DateTime at = DateTime.UtcNow;
-            if (!refreshTime && File.Exists(KeptLoginFile))
+            if (!refreshTime)
             {
+                // a location learned since: written over a kept sign-in only, keeping its time (never starting one)
+                if (!File.Exists(KeptLoginFile)) return;
                 using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(KeptLoginFile));
                 at = d.RootElement.GetProperty("at").GetDateTime();
             }

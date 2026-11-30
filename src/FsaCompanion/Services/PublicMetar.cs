@@ -12,6 +12,9 @@ public static class PublicMetar
 {
     private static readonly HttpClient Http = CreateClient();
     private static readonly Dictionary<string, (DateTime at, string? metar)> Kept = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The service failed: not asked again for two minutes (FS Airlines answers meanwhile), so a pilot never
+    /// waits for its timeout twice in a row.</summary>
+    private static DateTime _downUntil = DateTime.MinValue;
 
     private static HttpClient CreateClient()
     {
@@ -25,6 +28,7 @@ public static class PublicMetar
         icao = icao.Trim().ToUpperInvariant();
         if (icao.Length != 4) return null;
         lock (Kept) if (Kept.TryGetValue(icao, out var k) && DateTime.UtcNow - k.at < TimeSpan.FromMinutes(10)) return k.metar;
+        if (DateTime.UtcNow < _downUntil) return null;
         try
         {
             string text = await Http.GetStringAsync($"https://aviationweather.gov/api/data/metar?ids={Uri.EscapeDataString(icao)}&format=raw");
@@ -35,6 +39,7 @@ public static class PublicMetar
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Info("weather", $"public METAR {icao}: {ex.Message}");
+            _downUntil = DateTime.UtcNow.AddMinutes(2);
             return null;
         }
     }
