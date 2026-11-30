@@ -51,7 +51,7 @@ public static class FsaPlanMatch
     /// and sim rate 16, as BVI's schedule is set up.</summary>
     public static FsaNewRoute NewRoute(SimBriefPlan plan, FsaRouteForm form) => new(
         form.SuggestedNumber, plan.Origin, plan.Destination, plan.DepTimeUtc, plan.ArrTimeUtc, "1234567",
-        Truncate(plan.Route, MaxRoute), "", "", null, 16, null);
+        IsRealRoute(plan.Route) ? Truncate(plan.Route, MaxRoute) : "", "", "", null, 16, null);
 
     /// <summary>
     /// A SimBrief dispatch link with the pilot's own matching plan filled in: when the plan is for the same two
@@ -63,7 +63,9 @@ public static class FsaPlanMatch
     {
         used = false;
         if (plan == null || !Same(plan.Origin, dep) || !Same(plan.Destination, arr)) return dispatchUrl;
-        bool hasRoute = plan.Route.Trim().Length > 0, hasTime = plan.DepTimeUtc >= 0 && ValidTime(plan.DepTimeUtc);
+        // a plan SimBrief made with an empty route field reads "DCT": copying it forward would plan every later flight
+        // direct too (a pilot's EGLL-EDDF, 2026-11-30), so a direct-only route counts as no route
+        bool hasRoute = IsRealRoute(plan.Route), hasTime = plan.DepTimeUtc >= 0 && ValidTime(plan.DepTimeUtc);
         if (!hasRoute && !hasTime) return dispatchUrl;
 
         int q = dispatchUrl.IndexOf('?');
@@ -81,6 +83,25 @@ public static class FsaPlanMatch
         }
         used = true;
         return head + "?" + string.Join("&", pairs);
+    }
+
+    /// <summary>A route with at least one waypoint or airway: empty, "DCT" and "DCT DCT" are not.</summary>
+    public static bool IsRealRoute(string? route) =>
+        (route ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(t => !t.Equals("DCT", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The route a SimBrief dispatch link carries (its <c>route=</c> value), or "" when it has none.</summary>
+    public static string RouteInLink(string url)
+    {
+        int q = url.IndexOf('?');
+        if (q < 0) return "";
+        foreach (var p in url[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int e = p.IndexOf('=');
+            if (e > 0 && p[..e].Equals("route", StringComparison.OrdinalIgnoreCase))
+                return Uri.UnescapeDataString(p[(e + 1)..].Replace('+', ' '));
+        }
+        return "";
     }
 
     public const int MaxNumber = 7, MaxIcao = 7, MaxRoute = 512, MaxRemarks = 50;

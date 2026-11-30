@@ -27,6 +27,9 @@ public sealed class FsaStallDetector
 
     public bool Stalled => _stallSinceUtc != null;
 
+    /// <summary>When the client's last line was written, while it is silent; null while it is writing.</summary>
+    public DateTime? StalledSinceUtc => _stallSinceUtc;
+
     /// <summary>One look, once a second. <paramref name="gotLines"/>: the client wrote something since the last look.</summary>
     public Event? Step(DateTime nowUtc, bool flightActive, bool gotLines)
     {
@@ -142,6 +145,9 @@ public sealed class FsaHangWatch
         });
     }
 
+    /// <summary>When the client went silent in flight, or null while it is writing (see <see cref="FsaStallDetector"/>).</summary>
+    public DateTime? StalledSinceUtc => _detector.StalledSinceUtc;
+
     public void Reset()
     {
         _detector.Reset();
@@ -167,9 +173,14 @@ public sealed class FsaHangWatch
             : $"last begun {Local(FsaClientWindow.LastCaptureStartUtc)}, took {FsaClientWindow.LastCaptureMs} ms";
         string web = await ProbeWebsiteAsync();
         string what = ev.Kind == FsaStallDetector.Kind.Started ? "silent" : "still silent";
+        // where its threads wait: at the start, and a minute in (with a minidump) — the one thing the lines above
+        // cannot say, and what decides what holds it (Andreas 2026-11-30: idle, responding, no connection, 30 min)
+        bool firstMinute = ev.Kind == FsaStallDetector.Kind.Continuing && ev.Seconds < FsaStallDetector.SilenceSeconds + 2 * FsaStallDetector.RepeatSeconds;
+        string stacks = proc != null && (ev.Kind == FsaStallDetector.Kind.Started || firstMinute) ? "; " + FsaClientStacks.Describe(proc) : "";
+        string dump = proc != null && firstMinute ? "; " + FsaClientStacks.Dump(proc) : "";
         Log.Warn("hang", $"FS Airlines client {what} for {ev.Seconds} s (since {Local(ev.SinceUtc)}). Window {responding}; " +
                          $"CPU {cpu}; threads {threads}; window thread {ui}; its other windows {others}; screen reader parts inside it {readers}; " +
-                         $"FSA Companion's capture of its window {capture}; connections {conns}; FSA Companion's sim data {sim}; FS Airlines website {web}");
+                         $"FSA Companion's capture of its window {capture}; connections {conns}; FSA Companion's sim data {sim}; FS Airlines website {web}{stacks}{dump}");
     }
 
     /// <summary>The thread that owns the window: what it waits on, whether it sits in a menu or a move/size loop

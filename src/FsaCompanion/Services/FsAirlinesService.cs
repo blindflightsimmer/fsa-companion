@@ -447,6 +447,7 @@ public sealed class FsAirlinesService : IDisposable
             // the client going silent mid-flight (the 2-28 minute freezes): record what it and the network are doing
             _hangWatch.Step(snap.w, Guard.FlightActive, snap.Item4 is { Count: > 0 },
                 () => _sim.IsConnected && _lastFrameUtc != default ? (DateTime.UtcNow - _lastFrameUtc).TotalSeconds : null);
+            SayClientFreeze();
             WatchControls(snap.Item2!);
             WatchLoginWhileHidden(snap.Item2!);
             KeepHidden();
@@ -1161,6 +1162,27 @@ public sealed class FsAirlinesService : IDisposable
     /// this flight and lists any (the client's own record, what reaches the report), else the client's log. The
     /// two word a penalty differently, so they are never merged (one penalty would be listed twice).
     /// </summary>
+    /// <summary>A client silence counts as a freeze to tell the pilot about after this long (the client writes every
+    /// few seconds in flight; 15 s is only logged).</summary>
+    public const int FreezeNoticeSeconds = 60;
+
+    private DateTime? _freezeSaidFor;
+
+    /// <summary>When the client stopped writing, once it has been silent <see cref="FreezeNoticeSeconds"/> in flight.</summary>
+    public DateTime? FreezeSinceUtc => _hangWatch.StalledSinceUtc is { } since && Guard.FlightActive
+                                       && (DateTime.UtcNow - since).TotalSeconds >= FreezeNoticeSeconds ? since : null;
+
+    /// <summary>Said once per freeze, a minute in: until now the pilot heard nothing until the client caught up,
+    /// sometimes half an hour later and after the landing it should have measured.</summary>
+    private void SayClientFreeze()
+    {
+        if (FreezeSinceUtc is not { } since || _freezeSaidFor == since) return;
+        _freezeSaidFor = since;
+        Say("The FS Airlines client has stopped tracking. Keep flying: it usually catches up by itself, and FS Airlines Companion will say when it does. "
+            + "Until then it will not see what the aircraft does, including the landing.");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public FsaInFlightInput InFlight(FsaBookedFlight b, string? screenProblem)
     {
         var page = _flyingPage;
@@ -1178,6 +1200,9 @@ public sealed class FsAirlinesService : IDisposable
             brg = BearingTrue(f.Latitude, f.Longitude, destApt.Latitude, destApt.Longitude);
         }
         string? phase = _lastPhase ?? (page != null ? FsaInFlight.PhaseFromPage(page) : null) ?? b.InProgressState;
+        // a frozen client's phase is where it froze ("Cruise" on the taxi in, Andreas 2026-11-30): say so
+        if (FreezeSinceUtc is { } frozen)
+            phase = $"{phase ?? "unknown"}, but the FS Airlines client has not tracked since {frozen.ToLocalTime():HH:mm}";
         var myLive = Live.Mine;   // worked out once: the live map line and the others list must agree on who is "you"
         return new FsaInFlightInput(
             b.IsCharter ? "charter" : b.Number, b.Dep, b.Arr, phase, penalties, _warnings.ToList(),

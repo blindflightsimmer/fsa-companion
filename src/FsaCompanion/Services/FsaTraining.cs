@@ -28,6 +28,21 @@ public static class FsaTraining
     public static bool InTrainingFleet(FsaAircraft a) => a.FleetName.Contains("training", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Whether a bookable aircraft is in the training fleet, from whatever names its fleet: the fleet list's row for
+    /// the same aircraft (<paramref name="fromFleetList"/>), else its own fleet name or fleet id. Null when nothing
+    /// says (no row, no name, no known fleet id) — never guessed as "not training".
+    /// </summary>
+    public static bool? IsTrainingAircraft(FsaAircraft bookable, FsaAircraft? fromFleetList, IReadOnlyDictionary<int, string> fleetNames)
+    {
+        foreach (var a in fromFleetList is null ? new[] { bookable } : new[] { fromFleetList, bookable })
+        {
+            if (a.FleetName.Length > 0) return InTrainingFleet(a);
+            if (a.FleetId > 0 && fleetNames.TryGetValue(a.FleetId, out var n)) return n.Contains("training", StringComparison.OrdinalIgnoreCase);
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Where the pilot stands. Still in training while every flight on record is a training flight (by its two
     /// airports) and fewer than <see cref="TrainingProgress.Required"/> of them scored 100 percent — a pilot with
     /// other flights has been promoted already. <see cref="TrainingProgress.JustCompleted"/> is true when the latest

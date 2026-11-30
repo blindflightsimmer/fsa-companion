@@ -17,7 +17,9 @@ public sealed record FsaPlanEdit(string? Route, int? DepTime, int? ArrTime)
     {
         string r = FsaRouteEditParser.Normalise(route);
         bool times = ValidTime(depTime) && ValidTime(arrTime);
-        return new(r.Length is > 0 and <= FsaPlanMatch.MaxRoute ? r : null, times ? depTime : null, times ? arrTime : null);
+        // a direct-only plan ("DCT", what SimBrief makes of an empty route field) is no route to put in the schedule
+        bool real = FsaPlanMatch.IsRealRoute(r) && r.Length <= FsaPlanMatch.MaxRoute;
+        return new(real ? r : null, times ? depTime : null, times ? arrTime : null);
     }
 
     public bool IsEmpty => Route == null && DepTime == null && ArrTime == null;

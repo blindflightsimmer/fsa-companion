@@ -22,6 +22,10 @@ namespace FsaCompanion.Services;
 /// Where VATSIM UK has assigned the pilot's callsign a stand at the destination, that is the stand. It leads the
 /// In flight list; once parked, the line says which stand the aircraft is on.
 /// </para>
+/// <para>
+/// SAYINTENTIONS: while SI is running (its flight.json fresh) with the same destination, the arrival stand is the
+/// gate SI assigned — said when SI assigns it, and again if SI changes it — and VATSIM is not asked.
+/// </para>
 /// </summary>
 public sealed class StandAdvisor
 {
@@ -156,6 +160,7 @@ public sealed class StandAdvisor
             // a diversion: the stand at the old destination means nothing now
             _arrPick = null; _arrLine = null; _arrRechecked = false; _parkedOn = null;
             _arrNone = false; _arrTriedUtc = DateTime.MinValue;
+            _siApplied = null; _siWaitSaid = false;
         }
         _arrDest = dest;
         bool onGround = f.OnGround > 0.5;
@@ -163,6 +168,21 @@ public sealed class StandAdvisor
 
         if (onGround && nm <= StandPicker.AirportRadiusNm) { WatchParking(f, db, dest); if (_parkedOn != null) return; }
         else _slowSince = DateTime.MaxValue;
+
+        // SayIntentions running with this destination: its assigned gate IS the stand, and VATSIM (a different
+        // network) says nothing about who is parked where in it
+        if ((DateTime.UtcNow - _siReadUtc).TotalSeconds >= 30) { _siReadUtc = DateTime.UtcNow; _si = SayIntentionsStand.ReadActive(); }
+        if (_si is { } si && si.Destination.Equals(dest, StringComparison.OrdinalIgnoreCase))
+        {
+            SayIntentionsArrival(si, db, dest, onGround, nm);
+            return;
+        }
+        if (_siApplied != null)
+        {
+            // SI stopped (or changed destination): back to the VATSIM pick from scratch
+            _siApplied = null; _siWaitSaid = false;
+            _arrPick = null; _arrLine = null; _arrRechecked = false; _arrNone = false; _arrTriedUtc = DateTime.MinValue;
+        }
 
         if (_arrPick == null && !_arrNone && (DateTime.UtcNow - _arrTriedUtc).TotalSeconds >= 60 && (!onGround ? nm <= ArrivalPickNm : nm <= StandPicker.AirportRadiusNm && f.GroundSpeedKts > 3))
         {
@@ -175,6 +195,49 @@ public sealed class StandAdvisor
             _arrRechecked = true;
             _ = ArrivalCheckAsync(b, dest, f, first: false);
         }
+    }
+
+    private SayIntentionsArrival? _si;
+    private DateTime _siReadUtc = DateTime.MinValue;
+    /// <summary>The SI gate text the arrival line was last built from ("" = SI running, none assigned yet).</summary>
+    private string? _siApplied;
+    private bool _siWaitSaid;
+
+    private void SayIntentionsArrival(SayIntentionsArrival si, IAirportDataProvider db, string dest, bool onGround, double nm)
+    {
+        if (si.Gate.Length == 0)
+        {
+            if (_siApplied == null) { _siApplied = ""; _arrPick = null; _arrLine = $"Arrival stand at {dest}: SayIntentions has not assigned one yet."; _changed(); }
+            if (!_siWaitSaid && !onGround && nm <= ArrivalPickNm)
+            {
+                _siWaitSaid = true;
+                _say($"SayIntentions is running, so your arrival stand at {AirportWords(db, dest)} will come from SayIntentions. It will be said when it assigns one.");
+            }
+            return;
+        }
+        if (si.Gate == _siApplied) return;
+        var old = _arrPick;
+        var stand = SayIntentionsStand.Resolve(si, db.GetStands(dest), out bool byName);
+        string where = AirportWords(db, dest);
+        if (stand == null)
+        {
+            _arrPick = null;
+            _arrLine = $"Arrival stand at {dest}: SayIntentions assigned {si.Gate}, which is not in the navigation database's stand list.";
+            _say($"SayIntentions assigned {si.Gate} at {where}. That stand is not in the navigation database, so it cannot be described.");
+        }
+        else
+        {
+            _arrPick = new StandPick(stand, null);
+            string how = byName ? "" : $" (SayIntentions calls it {si.Gate}; this is the stand at its position)";
+            _arrLine = $"Arrival stand at {dest}: {stand.Describe()}, assigned by SayIntentions{how}.";
+            _say((old != null && old.Stand != stand ? "SayIntentions changed your stand. " : "")
+                 + $"SayIntentions has assigned you {stand.Identity} at {where}" + (byName ? "." : $", which it calls {si.Gate}."));
+        }
+        _arrNone = stand == null;
+        _arrRechecked = true;
+        _siApplied = si.Gate;
+        Log.Info("stands", $"arrival from SayIntentions {dest}: {si.Gate} -> {stand?.Identity ?? "not found"} ({(byName ? "name" : "position")})");
+        _changed();
     }
 
     private void WatchParking(SimConnectManager.FsaGuardData f, IAirportDataProvider db, string dest)
@@ -272,6 +335,8 @@ public sealed class StandAdvisor
         _arrTriedUtc = DateTime.MinValue;
         _parkedOn = null;
         _slowSince = DateTime.MaxValue;
+        _siApplied = null;
+        _siWaitSaid = false;
     }
 
     // ---------------- shared ----------------

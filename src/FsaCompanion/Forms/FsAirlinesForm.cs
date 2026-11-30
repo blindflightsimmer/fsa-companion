@@ -961,6 +961,10 @@ public sealed partial class FsAirlinesForm : Form
             if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan");
         }
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        // SimBrief plans a blank route direct, and nothing in the link can make it look one up: its Route Finder
+        // is a button on the page, so the pilot is told before they press Generate
+        if (!FsaPlanMatch.IsRealRoute(FsaPlanMatch.RouteInLink(url)))
+            SayResult("SimBrief opened with no route. Before Generate Flight, open Route Finder and press Find Route, or SimBrief will plan the flight direct.");
     }
 
     private Task CancelAsync() => OnceAsync("cancel", false, async () => { await CancelCoreAsync(); return true; });
@@ -1297,18 +1301,31 @@ public sealed partial class FsAirlinesForm : Form
             preferAircraftId = arrived.Id;
         }
         var aircraft = acs.Data!;
+        var fleetById = (await _svc.FleetListAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
         if (trainingAircraftOnly)
         {
-            // a training flight is flown in the training fleet (the airline's rule): only those are offered
+            // a training flight is flown in the training fleet (the airline's rule): only those are offered.
+            // getBookableAircraft does not reliably carry the fleet (Andreas, 2026-11-30: three training jets at EGLL,
+            // all refused as "not training"), so the fleet comes from the fleet list by aircraft id first.
             var names = (await _svc.FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
-            aircraft = aircraft.Where(a => names.TryGetValue(a.FleetId, out var n) && n.Contains("training", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (aircraft.Count == 0)
+            var known = new List<FsaAircraft>();
+            var training = new List<FsaAircraft>();
+            foreach (var a in aircraft)
+            {
+                bool? t = FsaTraining.IsTrainingAircraft(a, fleetById.GetValueOrDefault(a.Id), names);
+                if (t == null) continue;
+                known.Add(a);
+                if (t == true) training.Add(a);
+            }
+            if (known.Count == 0)
+                lead += "Could not tell which aircraft are in the training fleet, so all the bookable ones are listed. ";
+            else if (training.Count == 0)
             {
                 SayResult(lead + $"No training aircraft is free at {route.Dep} for {route.Number} right now.");
                 return false;
             }
+            else aircraft = training;
         }
-        var fleetById = (await _svc.FleetListAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
         if (_svc.HasLogin) await _svc.TypesAsync();
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
         using var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft",
