@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.16.1 - 30 November 2026
+- Tracker freezes: the trigger is now proven. The tracker stalled when FSA Companion pictured its hidden window to read it. Reproduced on demand: left alone it never stalled; pictured, it stalled within a few pictures every time and stayed stalled until one wake-up message was sent.
+- The wake-up message is now also sent straight after every picture, and four times a second instead of twice. Tested with 441 pictures in two minutes: the longest the tracker stood still was a fifth of a second.
+
 ## 1.16.0 - 30 November 2026
 - The update offer now shows what is new: the changes in every version newer than yours, in a list you can arrow through, before you choose Update now or Later.
 - New: Help, What's new shows the full changelog.

@@ -236,6 +236,11 @@ public static class FsaClientWindow
             g.ReleaseHdc(dc);
             LastCaptureMs = (int)(DateTime.UtcNow - LastCaptureStartUtc).TotalMilliseconds;
             CaptureInProgress = false;
+            // THIS is what stops the client's tracking: picturing its window (either kind of PrintWindow) can leave its
+            // message loop waiting for a message that is no longer there (reproduced 2026-11-30: a hidden client with
+            // nothing else touching it ran for ever, and stopped within 4 to 18 captures, every time, until one
+            // message was posted). So every capture is followed at once by the wake-up, besides the timer's.
+            KeepTracking(main);
         }
         return bmp;
     }
@@ -368,7 +373,7 @@ public static class FsaClientWindow
     // a busy window (a list loading, a dialog opening, a slow read) would delay a wake-up posted from there. This
     // timer belongs to nobody's window: it posts whatever else FSA Companion is doing, so a wait in the client can
     // never last longer than WakeEveryMs.
-    public const int WakeEveryMs = 500;
+    public const int WakeEveryMs = 250;
     private static IntPtr _wakeTarget;
     private static System.Threading.Timer? _wakeTimer;
     private static long _wakesPosted, _wakesFailed;
