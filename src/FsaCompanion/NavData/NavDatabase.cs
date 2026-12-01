@@ -102,8 +102,8 @@ public sealed class NavDatabase : IAirportDataProvider
             c.Open();
             using var cmd = c.CreateCommand();
             cmd.CommandText = @"SELECT ident, icao, name, city, country, laty, lonx, altitude, mag_var FROM airport
-                                WHERE UPPER(icao) = UPPER(@i) OR UPPER(ident) = UPPER(@i) LIMIT 1";
-            cmd.Parameters.AddWithValue("@i", icao);
+                                WHERE icao = @i OR ident = @i LIMIT 1";
+            cmd.Parameters.AddWithValue("@i", icao.Trim().ToUpperInvariant());   // idents are stored in capitals, so a plain compare uses the index
             using var r = cmd.ExecuteReader();
             if (!r.Read()) return null;
             string code = r["icao"] is string s && s.Length > 0 ? s : r["ident"]?.ToString() ?? icao;
@@ -135,9 +135,9 @@ public sealed class NavDatabase : IAirportDataProvider
                 FROM runway r
                 JOIN airport a ON a.airport_id = r.airport_id
                 JOIN runway_end re ON re.runway_end_id IN (r.primary_end_id, r.secondary_end_id)
-                WHERE UPPER(a.icao) = UPPER(@i) OR UPPER(a.ident) = UPPER(@i)
+                WHERE a.icao = @i OR a.ident = @i
                 ORDER BY re.name";
-            cmd.Parameters.AddWithValue("@i", icao);
+            cmd.Parameters.AddWithValue("@i", icao.Trim().ToUpperInvariant());   // idents are stored in capitals, so a plain compare uses the index
             using var rd = cmd.ExecuteReader();
             while (rd.Read())
             {
@@ -207,10 +207,10 @@ public sealed class NavDatabase : IAirportDataProvider
             using var cmd = c.CreateCommand();
             cmd.CommandText = @"SELECT p.type, p.name, p.number, p.suffix, p.heading, p.laty, p.lonx, p.radius, p.has_jetway, p.airline_codes
                                 FROM parking p JOIN airport a ON a.airport_id = p.airport_id
-                                WHERE a.airport_id = (SELECT airport_id FROM airport WHERE UPPER(icao) = UPPER(@i) OR UPPER(ident) = UPPER(@i)
-                                                      ORDER BY (UPPER(ident) = UPPER(@i)) DESC LIMIT 1)
+                                WHERE a.airport_id = (SELECT airport_id FROM airport WHERE icao = @i OR ident = @i
+                                                      ORDER BY (ident = @i) DESC LIMIT 1)
                                 ORDER BY p.name, p.number, p.suffix";
-            cmd.Parameters.AddWithValue("@i", icao);
+            cmd.Parameters.AddWithValue("@i", icao.Trim().ToUpperInvariant());   // idents are stored in capitals, so a plain compare uses the index
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {

@@ -95,9 +95,12 @@ public sealed partial class FsAirlinesForm
             var busy = _svc.Vatsim.BusyAirportsAsync(refresh);
             _allEvents = await events;
             var busiest = await busy;
+            var shownBusy = busiest ?? new();
+            // the airport names come from the navigation database: read them away from the window's thread
+            var busyLines = await Task.Run(() => shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel)).ToList());
             if (IsDisposed) return;
-            _shownBusy = busiest ?? new();
-            _busyList.SetLines(_shownBusy.Count > 0 ? _shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel)).ToList()
+            _shownBusy = shownBusy;
+            _busyList.SetLines(_shownBusy.Count > 0 ? busyLines
                 : new List<string> { busiest == null ? "VATSIM's live traffic could not be read." : "Nobody is flying on VATSIM right now." });
             _busyList.AccessibleName = $"Busiest airports on VATSIM now, {_shownBusy.Count}";
             if (_shownBusy.Count > 0 && _busyList.SelectedIndex < 0) _busyList.SelectedIndex = 0;
@@ -121,9 +124,17 @@ public sealed partial class FsAirlinesForm
             served = routes == null ? null : new HashSet<string>(routes.SelectMany(r => new[] { r.Dep, r.Arr }), StringComparer.OrdinalIgnoreCase);
         }
         var now = DateTime.UtcNow;
-        _shownEvents = VatsimEvents.Filter(_allEvents, now, (VatsimEventWhen)Math.Max(0, _eventWhen.SelectedIndex), served);
-        if (IsDisposed) return;
-        _eventList.SetLines(_shownEvents.Count > 0 ? _shownEvents.Select(e => VatsimEvents.Describe(e, now, AirportLabel)).ToList()
+        var all = _allEvents;
+        var when = (VatsimEventWhen)Math.Max(0, _eventWhen.SelectedIndex);
+        // the airport names come from the navigation database: read them away from the window's thread
+        var (shown, lines) = await Task.Run(() =>
+        {
+            var list = VatsimEvents.Filter(all, now, when, served);
+            return (list, list.Select(e => VatsimEvents.Describe(e, now, AirportLabel)).ToList());
+        });
+        if (run != _eventsShowRun || IsDisposed) return;
+        _shownEvents = shown;
+        _eventList.SetLines(_shownEvents.Count > 0 ? lines
             : new List<string> { "No events for this choice. Try Next 7 days or Any airport." });
         _eventList.AccessibleName = $"VATSIM events, {_shownEvents.Count}";
         if (_shownEvents.Count > 0) _eventList.SelectedIndex = 0;

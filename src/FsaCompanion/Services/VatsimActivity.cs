@@ -49,8 +49,8 @@ public sealed class VatsimActivity
         if (!refresh && _events.events != null && DateTime.UtcNow - _events.at < EventsTtl) return _events.events;
         try
         {
-            string json = await _http.GetStringAsync(EventsUrl);
-            var list = VatsimEvents.Parse(json);
+            // download and parse away from the window's thread, so the tab never freezes while it reads
+            var list = await Task.Run(async () => VatsimEvents.Parse(await _http.GetStringAsync(EventsUrl).ConfigureAwait(false)));
             _events = (DateTime.UtcNow, list);
             return list;
         }
@@ -62,9 +62,15 @@ public sealed class VatsimActivity
         if (!refresh && _busy.busy != null && DateTime.UtcNow - _busy.at < TrafficTtl) return _busy.busy;
         try
         {
-            await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl);
-            using var doc = await JsonDocument.ParseAsync(stream);
-            var list = VatsimTraffic.Busiest(doc.RootElement, airportAt: AirportAt);
+            // the live feed is several megabytes and every pilot on the ground is checked against the navigation
+            // database: all of it away from the window's thread, or the tab freezes for seconds while it reads
+            var airportAt = AirportAt;
+            var list = await Task.Run(async () =>
+            {
+                await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl).ConfigureAwait(false);
+                using var doc = await JsonDocument.ParseAsync(stream).ConfigureAwait(false);
+                return VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt);
+            });
             _busy = (DateTime.UtcNow, list);
             return list;
         }
@@ -188,6 +194,13 @@ public static class VatsimTraffic
             if (!(p.TryGetProperty("latitude", out var la) && la.TryGetDouble(out double lat)
                   && p.TryGetProperty("longitude", out var lo) && lo.TryGetDouble(out double lon))) return false;
             return airportAt(dep.ToUpperInvariant()) is { } at && FsaLiveFlights.DistanceNm(lat, lon, at.lat, at.lon) > 10;
+        }
+        // each airport is looked up once, not once per pilot waiting there (hundreds at a busy hub)
+        if (airportAt != null)
+        {
+            var lookup = airportAt;
+            var seen = new Dictionary<string, (double lat, double lon)?>(StringComparer.OrdinalIgnoreCase);
+            airportAt = icao => seen.TryGetValue(icao, out var at) ? at : seen[icao] = lookup(icao);
         }
         var dep = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var arr = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

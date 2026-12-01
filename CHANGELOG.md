@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.24.3 - 1 December 2026
+- The VATSIM tab no longer freezes the app while it first reads VATSIM: the live traffic and events are now read in the background, and airport lookups are much faster everywhere.
+
 ## 1.24.2 - 1 December 2026
 - New: Fly this challenge (Enter, or Alt+L, on a challenge) takes you through it step by step: where from (where you are, or an airport you type), where to (a route challenge's routes, the places still to visit with whether a scheduled flight goes there, or an airport you type for a country or continent challenge), then the scheduled flight, or a charter or a new schedule route when there is none. You are moved to your departure, and an aircraft moved there when none is free, each with the cost first; the aircraft list starts on a type the challenge needs.
 - Challenges read your flights again after each flight, so a place you have just flown to counts and is not offered again.
