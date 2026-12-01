@@ -1,4 +1,4 @@
-# Every night: the previous day's real-world departures (OpenSky Network) for a share of BVI's airports, published
+# Every day at 13:30 UTC: the previous day's real-world departures (OpenSky Network) for a share of BVI's airports, published
 # as realworld-routes.json on the realworld-data branch, which FSA Companion downloads for Where to fly next.
 # Needs the repository secrets OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET (an OpenSky API client) and FSA_API_KEY
 # (already set for releases). Without the OpenSky ones it does nothing.
@@ -6,7 +6,8 @@ name: Real-world routes
 
 on:
   schedule:
-    - cron: "30 3 * * *"
+    # OpenSky's daily credits come back 24 hours after they were used, not at midnight: one run a day at a fixed time
+    - cron: "30 13 * * *"
   workflow_dispatch:
 
 permissions:

@@ -1,7 +1,7 @@
 """Nightly real-world routes for FSA Companion's Where to fly next (FsaRealWorldRoutes reads the output).
 
-Run by .github/workflows/realworld-routes.yml. For a share of the airports BVI virtual flies from (all of them over
-a week), it reads the previous day's departures from the OpenSky Network, keeps airline flights only (an ICAO
+Run daily by .github/workflows/realworld-routes.yml. For a share of the airports BVI virtual flies from (all of them
+over 5 days), it reads the previous day's departures from the OpenSky Network, keeps airline flights only (an ICAO
 airline callsign: three letters then a digit), counts them per destination with their aircraft types, and writes
 one JSON file. Callsigns are dropped: no airline is ever named. Airports not read tonight keep their last data.
 
@@ -33,7 +33,7 @@ AIRCRAFT_DB_URLS = [
 ]
 FSA_ENDPOINT = "https://www.fsairlines.net/va_interface2.php"
 VA_ID = 47011
-NIGHTS = 7                      # every airport refreshed within a week
+NIGHTS = 5                      # every airport refreshed within 5 days: about 108 a run at ~30 OpenSky credits each, of 4,000 a day
 AIRLINE_CALLSIGN = re.compile(r"^[A-Z]{3}\d")
 UA = {"User-Agent": "FSACompanion-realworld"}
 
