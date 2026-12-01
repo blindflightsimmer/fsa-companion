@@ -173,10 +173,33 @@ public static class FsaInFlight
         {
             if (line.Text.Contains(':') && FsaPageBuilder.KnownLabels.Contains(line.Label, StringComparer.OrdinalIgnoreCase)) continue;
             string text = CleanPenalty(line.Text);
-            if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase)) continue;
+            if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase) || IsRecordedEvent(text)) continue;
             if (!result.Contains(text, StringComparer.OrdinalIgnoreCase)) result.Add(text);
         }
         return result;
+    }
+
+    /// <summary>
+    /// A line the client lists under "Penalties/Events" that is a record, not a penalty: "Landing VS: -300" is put
+    /// there on every landing. It costs nothing: in 2,900 of BVI's flight reports it never once appears among the
+    /// reasons the rating went down, where the penalty is "Hard landing" (listed apart, above 600 feet per minute).
+    /// Calling it a penalty told pilots a gentle landing had been marked down; its figure is the touchdown line's.
+    /// </summary>
+    internal static bool IsRecordedEvent(string text) => LandingVs.IsMatch(text);
+
+    private static readonly Regex LandingVs = new(@"^Landing\s*V/?S\b\s*:?\s*(?<v>[-+]?\s*\d+)?",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>The touchdown rate the client's Flying page lists ("Landing VS: -300"), or null.</summary>
+    public static int? LandingVsFromPage(FsaPage page)
+    {
+        foreach (var line in page.Lines)
+        {
+            var m = LandingVs.Match(CleanPenalty(line.Text));
+            if (m.Success && m.Groups["v"].Success && int.TryParse(m.Groups["v"].Value.Replace(" ", ""), System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out int vs)) return vs;
+        }
+        return null;
     }
 
     internal static string CleanPenalty(string text) => Regex.Replace(text.Replace("(in red)", ""), @"\s{2,}", " ").Trim().TrimEnd('.');

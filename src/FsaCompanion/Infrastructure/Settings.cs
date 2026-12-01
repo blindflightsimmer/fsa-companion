@@ -56,8 +56,17 @@ public class UserSettings
     /// <summary>"ScreenReader" or "SAPI" (Windows speech).</summary>
     public string AnnouncementMode { get; set; } = "ScreenReader";
 
-    /// <summary>Ctrl+Alt+Shift+A shows the window and Ctrl+Alt+Shift+S speaks the status, from any program.</summary>
+    /// <summary>The two global hotkeys (show the window, speak the status), from any program; their keys below.</summary>
     public bool GlobalHotkeys { get; set; } = true;
+
+    /// <summary>The global hotkeys' modifier keys, one of <see cref="HotkeyChoice.ModifierNames"/>.</summary>
+    public string HotkeyModifiers { get; set; } = HotkeyChoice.DefaultModifiers;
+
+    /// <summary>The key that, with <see cref="HotkeyModifiers"/>, shows the window.</summary>
+    public string ShowWindowHotkey { get; set; } = HotkeyChoice.DefaultShowKey;
+
+    /// <summary>The key that, with <see cref="HotkeyModifiers"/>, speaks the status.</summary>
+    public string StatusHotkey { get; set; } = HotkeyChoice.DefaultStatusKey;
 
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;

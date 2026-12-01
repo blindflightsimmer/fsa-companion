@@ -1297,6 +1297,8 @@ public sealed class FsAirlinesService : IDisposable
         var page = _flyingPage;
         var screenPenalties = page != null ? FsaInFlight.PenaltiesFromPage(page) : new List<string>();
         var penalties = screenPenalties.Count > 0 ? screenPenalties : _logPenalties.ToList();
+        // the touchdown from the log; the Flying page's "Landing VS" (a record, not a penalty) when the log has none
+        int? touchdown = _touchdownFpm ?? (page != null ? FsaInFlight.LandingVsFromPage(page) : null);
         var db = _airports();
         string dest = CurrentDestination(b);
         var destApt = db?.GetAirport(dest);
@@ -1317,8 +1319,8 @@ public sealed class FsAirlinesService : IDisposable
             b.IsCharter ? "charter" : b.Number, b.Dep, b.Arr, phase, penalties, _warnings.ToList(),
             dest, AirportName(db, dest), dist, brg,
             fresh ? f.FuelLbs * 0.45359237 : null, fresh ? f.SimRate : null, Guard.MaxSimRate,
-            _touchdownFpm, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
-            FsaPolicy.Check(_touchdownFpm, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
+            touchdown, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
+            FsaPolicy.Check(touchdown, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
             Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
             Stands.ArrivalLine, Weather: DestinationWeatherLine);

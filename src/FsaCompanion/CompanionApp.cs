@@ -204,7 +204,7 @@ internal sealed class CompanionApp
         _hotkeys = new GlobalHotkeys();
         _hotkeys.ShowPressed += () => _form.BringForward();
         _hotkeys.StatusPressed += () => _ = AnnounceStatusAsync();
-        var taken = _hotkeys.Register();
+        var taken = _hotkeys.Register(SettingsManager.Current);
         if (announceProblems && taken.Count > 0)
             _announcer.AnnounceWithQueue($"{string.Join(" and ", taken)} {(taken.Count == 1 ? "is" : "are")} already used by another program, so FSA Companion cannot use {(taken.Count == 1 ? "it" : "them")}.");
     }
@@ -222,7 +222,7 @@ internal sealed class CompanionApp
         _service.Refresh();
     }
 
-    /// <summary>Ctrl+Alt+Shift+S: one sentence — client state, its page, the flight's phase and penalties, the booked flight.</summary>
+    /// <summary>The status hotkey (Ctrl+Alt+Shift+S by default): one sentence — client state, its page, the flight's phase and penalties, the booked flight.</summary>
     private async Task AnnounceStatusAsync()
     {
         var parts = new List<string>

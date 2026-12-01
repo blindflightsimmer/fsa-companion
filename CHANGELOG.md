@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.17.0 - 1 December 2026
+- The briefing's route is now called "FS Airlines route", because it is FS Airlines' own and does not follow SimBrief. The line after it is your latest SimBrief route, read again when the flight is refreshed and when you come back to the window, so a route you choose in SimBrief after booking shows up.
+- "Landing VS" is no longer called a penalty. The tracker lists it under Penalties/Events on every landing, but it costs nothing: FS Airlines only marks a landing down as "Hard landing", above 600 feet per minute. It is no longer announced as "FS Airlines penalty" or counted in the penalties; its figure is in the Touchdown line.
+- The global hotkeys can now be changed: Settings, General tab. Choose the modifier keys (Ctrl+Alt+Shift, Ctrl+Alt, Ctrl+Shift or Alt+Shift) and the key for each. The standard keys stay Ctrl+Alt+Shift+A and S.
+
 ## 1.16.1 - 30 November 2026
 - Tracker freezes: the trigger is now proven. The tracker stalled when FSA Companion pictured its hidden window to read it. Reproduced on demand: left alone it never stalled; pictured, it stalled within a few pictures every time and stayed stalled until one wake-up message was sent.
 - The wake-up message is now also sent straight after every picture, and four times a second instead of twice. Tested with 441 pictures in two minutes: the longest the tracker stood still was a fifth of a second.

@@ -71,7 +71,7 @@ Each of these can be turned off in [Settings](#fs-airlines-tab).
 
 ## The keys
 
-These work from any program, including the simulator:
+These work from any program, including the simulator. They are the standard keys; you can choose others on the [General tab](#general-tab) of Settings:
 
 | Key | What it does |
 |---|---|
@@ -211,7 +211,7 @@ Once a flight is booked, the Flight tab shows:
 
 - **Booked flight**: the route, times, aircraft and registration, the suggested departure stand (see [Stand suggestions](#stand-suggestions)), passengers, cargo and any packages on board.
 - **Ready list**: what still needs doing before Fly!, one line each. It says whether you are at the departure airport, whether the simulator's aircraft, fuel and weights match the booking, whether your SimBrief plan matches the booking (airports, aircraft type, passengers and cargo), and whether the FSAirlines client is open. Its name tells you how many things there are to check.
-- **Briefing**, from the FS Airlines website: estimated fuel, passengers by class, weights, and the destination's frequencies and runways.
+- **Briefing**, from the FS Airlines website: estimated fuel, passengers by class, weights, and the destination's frequencies and runways. Its route is FS Airlines' own, so it is called **FS Airlines route** and does not change when you plan in SimBrief. If your SimBrief username is set, the line after it is your latest SimBrief route, for example *"SimBrief route: BAKUR UN546 STU"*, or *"direct"*, or a note that your latest plan is for other airports. It is read again each time the flight is refreshed and when you come back to the window, so a plan you have just made shows up.
 
 The buttons are:
 
@@ -424,7 +424,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 ### General tab
 
 - **Speech output**: your screen reader, or Windows speech.
-- **Use the global hotkeys**: Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S.
+- **Use the global hotkeys**: on by default. Below it, choose the **Hotkey modifier keys** (Ctrl+Alt+Shift, Ctrl+Alt, Ctrl+Shift or Alt+Shift) and the **Key that shows this window** and **Key that speaks the status** (a letter, a number or F1 to F12). The standard keys are Ctrl+Alt+Shift+A and Ctrl+Alt+Shift+S, which are least likely to clash with the simulator, MSFS Blind Assist or your screen reader. On some keyboards Ctrl+Alt is the AltGr key, so a Ctrl+Alt hotkey can stop you typing a character. If another program already uses a key you chose, FSA Companion tells you.
 - **Check for a new version when FSA Companion starts**: on by default. The offer lists what is new; **Help, What's new** shows the whole changelog at any time. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, other pilots' reports and landing achievements as their flights come in, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).
 - **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
@@ -459,7 +459,7 @@ Without it, everything else works normally. If your database is somewhere unusua
 - **The website tabs say to sign in.** Enter your username and password on the FS Airlines tab of Settings and press Test connection and sign-in.
 - **"FS Airlines has used up FSA Companion's shared allowance for now."** Every copy shares the airline's key, and its daily allowance has run out. The tabs keep showing what was last fetched, booking, flight tracking and the penalty guard still work, and FSA Companion tries again by itself every half hour. Closing FSA Companion while you are not using it helps the allowance last.
 - **"FS Airlines refused the airline's key."** The key has been replaced or is for another airline. Ask the airline for a new developer key and enter it in Settings.
-- **No penalty warnings.** They need the simulator. Ctrl+Alt+Shift+S says whether it is connected.
+- **No penalty warnings.** They need the simulator. The status hotkey (Ctrl+Alt+Shift+S unless you changed it) says whether it is connected.
 - **"SimBrief does not know that username."** Check your SimBrief username in Settings: it is the name you sign in to SimBrief with, not your email address.
 - **An update did not install.** The file update.log in the log folder says what happened. You can always download the new zip and extract it over the old folder.
 - **Something else seems wrong.** Choose **File, Open the log folder** and send the file companion.log to whoever helps you. Your key and password are never written to it. All of FSA Companion's files live in %APPDATA%\FSACompanion.

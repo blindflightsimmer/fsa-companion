@@ -200,7 +200,7 @@ public sealed partial class FsAirlinesForm
         catch (Exception ex) { Log.Warn("App", $"open {target}: {ex.Message}"); }
     }
 
-    /// <summary>Ctrl+Alt+Shift+A: restore and focus the window from any program.</summary>
+    /// <summary>The show-window hotkey (Ctrl+Alt+Shift+A by default): restore and focus the window from any program.</summary>
     public void BringForward()
     {
         if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, SW_RESTORE);

@@ -255,6 +255,23 @@ public sealed partial class FsAirlinesForm
     private SimBriefPlan? _readyPlan;
     private DateTime _readyPlanAt = DateTime.MinValue;
 
+    /// <summary>How long a fetched SimBrief plan is reused: short, so a plan made a moment ago shows on the next look.</summary>
+    private const int PlanMaxAgeSeconds = 15;
+
+    /// <summary>The pilot's latest SimBrief plan, read again when older than <see cref="PlanMaxAgeSeconds"/>; null
+    /// with no username or when SimBrief could not be read. Shared by the briefing's route and the ready list.</summary>
+    private async Task<SimBriefPlan?> LatestPlanAsync()
+    {
+        if (Settings.SimBriefUsername.Trim().Length == 0) return null;
+        if (_readyPlan == null || (DateTime.UtcNow - _readyPlanAt).TotalSeconds > PlanMaxAgeSeconds)
+        {
+            var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+            _readyPlan = plan;
+            _readyPlanAt = DateTime.UtcNow;
+        }
+        return _readyPlan;
+    }
+
     /// <summary>
     /// What still needs doing before Fly!, one line each: where the pilot is, the simulator against the booking
     /// (the ready check's own rules), the SimBrief plan against the booking, and the client. Unlike the check at
@@ -292,12 +309,8 @@ public sealed partial class FsAirlinesForm
         else { lines.AddRange(sim); toCheck += sim.Count; }
         if (Settings.SimBriefUsername.Trim().Length > 0)
         {
-            if (_readyPlan == null || (DateTime.UtcNow - _readyPlanAt).TotalSeconds > 60)
-            {
-                var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
-                _readyPlan = plan;
-                _readyPlanAt = DateTime.UtcNow;
-            }
+            await LatestPlanAsync();
+            if (IsDisposed || _svc.Booked != b) return;
             if (_readyPlan == null) lines.Add("Your SimBrief plan could not be read.");
             else
             {

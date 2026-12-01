@@ -8,7 +8,7 @@ using FsaCompanion.Services;
 namespace FsaCompanion.Forms;
 
 /// <summary>
-/// FSA Companion's main window (Ctrl+Alt+Shift+A from anywhere). The Flight tab follows the flight (book, get
+/// FSA Companion's main window (its show-window hotkey from anywhere). The Flight tab follows the flight (book, get
 /// ready, fly, debrief — see FsAirlinesForm.Flight.cs); Packages, Fleet and Logbook are for browsing, and their
 /// booking buttons all lead back to the Flight tab. What the older tab notes below call tabs:
 /// <list type="bullet">
@@ -65,7 +65,12 @@ public sealed partial class FsAirlinesForm : Form
         _tabs.SelectedIndexChanged += async (_, _) => { UpdateLiveWatch(); await OnTabShownAsync(); };
         _poll.Tick += async (_, _) => await PollClientAsync();
         Shown += async (_, _) => { _poll.Start(); await OnTabShownAsync(); };
-        Activated += async (_, _) => { if (_tabs.SelectedIndex == FlightTab && FlightIsStale) await RefreshFlightAsync(); };
+        Activated += async (_, _) =>
+        {
+            if (_tabs.SelectedIndex != FlightTab) return;
+            if (FlightIsStale) await RefreshFlightAsync();
+            else await RefreshSimBriefViewsAsync();
+        };
         FormClosed += (_, _) => { _poll.Stop(); _poll.Dispose(); _flightRefreshTimer.Dispose(); };
         // closing mid-flight leaves the tracker with nobody to keep it tracking (FsaClientWindow.KeepTracking): ask first
         FormClosing += (_, e) =>
@@ -846,14 +851,30 @@ public sealed partial class FsAirlinesForm : Form
             await LoadReadyListAsync();
             return;
         }
-        var lines = new List<string>();
-        foreach (var section in briefing.Sections)
-        {
-            lines.Add(section.Heading + ":");
-            lines.AddRange(section.Lines);
-        }
-        _briefingList.SetLines(lines);
+        var plan = await LatestPlanAsync();
+        if (IsDisposed || _briefing != briefing) return;
+        ShowBriefingLines(briefing, plan);
+        await LoadReadyListAsync();
+    }
+
+    private void ShowBriefingLines(FsaBriefing briefing, SimBriefPlan? plan)
+    {
+        var b = _svc.Booked;
+        _briefingList.SetLines(b == null
+            ? FsaPlanMatch.BriefingLines(briefing, null, "", "")
+            : FsaPlanMatch.BriefingLines(briefing, plan, b.Dep, b.Arr));
         _briefingList.AccessibleName = $"Briefing, {briefing.Sections.Count} sections";
+    }
+
+    /// <summary>Back in the window after planning in SimBrief (the flight itself not due a re-read yet): the
+    /// SimBrief route in the briefing and the ready list's plan check are read again.</summary>
+    private async Task RefreshSimBriefViewsAsync()
+    {
+        if (_briefing is not { } br || _svc.Booked is not { } b || Settings.SimBriefUsername.Trim().Length == 0) return;
+        if ((DateTime.UtcNow - _readyPlanAt).TotalSeconds <= PlanMaxAgeSeconds) return;
+        var plan = await LatestPlanAsync();
+        if (IsDisposed || _briefing != br || _svc.Booked != b) return;
+        ShowBriefingLines(br, plan);
         await LoadReadyListAsync();
     }
 

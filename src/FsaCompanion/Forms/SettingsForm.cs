@@ -16,9 +16,12 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _speech = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, AccessibleName = "Speech output" };
     private readonly CheckBox _hotkeys = new()
     {
-        Text = "Use the global hotkeys: Ctrl+Alt+Shift+A shows this window, Ctrl+Alt+Shift+S speaks the status",
+        Text = "Use the global hotkeys: one shows this window, one speaks the status, from any program",
         AutoSize = true, FlatStyle = FlatStyle.System,
     };
+    private readonly ComboBox _hotkeyMods = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, AccessibleName = "Hotkey modifier keys" };
+    private readonly ComboBox _showKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that shows this window" };
+    private readonly ComboBox _statusKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that speaks the status" };
     private readonly CheckBox _updates = new() { Text = "Check for a new version when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location and who leads the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _liveNotices = new() { Text = "Say when another pilot of the airline starts a flight or lands", AutoSize = true, FlatStyle = FlatStyle.System };
@@ -62,6 +65,12 @@ public sealed class SettingsForm : Form
         _speech.Items.AddRange(new object[] { "Screen reader (NVDA, JAWS and others)", "Windows speech" });
         _speech.SelectedIndex = _settings.AnnouncementMode == "SAPI" ? 1 : 0;
         _hotkeys.Checked = _settings.GlobalHotkeys;
+        _hotkeyMods.Items.AddRange(HotkeyChoice.ModifierNames);
+        _hotkeyMods.SelectedItem = HotkeyChoice.Modifiers(_settings.HotkeyModifiers);
+        _showKey.Items.AddRange(HotkeyChoice.KeyNames);
+        _showKey.SelectedItem = HotkeyChoice.Key(_settings.ShowWindowHotkey, HotkeyChoice.DefaultShowKey);
+        _statusKey.Items.AddRange(HotkeyChoice.KeyNames);
+        _statusKey.SelectedItem = HotkeyChoice.Key(_settings.StatusHotkey, HotkeyChoice.DefaultStatusKey);
         _updates.Checked = _settings.CheckForUpdates;
         _welcome.Checked = _settings.SpeakWelcome;
         _competition.Checked = _settings.SpeakCompetitionNews;
@@ -84,6 +93,14 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(L("Speech output:"));
         flow.Controls.Add(_speech);
         flow.Controls.Add(_hotkeys);
+        flow.Controls.Add(L("Hotkey modifier keys. Ctrl+Alt+Shift is least likely to clash with the simulator, MSFS Blind " +
+                            "Assist or your screen reader. On some keyboards Ctrl+Alt is the AltGr key, so a Ctrl+Alt " +
+                            "hotkey can stop you typing a character."));
+        flow.Controls.Add(_hotkeyMods);
+        flow.Controls.Add(L("Key that shows this window:"));
+        flow.Controls.Add(_showKey);
+        flow.Controls.Add(L("Key that speaks the status:"));
+        flow.Controls.Add(_statusKey);
         flow.Controls.Add(_updates);
         flow.Controls.Add(_welcome);
         flow.Controls.Add(_competition);
@@ -128,7 +145,16 @@ public sealed class SettingsForm : Form
             focus?.Focus();
             return;
         }
+        if (_hotkeys.Checked && Equals(_showKey.SelectedItem, _statusKey.SelectedItem))
+        {
+            MessageBox.Show(this, "The two hotkeys need different keys.", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _statusKey.Focus();
+            return;
+        }
         _fsa.ApplyTo(_settings);
+        _settings.HotkeyModifiers = HotkeyChoice.Modifiers(_hotkeyMods.SelectedItem as string);
+        _settings.ShowWindowHotkey = HotkeyChoice.Key(_showKey.SelectedItem as string, HotkeyChoice.DefaultShowKey);
+        _settings.StatusHotkey = HotkeyChoice.Key(_statusKey.SelectedItem as string, HotkeyChoice.DefaultStatusKey);
         _settings.AnnouncementMode = _speech.SelectedIndex == 1 ? "SAPI" : "ScreenReader";
         _settings.GlobalHotkeys = _hotkeys.Checked;
         _settings.CheckForUpdates = _updates.Checked;

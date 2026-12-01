@@ -85,6 +85,43 @@ public static class FsaPlanMatch
         return head + "?" + string.Join("&", pairs);
     }
 
+    /// <summary>
+    /// The briefing as list lines, with its route made plain. The website's route is FS Airlines' own (the
+    /// schedule's) and never follows SimBrief, so it is named "FS Airlines route", and the pilot's latest SimBrief
+    /// route follows it: a route chosen in SimBrief after booking used to look ignored. With no plan (no username,
+    /// or SimBrief not reached) the briefing reads as before apart from that name.
+    /// </summary>
+    public static List<string> BriefingLines(FsaBriefing briefing, SimBriefPlan? plan, string dep, string arr)
+    {
+        var lines = new List<string>();
+        foreach (var section in briefing.Sections)
+        {
+            lines.Add(section.Heading + ":");
+            bool isRoute = section.Heading == "Route", placed = false;
+            foreach (var line in section.Lines)
+            {
+                if (isRoute && !placed && line.StartsWith("Route: ", StringComparison.Ordinal))
+                {
+                    lines.Add("FS Airlines route: " + line["Route: ".Length..]);
+                    if (SimBriefRouteLine(plan, dep, arr) is { } sb) lines.Add(sb);
+                    placed = true;
+                }
+                else lines.Add(line);
+            }
+            if (isRoute && !placed && SimBriefRouteLine(plan, dep, arr) is { } last) lines.Add(last);
+        }
+        return lines;
+    }
+
+    /// <summary>The pilot's latest SimBrief route for this flight, or why it is not this flight's; null with no plan.</summary>
+    public static string? SimBriefRouteLine(SimBriefPlan? plan, string dep, string arr)
+    {
+        if (plan == null) return null;
+        if (!Same(plan.Origin, dep) || !Same(plan.Destination, arr))
+            return $"SimBrief route: your latest SimBrief plan is for {plan.Origin} to {plan.Destination}, not this flight";
+        return "SimBrief route: " + (IsRealRoute(plan.Route) ? plan.Route.Trim() : "direct");
+    }
+
     /// <summary>A route with at least one waypoint or airway: empty, "DCT" and "DCT DCT" are not.</summary>
     public static bool IsRealRoute(string? route) =>
         (route ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

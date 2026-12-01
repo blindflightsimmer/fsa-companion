@@ -209,6 +209,21 @@ public class FsaInFlightTests
     }
 
     [Fact]
+    public void Landing_vs_is_a_record_not_a_penalty()
+    {
+        var page = new FsaPage("Flying", Array.Empty<string>(), new[]
+        {
+            new FsaLine("Penalties/Events:", 288, 300, "Penalties/Events"),
+            new FsaLine("Landing VS: -300", 306, 318, "Landing VS"),
+            new FsaLine("Hard landing (in red)", 324, 336, "Hard landing"),
+        }, Array.Empty<FsaPageControl>());
+        Assert.Equal(new[] { "Hard landing" }, FsaInFlight.PenaltiesFromPage(page));
+        Assert.Equal(-300, FsaInFlight.LandingVsFromPage(page));
+        Assert.True(FsaInFlight.IsRecordedEvent("Landing V/S: - 612"));
+        Assert.False(FsaInFlight.IsRecordedEvent("Landing lights off below FL100"));
+    }
+
+    [Fact]
     public void An_empty_penalty_list_and_figures_run_into_it_are_not_penalties()
     {
         var page = new FsaPage("Flying", Array.Empty<string>(), new[]
