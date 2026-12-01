@@ -11,7 +11,7 @@ namespace FsaCompanion.Forms;
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
-    private readonly Label _acarsHeading = Heading("ACARS messages (newest first; Enter reads one)");
+    private readonly Label _acarsHeading = Heading("ACARS messages (newest first; Enter reads one, Delete removes one)");
     private readonly DisplayListBox _acarsList = List("ACARS messages", 140);
     private readonly Label _acarsMessageHeading = Heading("Message");
     private readonly DisplayListBox _acarsMessage = List("ACARS message", 220);
@@ -44,7 +44,11 @@ public sealed partial class FsAirlinesForm
         _acarsReason.Items.AddRange(FsaAcars.DelayReasons);
         _acarsReason.SelectedIndex = 0;
         _acarsList.SelectedIndexChanged += (_, _) => { if (!_acarsRendering) ShowAcarsMessage(markRead: _acarsList.Focused); };
-        _acarsList.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; ShowAcarsMessage(markRead: true); _acarsMessage.Focus(); } };
+        _acarsList.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; ShowAcarsMessage(markRead: true); _acarsMessage.Focus(); }
+            else if (e.KeyCode == Keys.Delete) { e.Handled = e.SuppressKeyPress = true; DeleteAcarsMessage(); }
+        };
         _acarsList.GotFocus += (_, _) => ShowAcarsMessage(markRead: true);
         _acarsSend.Click += (_, _) => SendAcarsReason();
         SetAcarsVisible(false);
@@ -139,6 +143,24 @@ public sealed partial class FsAirlinesForm
             SayResult(said);
         }
         finally { _acarsRequesting = false; }
+    }
+
+    /// <summary>Delete on a message: gone from the list, the next one (or the one above, at the end) selected.</summary>
+    private void DeleteAcarsMessage()
+    {
+        if (SelectedAcars() is not { } m) return;
+        int at = _acarsList.SelectedIndex;
+        _svc.DeleteAcars(m.Id);
+        _acarsShownId = null;
+        _acarsRendering = true;
+        try
+        {
+            RenderAcarsCore();
+            if (_acarsIds.Count > 0) _acarsList.SelectedIndex = Math.Min(at, _acarsIds.Count - 1);
+        }
+        finally { _acarsRendering = false; }
+        ShowAcarsMessage(markRead: false);
+        SayResult($"{m.Title} deleted.");
     }
 
     private void SendAcarsReason()

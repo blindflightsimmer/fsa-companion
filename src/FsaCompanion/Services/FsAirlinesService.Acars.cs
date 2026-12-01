@@ -38,8 +38,8 @@ public sealed partial class FsAirlinesService
     private FsaFuelCheck? _acarsFuel;
     private static string AcarsFile => Path.Combine(AppPaths.DataFolder, "acars.json");
 
-    /// <summary>The flight's ACARS messages, newest first (empty without a flight).</summary>
-    public IReadOnlyList<FsaAcarsMessage> AcarsMessages => _acars?.Messages ?? new List<FsaAcarsMessage>();
+    /// <summary>The flight's ACARS messages, newest first, without those the pilot deleted (empty without a flight).</summary>
+    public IReadOnlyList<FsaAcarsMessage> AcarsMessages => _acars?.Messages.Where(m => !m.Hidden).ToList() ?? new List<FsaAcarsMessage>();
 
     /// <summary>The delay reason the pilot gave this flight, or null.</summary>
     public string? AcarsDelayReason => _acars?.DelayReason;
@@ -501,6 +501,17 @@ public sealed partial class FsAirlinesService
         SaveAcars();
         Log.Info("acars", $"delay reason: {reason}");
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Deletes a message from the list (the Delete key). It stays in the log, hidden, so nothing already sent is
+    /// sent again.</summary>
+    public void DeleteAcars(string messageId)
+    {
+        if (_acars?.Messages.FirstOrDefault(m => m.Id == messageId) is not { Hidden: false } m) return;
+        m.Hidden = true;
+        m.Read = true;
+        SaveAcars();
+        Log.Info("acars", $"deleted: {m.Kind} {m.Title}");
     }
 
     /// <summary>Marks a message read (the pilot opened it).</summary>

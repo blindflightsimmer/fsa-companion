@@ -379,10 +379,12 @@ public static class FsaCompetition
 
     /// <summary>
     /// What a just-uploaded flight did, in the order a pilot cares about it: the standings, the airline's goal, the
-    /// streak, personal bests, firsts, milestones.
+    /// streak, personal bests, firsts, milestones. With <paramref name="includePersonal"/> false the pilot's own firsts
+    /// and milestones are left out (the debrief gives them their own section, FsaPassport.FlightNews) and only the
+    /// airline's first flight into an airport stays.
     /// </summary>
     public static List<string> FlightNews(IReadOnlyList<FsaAirlineFlight> airline, IReadOnlyList<FsaAirlineFlight> history, FsaAirlineFlight mine,
-        DateTime nowUtc, Func<string, string> airportName)
+        DateTime nowUtc, Func<string, string> airportName, bool includePersonal = true)
     {
         var news = new List<string>();
         if (Climb(airline, mine, nowUtc) is { } climb) news.Add(climb);
@@ -393,8 +395,12 @@ public static class FsaCompetition
                              && !history.Any(f => f.Id != mine.Id && f.When is { } x && WeekKey(x) == WeekKey(nowUtc));
         if (firstThisWeek && weeks >= 2) news.Add($"That is {weeks} weeks in a row.");
         news.AddRange(PersonalBests(history, mine, nowUtc));
-        news.AddRange(Firsts(airline, history, mine, airportName));
-        news.AddRange(Milestones(history, mine));
+        if (includePersonal)
+        {
+            news.AddRange(Firsts(airline, history, mine, airportName));
+            news.AddRange(Milestones(history, mine));
+        }
+        else news.AddRange(Firsts(airline, history, mine, airportName).Where(s => s.StartsWith("The airline's first", StringComparison.Ordinal)));
         if (LandingTrend(all).FirstOrDefault() is { } trend) news.Add(trend);
         return news;
     }

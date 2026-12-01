@@ -108,10 +108,12 @@ public sealed partial class FsAirlinesForm
             bool? trainee = FsaTraining.Progress(history, routes).NeedsTraining ? await _svc.IsTraineeRankAsync() : null;
             // real-world routes (the nightly file on GitHub; none of FS Airlines' allowance): null when there is none yet
             var real = await _svc.RealWorldRoutesAsync();
+            var atc = await VatsimAtcAsync();
             var input = new FlyNextInput(here, routes, fleet, log ?? new List<FsaAirlineFlight>(), history, DateTime.UtcNow,
                 icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
                 icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying, trainee,
-                real == null ? null : (dep, arr) => real.TryGetValue(dep + ">" + arr, out var w) ? w : null);
+                real == null ? null : (dep, arr) => real.TryGetValue(dep + ">" + arr, out var w) ? w : null,
+                atc == null ? null : icao => atc.TryGetValue(icao, out var c) ? c.Words : null);
             if (RealWorldMode)
             {
                 await ShowRealWorldListAsync(input, real != null, trainee == true, here);

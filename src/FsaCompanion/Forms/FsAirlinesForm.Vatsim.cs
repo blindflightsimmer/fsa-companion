@@ -16,6 +16,9 @@ public sealed partial class FsAirlinesForm
     private readonly ComboBox _eventWhere = Combo("Event airports", 220);
     private readonly DisplayListBox _eventList = List("VATSIM events", 200);
     private readonly DisplayListBox _busyList = List("Busiest airports on VATSIM now", 170);
+    private readonly DisplayListBox _atcList = List("Airports with ATC online on VATSIM now", 170);
+    private List<VatsimAtcAirport> _shownAtc = new();
+    private Dictionary<string, VatsimAtcAirport> _atcNow = new(StringComparer.OrdinalIgnoreCase);
     private List<VatsimEvent> _shownEvents = new();
     private List<VatsimBusyAirport> _shownBusy = new();
     private List<VatsimEvent>? _allEvents;
@@ -55,6 +58,15 @@ public sealed partial class FsAirlinesForm
         busyOut.Click += async (_, _) => await SafelyAsync(() => FlySelectedBusyAsync(into: false));
         busyButtons.Controls.Add(busyInto); busyButtons.Controls.Add(busyOut);
         col.Controls.Add(busyButtons);
+        col.Controls.Add(Heading("Airports with ATC online on VATSIM now (press Enter to fly into or out of one)"));
+        col.Controls.Add(_atcList);
+        var atcButtons = Row();
+        var atcInto = new Button { Text = "Fly i&nto this ATC airport", AutoSize = true };
+        atcInto.Click += async (_, _) => await SafelyAsync(() => FlySelectedAtcAsync(into: true));
+        var atcOut = new Button { Text = "Fly o&ut of this ATC airport", AutoSize = true };
+        atcOut.Click += async (_, _) => await SafelyAsync(() => FlySelectedAtcAsync(into: false));
+        atcButtons.Controls.Add(atcInto); atcButtons.Controls.Add(atcOut);
+        col.Controls.Add(atcButtons);
         page.Controls.Add(col);
 
         _eventWhen.Items.AddRange(new object[] { "On now", "Next 24 hours", "Next 7 days", "All upcoming" });
@@ -77,6 +89,13 @@ public sealed partial class FsAirlinesForm
             if (SelectedBusy() == null) return;
             if (AskInto("airport") is bool into) await SafelyAsync(() => FlySelectedBusyAsync(into));
         };
+        _atcList.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.Handled = e.SuppressKeyPress = true;
+            if (SelectedAtc() == null) return;
+            if (AskInto("airport") is bool into) await SafelyAsync(() => FlySelectedAtcAsync(into));
+        };
         _vatsimStatus.Text = "Reading VATSIM's events and traffic...";
         return page;
     }
@@ -95,13 +114,30 @@ public sealed partial class FsAirlinesForm
             var busy = _svc.Vatsim.BusyAirportsAsync(refresh);
             _allEvents = await events;
             var busiest = await busy;
+            var atc = await _svc.Vatsim.AtcAsync();   // the same feed, already read
             var shownBusy = busiest ?? new();
+            var atcNow = atc ?? new Dictionary<string, VatsimAtcAirport>(StringComparer.OrdinalIgnoreCase);
             // the airport names come from the navigation database: read them away from the window's thread
-            var busyLines = await Task.Run(() => shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel)).ToList());
+            var (busyLines, shownAtc, atcLines) = await Task.Run(() =>
+            {
+                var bl = shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel) + (atcNow.TryGetValue(b.Icao, out var a) ? $". ATC: {a.Words}" : "")).ToList();
+                var traffic = shownBusy.ToDictionary(b => b.Icao, b => b.Total, StringComparer.OrdinalIgnoreCase);
+                // the most positions first (a fully staffed airport is the best VATSIM has to offer), then the busiest
+                var sa = atcNow.Values.OrderByDescending(a => a.Positions.Count).ThenByDescending(a => traffic.GetValueOrDefault(a.Icao))
+                    .ThenBy(a => a.Icao, StringComparer.Ordinal).ToList();
+                var al = sa.Select(a => $"{AirportLabel(a.Icao)}: {a.Words}" + (traffic.TryGetValue(a.Icao, out int n) ? $", {n} pilots departing or arriving" : "")).ToList();
+                return (bl, sa, al);
+            });
             if (IsDisposed) return;
             _shownBusy = shownBusy;
+            _atcNow = atcNow;
             _busyList.SetLines(_shownBusy.Count > 0 ? busyLines
                 : new List<string> { busiest == null ? "VATSIM's live traffic could not be read." : "Nobody is flying on VATSIM right now." });
+            _shownAtc = shownAtc;
+            _atcList.SetLines(_shownAtc.Count > 0 ? atcLines
+                : new List<string> { atc == null ? "VATSIM's live controllers could not be read." : "No airport controllers are online on VATSIM right now." });
+            _atcList.AccessibleName = $"Airports with ATC online on VATSIM now, {_shownAtc.Count}";
+            if (_shownAtc.Count > 0 && _atcList.SelectedIndex < 0) _atcList.SelectedIndex = 0;
             _busyList.AccessibleName = $"Busiest airports on VATSIM now, {_shownBusy.Count}";
             if (_shownBusy.Count > 0 && _busyList.SelectedIndex < 0) _busyList.SelectedIndex = 0;
             await ShowEventsAsync();
@@ -139,7 +175,7 @@ public sealed partial class FsAirlinesForm
         _eventList.AccessibleName = $"VATSIM events, {_shownEvents.Count}";
         if (_shownEvents.Count > 0) _eventList.SelectedIndex = 0;
         _vatsimStatus.Text = $"{_shownEvents.Count} VATSIM events" + (_eventWhere.SelectedIndex == 1 ? " at airports in our schedule" : "") +
-                             $", and the {_shownBusy.Count} busiest airports on VATSIM now. Press Enter on one to fly into or out of it.";
+                             $", the {_shownBusy.Count} busiest airports on VATSIM now, and {_shownAtc.Count} airports with ATC online. Press Enter on one to fly into or out of it.";
     }
 
     private void ShowEventDetails()
@@ -165,6 +201,16 @@ public sealed partial class FsAirlinesForm
     /// pilot chooses; then <see cref="FlyIntoAsync"/> or <see cref="FlyBetweenAsync"/>.</summary>
     private VatsimEvent? SelectedEvent() =>
         _eventList.SelectedIndex >= 0 && _eventList.SelectedIndex < _shownEvents.Count ? _shownEvents[_eventList.SelectedIndex] : null;
+
+    private VatsimAtcAirport? SelectedAtc() =>
+        _atcList.SelectedIndex >= 0 && _atcList.SelectedIndex < _shownAtc.Count ? _shownAtc[_atcList.SelectedIndex] : null;
+
+    private async Task FlySelectedAtcAsync(bool into)
+    {
+        if (SelectedAtc() is not { } a) { SayResult("Choose an airport in the list first."); return; }
+        if (into) await FlyIntoAsync(a.Icao, $"Into {AirportLabel(a.Icao)}");
+        else await FlyBetweenAsync(a.Icao, null, $"Out of {AirportLabel(a.Icao)}");
+    }
 
     private VatsimBusyAirport? SelectedBusy() =>
         _busyList.SelectedIndex >= 0 && _busyList.SelectedIndex < _shownBusy.Count ? _shownBusy[_busyList.SelectedIndex] : null;

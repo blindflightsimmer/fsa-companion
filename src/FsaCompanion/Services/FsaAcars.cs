@@ -15,6 +15,9 @@ public sealed class FsaAcarsMessage
     public bool Read { get; set; }
     public List<string>? ReplyOptions { get; set; }
     public string? Reply { get; set; }
+    /// <summary>Deleted by the pilot: no longer listed, but kept, because what was already sent is judged from the log
+    /// (a deleted load sheet must not be sent again).</summary>
+    public bool Hidden { get; set; }
 }
 
 /// <summary>A flight's ACARS messages, newest first, kept for the whole flight (ontime-style: acars.json).</summary>

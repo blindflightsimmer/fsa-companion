@@ -36,7 +36,12 @@ public sealed class VatsimActivity
     /// has landed and parked at the other end. Null: no check.</summary>
     public Func<string, (double lat, double lon)?>? AirportAt { get; set; }
     private (DateTime at, List<VatsimEvent>? events) _events;
-    private (DateTime at, List<VatsimBusyAirport>? busy) _busy;
+    private (DateTime at, List<VatsimBusyAirport>? busy, Dictionary<string, VatsimAtcAirport>? atc) _feed;
+    private Task<bool>? _feedRead;
+
+    /// <summary>Whether an ICAO code is an airport (the navigation database): how a three-letter controller callsign
+    /// ("JFK_TWR") finds its airport. Null: four-letter callsigns only.</summary>
+    public Func<string, bool>? IsAirport { get; set; }
 
     public VatsimActivity(HttpClient? http = null)
     {
@@ -59,22 +64,44 @@ public sealed class VatsimActivity
 
     public async Task<List<VatsimBusyAirport>?> BusyAirportsAsync(bool refresh = false)
     {
-        if (!refresh && _busy.busy != null && DateTime.UtcNow - _busy.at < TrafficTtl) return _busy.busy;
+        bool ok = await ReadFeedAsync(refresh);
+        return ok || !refresh ? _feed.busy : null;
+    }
+
+    /// <summary>The airports with a controller on VATSIM now (tower, ground, delivery, approach), by ICAO; null when the
+    /// feed could not be read. From the same live feed as <see cref="BusyAirportsAsync"/>, kept the same two minutes.</summary>
+    public async Task<Dictionary<string, VatsimAtcAirport>?> AtcAsync(bool refresh = false)
+    {
+        bool ok = await ReadFeedAsync(refresh);
+        return ok || !refresh ? _feed.atc : null;
+    }
+
+    /// <summary>One read of the live feed for both lists (one already under way is shared). False when it failed.</summary>
+    private Task<bool> ReadFeedAsync(bool refresh)
+    {
+        if (!refresh && _feed.busy != null && DateTime.UtcNow - _feed.at < TrafficTtl) return Task.FromResult(true);
+        if (_feedRead is { IsCompleted: false } running) return running;
+        return _feedRead = ReadFeedCoreAsync();
+    }
+
+    private async Task<bool> ReadFeedCoreAsync()
+    {
         try
         {
             // the live feed is several megabytes and every pilot on the ground is checked against the navigation
             // database: all of it away from the window's thread, or the tab freezes for seconds while it reads
             var airportAt = AirportAt;
-            var list = await Task.Run(async () =>
+            var isAirport = IsAirport;
+            var (busy, atc) = await Task.Run(async () =>
             {
                 await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl).ConfigureAwait(false);
                 using var doc = await JsonDocument.ParseAsync(stream).ConfigureAwait(false);
-                return VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt);
+                return (VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt), VatsimAtc.Parse(doc.RootElement, isAirport));
             });
-            _busy = (DateTime.UtcNow, list);
-            return list;
+            _feed = (DateTime.UtcNow, busy, atc);
+            return true;
         }
-        catch (Exception ex) { Log.Info("vatsim", $"traffic: {ex.Message}"); return refresh ? null : _busy.busy; }
+        catch (Exception ex) { Log.Info("vatsim", $"traffic: {ex.Message}"); return false; }
     }
 }
 
@@ -268,4 +295,85 @@ public static class VatsimFlights
             .ThenBy(r => r.Number, StringComparer.Ordinal)
             .ToList();
     }
+}
+
+/// <summary>An airport with controllers on VATSIM now, and which positions: "Ground", "Tower"...</summary>
+public sealed record VatsimAtcAirport(string Icao, IReadOnlyList<string> Positions)
+{
+    /// <summary>"delivery, ground and tower".</summary>
+    public string Words => VatsimAtc.Join(Positions.Select(p => p.ToLowerInvariant()).ToList());
+}
+
+/// <summary>
+/// Pure: the airports with a controller in VATSIM's live feed. Each controller's callsign names its airport and
+/// position ("EGLL_N_TWR", "KJFK_GND", or the three-letter "JFK_TWR" the US and Canada use, found as KJFK, CJFK or PJFK
+/// when that is an airport). Only the airport positions count: delivery, apron, ground, tower, departure and approach.
+/// A centre covers a whole region with no airport in its callsign, so it is never claimed for one. Observers,
+/// supervisors and ATIS are not controllers.
+/// </summary>
+public static class VatsimAtc
+{
+    private static readonly (string suffix, string name)[] Kinds =
+    {
+        ("DEL", "Delivery"), ("RMP", "Apron"), ("GND", "Ground"), ("TWR", "Tower"), ("DEP", "Departure"), ("APP", "Approach"),
+    };
+
+    public static Dictionary<string, VatsimAtcAirport> Parse(JsonElement root, Func<string, bool>? isAirport = null)
+    {
+        if (isAirport != null)
+        {
+            // each code looked up once (several controllers share an airport)
+            var lookup = isAirport;
+            var seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            isAirport = icao => seen.TryGetValue(icao, out bool known) ? known : seen[icao] = lookup(icao);
+        }
+        var found = new Dictionary<string, SortedSet<int>>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("controllers", out var cs) && cs.ValueKind == JsonValueKind.Array)
+            foreach (var c in cs.EnumerateArray())
+            {
+                if (c.TryGetProperty("facility", out var fac) && fac.TryGetInt32(out int f) && f == 0) continue;   // an observer
+                if (Str(c, "callsign") is not { } callsign || Position(callsign) is not { } kind || AirportOf(callsign, isAirport) is not { } icao) continue;
+                if (!found.TryGetValue(icao, out var set)) found[icao] = set = new SortedSet<int>();
+                set.Add(kind);
+            }
+        return found.ToDictionary(kv => kv.Key, kv => new VatsimAtcAirport(kv.Key, kv.Value.Select(i => Kinds[i].name).ToList()), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The index of the position in <see cref="Kinds"/>, from the callsign's last part; null for any other.</summary>
+    public static int? Position(string callsign)
+    {
+        int us = callsign.LastIndexOf('_');
+        if (us < 0) return null;
+        string suffix = callsign[(us + 1)..].ToUpperInvariant();
+        for (int i = 0; i < Kinds.Length; i++) if (Kinds[i].suffix == suffix) return i;
+        return null;
+    }
+
+    /// <summary>The airport a controller's callsign names: its first part, four letters, or three found with a K, C or
+    /// P in front (when <paramref name="isAirport"/> can tell). Null when it names none.</summary>
+    public static string? AirportOf(string callsign, Func<string, bool>? isAirport)
+    {
+        int us = callsign.IndexOf('_');
+        if (us <= 0) return null;
+        string head = callsign[..us].ToUpperInvariant();
+        if (!head.All(char.IsLetterOrDigit)) return null;
+        if (head.Length == 4) return isAirport == null || isAirport(head) ? head : null;
+        if (head.Length == 3 && isAirport != null)
+            foreach (char p in "KCP")
+                if (isAirport(p + head)) return p + head;
+        return null;
+    }
+
+    /// <summary>One line for an airport's ATC now: "Tower and ground online on VATSIM at Heathrow (EGLL)." or "No tower,
+    /// ground or approach online on VATSIM at Copenhagen (EKCH) right now." (a centre may still be covering it).</summary>
+    public static string Line(IReadOnlyDictionary<string, VatsimAtcAirport> atc, string icao, Func<string, string> nameOf) =>
+        atc.TryGetValue(icao, out var a)
+            ? $"{Capital(a.Words)} online on VATSIM at {nameOf(icao)}."
+            : $"No tower, ground or approach online on VATSIM at {nameOf(icao)} right now.";
+
+    public static string Join(List<string> items) =>
+        items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
+
+    private static string Capital(string s) => s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
+    private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

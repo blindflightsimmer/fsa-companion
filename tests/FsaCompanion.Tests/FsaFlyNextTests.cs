@@ -100,7 +100,7 @@ public class FsaFlyNextTests
         // every kind but Keep your streak (this pilot flew yesterday, so the week is already counted)
         // every kind but Keep your streak (this pilot flew yesterday) and Training (this pilot has flown)
         // real-world routes need the nightly file: FsaRealWorldRoutesTests covers them
-        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training or FlyNextKind.RealWorld)))
+        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training or FlyNextKind.RealWorld or FlyNextKind.AtcOnline or FlyNextKind.DustOffType)))
             Assert.True(k.ContainsKey(kind), $"{kind} missing: {dump}");
         Assert.Equal("EDDF", k[FlyNextKind.ChangeOfScenery].Route.Dep);
         Assert.DoesNotContain(opts, o => o.Aircraft.Registration == "N752BK");
@@ -119,6 +119,42 @@ public class FsaFlyNextTests
         Assert.Contains(k, p => p.Key == FlyNextKind.LandingPractice);
         Assert.Equal("LFPO", k[FlyNextKind.FlyTogether].Route.Arr);
         Assert.True(opts.Count <= FsaFlyNext.MaxOptions + FsaFlyNext.MaxElsewhere);
+    }
+
+    [Fact]
+    public void Atc_online_offers_flights_to_staffed_airports_saying_who_is_on_at_each_end()
+    {
+        var routes = Routes.Where(r => r.Id is 1 or 3 or 7).ToList();
+        var input = Input(routes: routes) with { AtcAt = icao => icao switch { "LFPO" => "ground and tower", "EKCH" => "delivery", _ => null } };
+        var atc = FsaFlyNext.Suggest(input).Where(o => o.Reasons.Any(r => r.Kind == FlyNextKind.AtcOnline)).ToList();
+        var only = Assert.Single(atc);
+        Assert.Equal("LFPO", only.Route.Arr);
+        var reason = only.Reasons.First(r => r.Kind == FlyNextKind.AtcOnline);
+        Assert.Equal("ATC online", reason.Title);
+        Assert.Equal("On VATSIM now: ground and tower at LFPO, and delivery here at EKCH.", reason.Detail);
+        // nobody at this end: said plainly, not as a warning
+        var quiet = FsaFlyNext.Suggest(Input(routes: routes) with { AtcAt = icao => icao == "LFPO" ? "tower" : null });
+        Assert.Contains(quiet.SelectMany(o => o.Reasons), r => r.Detail == "On VATSIM now: tower at LFPO. No tower, ground or approach is online here at EKCH yet.");
+        // no VATSIM data: no ATC suggestions
+        Assert.DoesNotContain(FsaFlyNext.Suggest(Input(routes: routes)).SelectMany(o => o.Reasons), r => r.Kind == FlyNextKind.AtcOnline);
+    }
+
+    [Fact]
+    public void Dust_off_a_type_the_pilot_knows_but_has_not_flown_for_two_months()
+    {
+        // the pilot's A350 flights moved back to 70 days ago, with a third so it counts as a type they know
+        var mine = Mine.Select(f => f.AircraftType == "A359" ? f with { When = Now.AddDays(-70) } : f)
+            .Append(F(910, Me, "Declan Webster", "EKCH", "EIDW", 72, type: "A359")).ToList();
+        var routes = Routes.Where(r => r.Id is 1 or 2 or 4).ToList();
+        var k = ByKind(FsaFlyNext.Suggest(Input(routes: routes, mine: mine)));
+        Assert.True(k.ContainsKey(FlyNextKind.DustOffType));
+        Assert.Equal("A359", k[FlyNextKind.DustOffType].Aircraft.Icao);
+        var reason = k[FlyNextKind.DustOffType].Reasons.First(r => r.Kind == FlyNextKind.DustOffType);
+        Assert.EndsWith("misses you.", reason.Lead);
+        Assert.Contains("You have flown it 3 times", reason.Detail);
+        Assert.Contains("but not for 2 months.", reason.Detail);
+        // flown a month ago: not rusty yet
+        Assert.DoesNotContain(FsaFlyNext.Suggest(Input(routes: routes)).SelectMany(o => o.Reasons), r => r.Kind == FlyNextKind.DustOffType);
     }
 
     [Fact]

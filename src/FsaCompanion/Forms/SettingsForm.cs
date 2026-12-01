@@ -27,6 +27,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _liveNotices = new() { Text = "Say when another pilot of the airline starts a flight or lands", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _competition = new() { Text = "Speak and show the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts, in a window as well", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _stands = new() { Text = "Suggest a stand the booked aircraft fits, at departure and on arrival", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _vatsimAtc = new() { Text = "Say which airports have ATC online on VATSIM when I book, and suggest flights to them in Where to fly next", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimStands = new() { Text = "Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _debrief = new() { Text = "After a report is filed, open the flight debrief: approach, landing, the flight, race the clock and money, with Share my flight", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly ComboBox _weightUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Weights" };
@@ -78,6 +79,7 @@ public sealed class SettingsForm : Form
         _liveNotices.Checked = _settings.SpeakLiveFlightNotices;
         _stands.Checked = _settings.SuggestStands;
         _vatsimStands.Checked = _settings.CheckVatsimStands;
+        _vatsimAtc.Checked = _settings.ShowVatsimAtc;
         _scheduleRoutes.Checked = _settings.UpdateScheduleRoutes;
         _weightUnit.Items.AddRange(new object[] { "As my FS Airlines account", "Kilograms", "Pounds" });
         _weightUnit.SelectedIndex = _settings.WeightUnit switch { "kg" => 1, "lbs" => 2, _ => 0 };
@@ -110,6 +112,7 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_liveNotices);
         flow.Controls.Add(_stands);
         flow.Controls.Add(_vatsimStands);
+        flow.Controls.Add(_vatsimAtc);
         flow.Controls.Add(_debrief);
         flow.Controls.Add(_scheduleRoutes);
         flow.Controls.Add(L("Weights (fuel, cargo, packages, the load sheet and every ACARS message). \"As my FS Airlines account\" uses the same unit as the FS Airlines client's own pages."));
@@ -168,6 +171,7 @@ public sealed class SettingsForm : Form
         _settings.SpeakLiveFlightNotices = _liveNotices.Checked;
         _settings.SuggestStands = _stands.Checked;
         _settings.CheckVatsimStands = _vatsimStands.Checked;
+        _settings.ShowVatsimAtc = _vatsimAtc.Checked;
         _settings.UpdateScheduleRoutes = _scheduleRoutes.Checked;
         _settings.WeightUnit = _weightUnit.SelectedIndex switch { 1 => "kg", 2 => "lbs", _ => "account" };
         _settings.ShowFlightDebrief = _debrief.Checked;

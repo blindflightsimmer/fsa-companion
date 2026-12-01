@@ -191,6 +191,21 @@ public sealed partial class FsAirlinesForm
             .Concat(FsaOnTimeRecord.CareerLines(_svc.OnTimeRecord())).ToList());
     }
 
+    /// <summary>The Passport, Airports visited and Aircraft types windows: the pilot's whole FS Airlines record (read
+    /// for the challenges anyway, kept ten minutes), worked out away from the window's thread.</summary>
+    private async Task ShowRecordAsync(string title, string listName, Func<IReadOnlyList<FsaAirlineFlight>, List<string>> build)
+    {
+        _reportStatus.Text = $"Reading your flights for the {title.ToLowerInvariant()}...";
+        var history = await _svc.HistoryOrEmptyAsync();
+        if (IsDisposed) return;
+        if (history == null) { SayResult("Your flights could not be read. Try again in a moment."); return; }
+        var lines = await Task.Run(() => build(history));
+        if (IsDisposed) return;
+        _reportStatus.Text = "";
+        using var dlg = new FsaNoticeDialog(title, listName, lines);
+        dlg.ShowDialog(this);
+    }
+
     // =====================================================================
     // the ready-to-fly check (before the client's Fly!)
     // =====================================================================

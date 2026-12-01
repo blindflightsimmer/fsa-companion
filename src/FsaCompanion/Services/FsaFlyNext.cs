@@ -4,7 +4,7 @@ namespace FsaCompanion.Services;
 
 /// <summary>Why a flight is suggested.</summary>
 public enum FlyNextKind { MoneyMaker, SomewhereNew, LonelyAircraft, HomesickAircraft, Favourite, LongHaulChallenge, LandingChallenge, RaceChallenge,
-    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training, RealWorld }
+    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training, RealWorld, AtcOnline, DustOffType }
 
 /// <summary>One reason: its kind, a light first line, then the facts behind it.</summary>
 public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
@@ -25,6 +25,8 @@ public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
         FlyNextKind.ChangeOfScenery => "Change of scenery",
         FlyNextKind.Training => "Training flight",
         FlyNextKind.RealWorld => "Real-world route",
+        FlyNextKind.AtcOnline => "ATC online",
+        FlyNextKind.DustOffType => "Dust off a type",
         _ => "",
     };
 
@@ -55,7 +57,8 @@ public sealed record FlyNextInput(
     IReadOnlyCollection<string>? BookedNow = null,
     IReadOnlyList<(string pilot, string arr)>? FlyingNow = null,
     bool? TraineeRank = null,
-    Func<string, string, FsaRealWorldRoute?>? RealWorld = null);
+    Func<string, string, FsaRealWorldRoute?>? RealWorld = null,
+    Func<string, string?>? AtcAt = null);
 
 /// <summary>
 /// Pure: "Where to fly next" — a short list of scheduled flights worth flying now, each with an aircraft and the
@@ -89,6 +92,14 @@ public sealed record FlyNextInput(
 /// <item><b>Fly together</b>: another of the airline's pilots is flying right now to an airport this pilot can fly
 /// to from here (FS Airlines' public Flight Monitor, no API).</item>
 /// </list>
+/// And two more:
+/// <list type="bullet">
+/// <item><b>ATC online</b>: flights from here to an airport with a controller on VATSIM right now (tower, ground,
+/// delivery, approach), those with ATC at this end too first, at most <see cref="AtcOffers"/>. Only with
+/// <see cref="FlyNextInput.AtcAt"/> (VATSIM's live feed, none of the FS Airlines allowance).</item>
+/// <item><b>Dust off a type</b>: a type the pilot has flown <see cref="DustOffMinFlights"/> or more times but not for
+/// <see cref="DustOffDays"/> days, on the best-paying flight from here with one of them free.</item>
+/// </list>
 /// Then, at the end, a few from other airports, each after a move: <b>Homesick aircraft</b> above, and <b>Change of
 /// scenery</b> — the best flight for each hour flown from the airline's busiest airports (the most departures in its
 /// log), at most <see cref="SceneryMax"/>. A pilot with no flights on record is offered the airline's <b>Training
@@ -103,7 +114,7 @@ public static class FsaFlyNext
 {
     public const int MaxOptions = 8, MaxElsewhere = 4, SceneryMax = 2, HubsConsidered = 6, MinRouteFlights = 2, LonelyDays = 7, AwayDays = 3, BaseMinFlights = 3, FavouriteMin = 4,
         RealWorldOffers = 2, FavouriteOf = 10, LongHaulMinMinutes = 360, HardLandingFpm = 250, LandingMinFlights = 5, RaceMinFlights = 3, MinCondition = 60,
-        PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5;
+        PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5, AtcOffers = 2, DustOffDays = 60, DustOffMinFlights = 3;
     public const double BaseMinShare = 0.4;
 
     /// <summary>Block time from distance: 440 knots over the distance plus 25 minutes of taxi, climb and descent.</summary>
@@ -279,6 +290,39 @@ public static class FsaFlyNext
                 if (Offer(r, a, new(FlyNextKind.RealWorld, "fly it the way the real airlines do.", FsaRealWorldRoutes.Describe(w) + typeNote))
                     && ++real >= RealWorldOffers) break;
             }
+        }
+
+        // ---- ATC online: controllers waiting at the other end, and best of all at this end too ----
+        if (x.AtcAt != null)
+        {
+            string? atcHere = x.AtcAt(here);
+            int atc = 0;
+            foreach (var (r, a, words) in fromHere.Select(p => (p.r, p.a, words: x.AtcAt(p.r.Arr))).Where(p => p.words != null)
+                         .OrderByDescending(p => Estimate(p.r)).Select(p => (p.r, p.a, p.words!)))
+            {
+                string detail = $"On VATSIM now: {words} at {r.Arr}" + (atcHere != null
+                    ? $", and {atcHere} here at {here}."
+                    : $". No tower, ground or approach is online here at {here} yet.");
+                if (Offer(r, a, new(FlyNextKind.AtcOnline, $"controllers are waiting at {Name(r.Arr)}.", detail)) && ++atc >= AtcOffers) break;
+            }
+        }
+
+        // ---- dust off a type: one the pilot knows but has not flown for a while ----
+        var rusty = x.MyHistory.Where(f => f.AircraftType.Trim().Length > 0 && f.When != null)
+            .GroupBy(f => f.AircraftType.Trim().ToUpperInvariant())
+            .Select(g => (type: g.Key, flights: g.Count(), hours: g.Sum(f => f.Hours), last: g.Max(f => f.When!.Value)))
+            .Where(t => t.flights >= DustOffMinFlights && (x.NowUtc - t.last).TotalDays >= DustOffDays)
+            .OrderByDescending(t => t.hours).ToList();
+        foreach (var t in rusty)
+        {
+            var pick = fromHere.Select(p => (p.r, a: AircraftFor(p.r, ac => ac.Icao.Equals(t.type, StringComparison.OrdinalIgnoreCase))))
+                .Where(p => p.a != null && (!options.ContainsKey(p.r.Id) || options[p.r.Id].Aircraft.Id == p.a.Id))
+                .OrderByDescending(p => Estimate(p.r, p.a)).FirstOrDefault();
+            if (pick.r == null) continue;
+            string name = FsaLiveTracker.ShortTypeName(t.type);
+            Offer(pick.r, pick.a!, new(FlyNextKind.DustOffType, $"the {name} misses you.",
+                $"You have flown it {t.flights} times, {FsaLeaderboard.Hours(t.hours)}, but not for {FsaPassport.Ago(x.NowUtc - t.last)}."));
+            break;
         }
 
         // ---- somewhere new ----

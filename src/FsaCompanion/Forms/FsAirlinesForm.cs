@@ -1413,11 +1413,31 @@ public sealed partial class FsAirlinesForm : Form
             _debriefShown = false;
             await RefreshFlightAsync();
             SayResult(lead + $"Booked {route.Number}, {route.Dep} to {route.Arr}, with {ac.Registration}." +
-                      (FsaAircraftHealth.BookedNote(ac.Registration, ac.Condition) is { } tired ? " " + tired : ""));
+                      (FsaAircraftHealth.BookedNote(ac.Registration, ac.Condition) is { } tired ? " " + tired : "") +
+                      await AtcNoteAsync(route.Dep, route.Arr));
             return true;
         }
         SayResult(lead + r.Explain() + (string.IsNullOrWhiteSpace(r.Data) ? "." : ": " + r.Data));
         return false;
+    }
+
+    /// <summary>VATSIM's airport controllers now (the setting allowing), waiting at most a few seconds for the live
+    /// feed; null when off or not read in time.</summary>
+    private async Task<Dictionary<string, VatsimAtcAirport>?> VatsimAtcAsync()
+    {
+        if (!Settings.ShowVatsimAtc) return null;
+        var read = _svc.Vatsim.AtcAsync();
+        await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(5)));
+        return read.IsCompletedSuccessfully ? read.Result : null;
+    }
+
+    /// <summary>After a booking: which of its two airports have ATC online on VATSIM now, as a notice and never a
+    /// warning (" Tower and ground online on VATSIM at Heathrow (EGLL). No tower, ground or approach online on VATSIM at
+    /// Copenhagen (EKCH) right now."); empty when the setting is off or VATSIM could not be read.</summary>
+    private async Task<string> AtcNoteAsync(string dep, string arr)
+    {
+        if (await VatsimAtcAsync() is not { } atc) return "";
+        return " " + VatsimAtc.Line(atc, dep, AirportLabel) + " " + VatsimAtc.Line(atc, arr, AirportLabel);
     }
 
     /// <summary>Where the aircraft list starts: the aircraft asked for, else the closest to the preferred type (the
@@ -1980,7 +2000,19 @@ public sealed partial class FsAirlinesForm : Form
         col.Controls.Add(_reportDetail);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadCareerAsync(); await LoadReportsAsync(); };
-        col.Controls.Add(refresh);
+        var record = Row();
+        record.Controls.Add(refresh);
+        var passport = new Button { Text = "&Passport", AutoSize = true };
+        passport.Click += async (_, _) => await ShowRecordAsync("Passport", "Countries you have flown to",
+            h => FsaPassport.PassportLines(h, FsaChallenges.CountryForCount, AirportLabel));
+        var airports = new Button { Text = "Airports &visited", AutoSize = true };
+        airports.Click += async (_, _) => await ShowRecordAsync("Airports visited", "Airports you have flown to or from",
+            h => FsaPassport.AirportLines(h, AirportLabel));
+        var types = new Button { Text = "Aircraft &types", AutoSize = true };
+        types.Click += async (_, _) => await ShowRecordAsync("Aircraft types", "Your hours on each type",
+            h => FsaPassport.TypeLines(h, DateTime.UtcNow, FsaLiveTracker.ShortTypeName));
+        record.Controls.Add(passport); record.Controls.Add(airports); record.Controls.Add(types);
+        col.Controls.Add(record);
         page.Controls.Add(col);
         _reportList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await OpenReportAsync(); } };
         _reportList.DoubleClick += async (_, _) => await OpenReportAsync();

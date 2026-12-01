@@ -129,6 +129,7 @@ public sealed partial class FsAirlinesService : IDisposable
         _sim.FsaGuardDataReceived += OnGuardFrame;
         FsaClientWindow.Driven = WantPageRead;
         Vatsim.AirportAt = icao => _airports()?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null;
+        Vatsim.IsAirport = icao => _airports() is { } db ? db.GetAirport(icao) != null : icao.Length == 4;
         Live = new FsaLiveTracker(() => Credentials().vaId, airports,
             () => Pilot is { } p ? $"{p.Name} {p.Surname}".Trim() : null,
             () => Booked is { IsCharter: false } b ? b.Number : null,
