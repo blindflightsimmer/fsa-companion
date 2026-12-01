@@ -70,6 +70,31 @@ public static class FsaReadyCheck
             $" To show FS Airlines' figure, load a payload of {FsaWeight.Text(zfw - empty)} (now {FsaWeight.Text(i.SimZfwKg - empty)}).");
     }
 
+    /// <summary>A briefing line's value ("Flightnr.: BVI0090" gives "BVI0090"), or null.</summary>
+    public static string? BriefingField(FsaBriefing? b, string label) =>
+        b?.Sections.SelectMany(s => s.Lines).FirstOrDefault(l => l.StartsWith(label + ":", StringComparison.OrdinalIgnoreCase)) is { } line
+            ? line[(label.Length + 1)..].Trim() : null;
+
+    /// <summary>
+    /// The booking page shows the booking already held: same flight number, airports, aircraft and passengers. Then
+    /// the pilot's F5 needs no API call for it (the page is read with the website sign-in, none of the shared
+    /// allowance). Anything missing or different says no, and the API is asked.
+    /// </summary>
+    public static bool BriefingShowsBooking(FsaBriefing? b, FsaBookedFlight kept)
+    {
+        if (b == null) return false;
+        string? number = BriefingField(b, "Flightnr."), dep = BriefingField(b, "Origin"), arr = BriefingField(b, "Destination"),
+                reg = BriefingField(b, "Registration"), pax = BriefingField(b, "Passengers");
+        if (number == null || dep == null || arr == null || pax == null) return false;
+        bool Same(string x, string y) => string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (!Same(number, kept.Number) || !Same(dep, kept.Dep) || !Same(arr, kept.Arr)) return false;
+        if (kept.Aircraft is { Registration.Length: > 0 } ac && (reg == null || !Same(reg, ac.Registration))) return false;
+        var m = Regex.Match(pax, @"^\d+");
+        if (!m.Success || int.Parse(m.Value, CultureInfo.InvariantCulture) != kept.Passengers) return false;
+        // the booking's cargo is the page's cargo and packages together: packages loaded since change it
+        return BriefingKg(b, "Cargo") is double cargo && BriefingKg(b, "Packages") is double packages && Math.Abs(cargo + packages - kept.CargoKg) < 1;
+    }
+
     /// <summary>A kilogram figure from a briefing line ("ZFW: 64,300 kg", "Estimated fuel: 2,317 kg").</summary>
     public static double? BriefingKg(FsaBriefing? b, string label)
     {

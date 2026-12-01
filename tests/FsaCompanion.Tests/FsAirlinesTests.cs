@@ -553,6 +553,37 @@ public class FsAirlinesReadyCheckTests
         Assert.EndsWith("To show FS Airlines' figure, load a payload of 18,000 kg (now 28,000 kg).", both[0]);
     }
 
+    // the crew centre's booking page as it was for BVI0090 (2026-12-01), the pilot's name removed
+    private const string BookingPage = """
+<div class='preflight'>
+<br><h4>Flight</h4><table class='table_filled'><tr><th>Origin</th><td>EGLL</td><th>Departs</th><td>13:30</td></tr>
+<tr><th>Destination</th><td>GCRR</td><th>Arrives</th><td>50:20</td></tr>
+<tr><th>Flightnr.</th><td>BVI0090</td><th>Aircraft</th><td>B738 / N0245PG</td></tr></table>
+<br><h4>Aircraft</h4><table class='table_filled'><tr><th>Type</th><td>Boeing 737-800</td><th>Registration</th><td>N0245PG</td></tr>
+<tr><th>Passengers Wt</th><td>11,704 kg / 44.896v$</td><th>Passengers</th><td>152 (128/20/4)</td></tr>
+<tr><th>Baggage</th><td>3,800 kg</td><th>ZFW</th><td>62,732 kg</td></tr>
+<tr><th>Cargo</th><td>75 kg / 204v$</td><th>DOW</th><td>41,413 kg</td></tr>
+<tr><th>Packages</th><td>5,400 kg / 18.950v$</td><th>Cabin Crew</th><td>4 / 340 kg</td></tr></table>
+</div><div class='linkarea'>
+""";
+
+    private static FsaBookedFlight Bvi0090(int pax = 152, double cargo = 5475, string reg = "N0245PG") =>
+        new("BVI0090", "EGLL", "GCRR", pax, 128, 20, 4, cargo, 166017, null,
+            new FsaAircraft(166017, "B738", reg, "", "EGLL", 100, 0, 0, 0, null));
+
+    [Fact]
+    public void The_booking_page_confirms_the_booking_held_so_f5_needs_no_api_call()
+    {
+        var page = FsaBriefingParser.Parse(BookingPage);
+        Assert.Equal(62732, FsaReadyCheck.BriefingKg(page, "ZFW"));
+        Assert.Equal(41413, FsaReadyCheck.BriefingKg(page, "DOW"));
+        Assert.True(FsaReadyCheck.BriefingShowsBooking(page, Bvi0090()));
+        Assert.False(FsaReadyCheck.BriefingShowsBooking(page, Bvi0090(pax: 150)));
+        Assert.False(FsaReadyCheck.BriefingShowsBooking(page, Bvi0090(cargo: 75)));        // packages loaded since: ask the API
+        Assert.False(FsaReadyCheck.BriefingShowsBooking(page, Bvi0090(reg: "N738PM")));
+        Assert.False(FsaReadyCheck.BriefingShowsBooking(null, Bvi0090()));
+    }
+
     [Fact]
     public void Small_zfw_differences_are_fine() =>
         Assert.Empty(FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 65500 }));   // 1,200 kg off: inside the tolerance

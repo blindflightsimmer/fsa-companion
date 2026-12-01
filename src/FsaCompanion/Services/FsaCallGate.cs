@@ -121,6 +121,14 @@ public sealed class FsaCallGate
         return new Restore(() => FreshScope.Value = before);
     }
 
+    /// <summary>Inside a <see cref="Fresh"/> scope, a kept answer is fine after all (another source confirmed it).</summary>
+    public static IDisposable Kept()
+    {
+        bool before = FreshScope.Value;
+        FreshScope.Value = false;
+        return new Restore(() => FreshScope.Value = before);
+    }
+
     /// <summary>True inside a <see cref="Fresh"/> scope (the pilot pressed F5 or Refresh).</summary>
     public static bool IsFresh => FreshScope.Value;
 

@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.19.2 - 1 December 2026
+- Fewer calls on the airline's shared FS Airlines allowance:
+  - A refused sign-in (wrong password, or a pilot the airline has not accepted yet) is not tried again for 10 minutes, or until you change the sign-in in Settings. Before, every part of the window asked again: one new pilot was refused 20 times in 4 minutes.
+  - F5 on the Flight tab before you fly checks your booking on the FS Airlines website first, which uses your own sign-in, not the shared allowance. If the website shows the same flight, aircraft, passengers and cargo, and the same packages weight, the API is not asked. Anything different, or a website that cannot be read, asks the API as before.
+  - The airline's schedule, the biggest answer FS Airlines gives (over 3,600 flights), is no longer downloaded again by each step of a booking: a copy from the last 10 minutes is used. Pilots in training no longer download it at every start: the training flights are read again when the copy is over 2 hours old. Refresh and F5 still read it fresh.
+
 ## 1.19.1 - 1 December 2026
 - The off-blocks time is spoken again when you move off the stand, as one short sentence ("Off blocks 12 minutes late."), waiting for anything already being said. The cruise summary then leaves it out.
 

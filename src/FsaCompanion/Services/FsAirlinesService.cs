@@ -114,7 +114,7 @@ public sealed partial class FsAirlinesService : IDisposable
             if (All("getRouteList")) _routesAt = DateTime.MinValue;
             if (All("getAircraftList")) _aircraftAt = DateTime.MinValue;
             if (All("getFlightReports")) _myFlightsAt = DateTime.MinValue;
-            if (All("getBookedFlights")) _noBookingAfterReport = false;   // the pilot booked or cancelled: read for real
+            if (All("getBookedFlights")) { _noBookingAfterReport = false; _briefingRead = null; }   // the pilot booked or cancelled: read for real
         };
         // the shared key's allowance ran out: say once what still works; the gate answers from what it kept meanwhile
         Api.Gate.Blocked += until =>
@@ -731,6 +731,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 Recorder.Start();
                 StartGuard();
                 StartOnTime();
+                _briefingRead = null;
                 if (speak) Say("FS Airlines flight started.");
                 // pressing Fly! moves the booking to the active flights: the booking is already known, so it is
                 // marked in progress here rather than read again (twice) from FS Airlines
@@ -775,6 +776,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 FiledTouchdownFpm = _touchdownFpm;
                 FiledPenalties = _logPenalties.ToList();
                 FileOnTime();
+                _briefingRead = null;
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
                 _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
                 Api.Gate.Forget(FsaApiClient.FlightState);
@@ -1530,6 +1532,9 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         if (Pilot != null && !force) return new("SUCCESS", Pilot);
         if (!HasLogin) return new("LOGIN", null, "Sign in to FS Airlines in Settings, FS Airlines tab, first");
+        // a refused sign-in is the answer for a while: every part of the window asking again cost a call each (a
+        // pilot not yet accepted by the airline, 2026-11-30: refused 20 times in 4 minutes); Settings clears it
+        if (_refused is { } no && no.For == LoginIdentity() && DateTime.UtcNow < no.Until) return no.Answer;
         // start-up asks from several places at once (window, welcome, reminder, competition): one sign-in serves them
         if (!force && _loginInFlight is { } pending) return await pending;
         var task = LoginCoreAsync(allowKept: !force);
@@ -1557,11 +1562,25 @@ public sealed partial class FsAirlinesService : IDisposable
         var r = await Api.LoginAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected));
         // a pilot of another airline (or one whose application to this airline is not accepted yet) is not this airline's pilot
         if (r.Ok && r.Data!.VaId > 0 && r.Data.VaId != Credentials().vaId)
-            return new("NOT MEMBER", null, NotMember);
-        if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); }
-        else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN") return r with { Error = SignInRefused };
+            return Refused(new("NOT MEMBER", null, NotMember));
+        if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); _refused = null; }
+        else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN" or "NOT VA MEMBER") return Refused(r with { Error = SignInRefused });
         StateChanged?.Invoke(this, EventArgs.Empty);
         return r;
+    }
+
+    /// <summary>How long a refused sign-in stands before it is tried again (or until the sign-in in Settings changes).</summary>
+    private static readonly TimeSpan RefusedFor = TimeSpan.FromMinutes(10);
+    private (string For, DateTime Until, FsaResult<FsaPilot> Answer)? _refused;
+
+    private string LoginIdentity() => S.FsAirlinesUsername.Trim().ToLowerInvariant() + "|" + S.FsAirlinesPasswordProtected;
+
+    private FsaResult<FsaPilot> Refused(FsaResult<FsaPilot> answer)
+    {
+        _refused = (LoginIdentity(), DateTime.UtcNow + RefusedFor, answer);
+        Log.Info("fsairlines", $"sign-in refused ({answer.Status}): not asked again for {RefusedFor.TotalMinutes:0} minutes unless the sign-in changes");
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return answer;
     }
 
     /// <summary>What a refused sign-in may mean: a typing mistake, or not (yet) a pilot of the airline — a new
@@ -1638,7 +1657,7 @@ public sealed partial class FsAirlinesService : IDisposable
     public void SignOut()
     {
         try { File.Delete(KeptLoginFile); } catch { }
-        Pilot = null; Booked = null; Web.SignOut();
+        Pilot = null; Booked = null; Web.SignOut(); _refused = null; _briefingRead = null;
         Api.Gate.ForgetAll();
         _routes = null; _aircraft = null; _fleets = null; _mtowByType.Clear();
     }
@@ -1666,15 +1685,34 @@ public sealed partial class FsAirlinesService : IDisposable
     /// passengers by class, weights, destination frequencies and runways, FS Airlines' own SimBrief link).</summary>
     public async Task<(FsaBriefing? briefing, string? error)> GetBriefingAsync()
     {
+        // one read serves an F5's booking check and the briefing list straight after it, and nothing else: only inside
+        // the pilot's own F5, never across a booking change (the gate forgetting the booking drops it too)
+        if (FsaCallGate.IsFresh && _briefingRead is { } kept && DateTime.UtcNow - kept.At < TimeSpan.FromSeconds(15)) return (kept.B, kept.Error);
         var login = await EnsureLoginAsync();
         if (!login.Ok) return (null, login.Explain());
         var (va, _) = Credentials();
-        return await Web.GetBriefingAsync(va, Pilot!.PilotId,
+        var r = await Web.GetBriefingAsync(va, Pilot!.PilotId,
             () => Web.SignInAsync(S.FsAirlinesUsername.Trim(), FsaSecret.Unprotect(S.FsAirlinesPasswordProtected)));
+        _briefingRead = (r.briefing, r.error, DateTime.UtcNow);
+        return r;
     }
 
-    public async Task<List<FsaRoute>?> RoutesAsync(bool refresh = false)
+    private (FsaBriefing? B, string? Error, DateTime At)? _briefingRead;
+
+    /// <summary>The booking page read in the last few seconds, or null.</summary>
+    public FsaBriefing? RecentBriefing => _briefingRead is { } k && DateTime.UtcNow - k.At < TimeSpan.FromSeconds(15) ? k.B : null;
+
+    /// <summary>
+    /// The airline's schedule (3,600 routes at BVI: the biggest answer there is). <paramref name="refresh"/> asks for
+    /// a recent one: a copy FS Airlines gave within <paramref name="youngEnough"/> (10 minutes) is recent enough,
+    /// so each step of a booking, the training check at every start and an update's restart do not each download it
+    /// again (a pilot's log, 2026-11-30: five times in 13 minutes). The pilot's own Refresh or F5 always reads it.
+    /// </summary>
+    public async Task<List<FsaRoute>?> RoutesAsync(bool refresh = false, TimeSpan? youngEnough = null)
     {
+        if (refresh && !FsaCallGate.IsFresh && Api.Gate.KeptAt("getRouteList", new Dictionary<string, string>()) is { } at
+            && DateTime.UtcNow - at < (youngEnough ?? TimeSpan.FromMinutes(10)))
+            refresh = false;
         if (_routes != null && !refresh && DateTime.UtcNow - _routesAt < TimeSpan.FromMinutes(30)) return _routes;
         using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetRouteListAsync();
@@ -1718,6 +1756,18 @@ public sealed partial class FsAirlinesService : IDisposable
         if (Guard.FlightActive && Booked?.InProgressState != null && !FsaCallGate.IsFresh) return new("SUCCESS", Booked);
         // straight after a filed report there is no booking, and that is known without asking (F5 still reads)
         if (_noBookingAfterReport && !FsaCallGate.IsFresh) { Booked = null; return new("NOT FOUND", null, "You have no FS Airlines flight booked or in progress"); }
+        // the pilot's F5 with a booking held, before Fly!: the booking page on the website says whether it is still the
+        // same (none of the shared allowance); only a missing or different booking there asks the API
+        if (FsaCallGate.IsFresh && Booked is { InProgressState: null } held && !Guard.FlightActive)
+        {
+            var (page, _) = await GetBriefingAsync();
+            if (FsaReadyCheck.BriefingShowsBooking(page, held))
+            {
+                Log.Info("fsairlines", $"booked flight {held.Number} confirmed on the website (no API call)");
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return new("SUCCESS", held);
+            }
+        }
         var login = await EnsureLoginAsync();
         if (!login.Ok) return new(login.Status, null, login.Explain());
         var r = await Api.GetBookedFlightsAsync();
@@ -1748,8 +1798,7 @@ public sealed partial class FsAirlinesService : IDisposable
         if (route == null && !charter && routes != null && _routeAskedAbout != routeKey)
         {
             _routeAskedAbout = routeKey;   // once: a route deleted or renumbered since the booking is never found, however often asked
-            // kept a week: a flight added to the schedule since is read in now
-            using var fresh = FsaCallGate.Fresh();
+            // a flight added to the schedule since the copy held is read in now (a copy minutes old is enough)
             route = Find(routes = await RoutesAsync(refresh: true));
         }
         // nobody else can move or fly an aircraft this pilot has booked: the list already held describes it, and

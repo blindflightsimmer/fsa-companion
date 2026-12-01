@@ -244,7 +244,8 @@ public sealed partial class FsAirlinesForm
             }
             // possibly in training: the rank decides, and the training flights are read fresh (they are set on the website)
             bool? trainee = await _svc.IsTraineeRankAsync();
-            using (FsaCallGate.Fresh()) routes = await _svc.RoutesAsync(refresh: true) ?? routes;
+            // read again when the copy held is over 2 hours old: the training flags change on the website, rarely
+            routes = await _svc.RoutesAsync(refresh: true, youngEnough: TimeSpan.FromHours(2)) ?? routes;
             var fleet = await _svc.FleetForPlanningAsync() ?? new List<FsaAircraft>();
             if (IsDisposed) return;
             var db = _svc.Airports;

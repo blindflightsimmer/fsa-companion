@@ -728,6 +728,7 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>Reads the booked flight and moves the Flight tab to its stage. One at a time.</summary>
     private string? _onBoardLine;
     private int _onBoardFor;
+    private double _onBoardKg = -1;
 
 
     private async Task RefreshFlightAsync()
@@ -793,13 +794,18 @@ public sealed partial class FsAirlinesForm : Form
             if (_svc.Guard.FlightActive && _onBoardFor == b.AircraftId && _onBoardLine != null) lines.Add(_onBoardLine);
             else
             {
-                var onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
+                // F5: the booking page just read says the packages weigh what they did, so the kept list stands (no call)
+                bool unchanged = FsaCallGate.IsFresh && _onBoardFor == b.AircraftId && _onBoardKg >= 0
+                                 && FsaReadyCheck.BriefingKg(_svc.RecentBriefing, "Packages") is double pageKg && Math.Abs(pageKg - _onBoardKg) < 1;
+                FsaResult<List<FsaLoadedPackage>> onBoard;
+                using (unchanged ? FsaCallGate.Kept() : null) onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
                 if (onBoard.Ok && onBoard.Data != null)
                 {
                     var forHere = onBoard.Data.Where(p => p.Arrival == b.Arr).ToList();
                     _onBoardLine = onBoard.Data.Count == 0 ? "Packages on board: none"
                         : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({FsaWeight.Text(onBoard.Data.Sum(p => p.SizeKg))}), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$");
                     _onBoardFor = b.AircraftId;
+                    _onBoardKg = onBoard.Data.Sum(p => p.SizeKg);
                     lines.Add(_onBoardLine);
                 }
             }
