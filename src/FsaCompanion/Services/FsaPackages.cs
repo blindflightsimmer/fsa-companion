@@ -37,8 +37,8 @@ public static class FsaPackageParser
         foreach (Match o in Regex.Matches(action.Value, @"<option[^>]*value='(a_(\d+))'[^>]*>(.*?)</option>", RegexOptions.Singleline))
         {
             string label = Clean(o.Groups[3].Value);
-            double avail = Kg(Regex.Match(label, @"Available:\s*([\d.,]+)\s*kg").Groups[1].Value);
-            double max = Kg(Regex.Match(label, @"Max:\s*([\d.,]+)\s*kg").Groups[1].Value);
+            double avail = FsaWeight.ParseKg(Regex.Match(label, @"Available:\s*([\d.,]+\s*\w+)").Groups[1].Value) ?? 0;
+            double max = FsaWeight.ParseKg(Regex.Match(label, @"Max:\s*([\d.,]+\s*\w+)").Groups[1].Value) ?? 0;
             string name = Regex.Replace(label, @"^Load\s+", "");
             name = Regex.Replace(name, @"\s*Available:.*$", "").Trim();
             aircraft.Add(new FsaPackageAircraft(o.Groups[1].Value, int.Parse(o.Groups[2].Value, CultureInfo.InvariantCulture), name, avail, max));
@@ -68,7 +68,7 @@ public static class FsaPackageParser
                 if (!id.Success) continue;
                 var cells = Regex.Split(row.Groups[1].Value, @"<td[^>]*>").Skip(1).Select(c => Clean(c.Replace("</td>", ""))).ToList();
                 string Cell(int i) => i >= 0 && i < cells.Count ? cells[i] : "";
-                var pkg = new FsaPackage(long.Parse(id.Groups[1].Value, CultureInfo.InvariantCulture), Cell(cDest), (int)Kg(Cell(cSize)),
+                var pkg = new FsaPackage(long.Parse(id.Groups[1].Value, CultureInfo.InvariantCulture), Cell(cDest), (int)Math.Round(FsaWeight.ParseKg(Cell(cSize)) ?? Kg(Cell(cSize))),
                     Cell(cPri).StartsWith("Priority", StringComparison.OrdinalIgnoreCase), Money(Cell(cPay)), Cell(cDate));
                 if (cRelease >= 0) loaded.Add(new FsaLoadedOnAircraft(heading, pkg, Money(Cell(cRelease)), Cell(cPilot)));
                 else packages.Add(pkg);

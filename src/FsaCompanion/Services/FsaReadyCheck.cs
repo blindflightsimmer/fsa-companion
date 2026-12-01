@@ -92,7 +92,8 @@ public static class FsaReadyCheck
         var m = Regex.Match(pax, @"^\d+");
         if (!m.Success || int.Parse(m.Value, CultureInfo.InvariantCulture) != kept.Passengers) return false;
         // the booking's cargo is the page's cargo and packages together: packages loaded since change it
-        return BriefingKg(b, "Cargo") is double cargo && BriefingKg(b, "Packages") is double packages && Math.Abs(cargo + packages - kept.CargoKg) < 1;
+        // within 2 kg: a page in pounds rounds each figure to the pound
+        return BriefingKg(b, "Cargo") is double cargo && BriefingKg(b, "Packages") is double packages && Math.Abs(cargo + packages - kept.CargoKg) < 2;
     }
 
     /// <summary>A kilogram figure from a briefing line ("ZFW: 64,300 kg", "Estimated fuel: 2,317 kg").</summary>
@@ -100,9 +101,7 @@ public static class FsaReadyCheck
     {
         var line = b?.Sections.SelectMany(s => s.Lines).FirstOrDefault(l => l.StartsWith(label + ":", StringComparison.OrdinalIgnoreCase));
         if (line == null) return null;
-        var m = Regex.Match(line, @":\s*([\d.,]+)\s*kg");
-        if (!m.Success) return null;
-        string digits = Regex.Replace(m.Groups[1].Value, @"[^\d]", "");
-        return double.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out double v) ? v : null;
+        int colon = line.IndexOf(':');
+        return FsaWeight.ParseKg(colon >= 0 ? line[(colon + 1)..] : line);
     }
 }

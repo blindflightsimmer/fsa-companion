@@ -186,7 +186,9 @@ public sealed partial class FsAirlinesForm
     {
         var (lines, error) = await _svc.CareerAsync();
         if (IsDisposed) return;
-        _careerList.SetLines(lines ?? new List<string> { (error ?? "Your career could not be read") + "." });
+        // the on-time record is FSA Companion's own (kept on this computer), so it shows even when FS Airlines cannot be read
+        _careerList.SetLines((lines ?? new List<string> { (error ?? "Your career could not be read") + "." })
+            .Concat(FsaOnTimeRecord.CareerLines(_svc.OnTimeRecord())).ToList());
     }
 
     // =====================================================================

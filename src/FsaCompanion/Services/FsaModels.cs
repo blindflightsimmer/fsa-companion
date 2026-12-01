@@ -11,6 +11,12 @@ public sealed record FsaRoute(int Id, string Number, string Dep, string DepCount
     /// <summary>The route list's "state": 0 is free for booking (the website's green dot); otherwise someone has it.</summary>
     public int State { get; init; }
 
+    /// <summary>The schedule's times could not be right and these are estimated from the distance (FsaScheduleTimes).</summary>
+    public bool TimesEstimated { get; init; }
+
+    /// <summary>The arrival the schedule itself gives, when <see cref="TimesEstimated"/> replaced it.</summary>
+    public int ScheduledArrTime { get; init; } = -1;
+
     /// <summary>Block time in minutes from the HHMM times (wrapping midnight); 0 when unknown.</summary>
     public int DurationMinutes
     {

@@ -1716,8 +1716,30 @@ public sealed partial class FsAirlinesService : IDisposable
         if (_routes != null && !refresh && DateTime.UtcNow - _routesAt < TimeSpan.FromMinutes(30)) return _routes;
         using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetRouteListAsync();
-        if (r.Ok && r.Data != null) { _routes = r.Data; _routesAt = DateTime.UtcNow; }
+        if (r.Ok && r.Data != null) { _routes = WithSoundTimes(r.Data); _routesAt = DateTime.UtcNow; }
         return _routes;
+    }
+
+    /// <summary>
+    /// The schedule with every time that cannot be right replaced by an estimate from the distance, marked as such
+    /// (<see cref="FsaScheduleTimes"/>): every list, the length filter and the booked flight then say something
+    /// sensible instead of "13:30 to 50:20, 36 hours 50 minutes". Without a navigation database only the ones that
+    /// are not times at all can be found, and they are left as they are.
+    /// </summary>
+    private List<FsaRoute> WithSoundTimes(List<FsaRoute> routes)
+    {
+        var db = _airports();
+        int fixedCount = 0;
+        var result = routes.Select(x =>
+        {
+            double? nm = db?.GetAirport(x.Dep) is { } a && db.GetAirport(x.Arr) is { } b
+                ? FsaPenaltyGuard.DistanceNm(a.Latitude, a.Longitude, b.Latitude, b.Longitude) : null;
+            if (FsaScheduleTimes.Corrected(x.DepTime, x.ArrTime, nm) is not { } t) return x;
+            fixedCount++;
+            return x with { DepTime = t.dep, ArrTime = t.arr, TimesEstimated = true, ScheduledArrTime = x.ArrTime };
+        }).ToList();
+        if (fixedCount > 0) Log.Info("fsairlines", $"schedule: {fixedCount} of {routes.Count} routes have times that cannot be right; estimated from the distance");
+        return result;
     }
 
     public async Task<List<FsaAircraft>?> AircraftAsync(bool refresh = false)
@@ -2167,7 +2189,8 @@ public sealed partial class FsAirlinesService : IDisposable
         {
             _readyLogged = said;
             Log.Info("fsairlines", FormattableString.Invariant(
-                $"ready check: {warnings.Count} warning(s){(warnings.Count > 0 ? ": " + said : "")} (sim ZFW {inputs.SimZfwKg:0} kg, empty {inputs.SimEmptyKg:0} kg; briefing ZFW {inputs.ExpectedZfwKg:0} kg, DOW {inputs.ExpectedDowKg:0} kg)"));
+                $"ready check: {warnings.Count} warning(s){(warnings.Count > 0 ? ": " + said : "")} (sim ZFW {inputs.SimZfwKg:0} kg, empty {inputs.SimEmptyKg:0} kg; briefing ZFW {inputs.ExpectedZfwKg:0} kg, DOW {inputs.ExpectedDowKg:0} kg)")
+                + (inputs.ExpectedZfwKg == null && FsaReadyCheck.BriefingField(briefing, "ZFW") is { } raw ? $" (briefing ZFW not read: \"{raw}\")" : ""));
         }
         return warnings;
     }

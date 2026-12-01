@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.20.0 - 1 December 2026
+- The schedule lists show each flight's flight time instead of the schedule's clock times, which only confused: you fly a booking whenever you like. Where FS Airlines' times are impossible for the distance (about half of BVI's schedule, many with the 50-minute "09:30 to 10:20" default on long flights), the flight time is estimated from the distance and says "about", and the flight length filter uses it. SimBrief gets the estimated arrival instead of an impossible one.
+- New: your on-time record. Every flight with a SimBrief plan is kept on this computer: the debrief says how you are doing ("That is 3 on-time arrivals in a row, and 8 of your last 10."), and My career on the Logbook tab lists your on-time share, average arrival, streak and the flight closest to its plan.
+- New: Help, Save logs for support. One zip on your desktop with FSA Companion's logs and the FS Airlines client's last three, to send to whoever is helping you. No usernames, passwords or settings in it.
+- Pilots whose FS Airlines account is set to pounds: weights on the website's pages are now read in pounds too, so the zero fuel weight check, the packages figures and the F5 booking check work for them.
+
 ## 1.19.2 - 1 December 2026
 - Fewer calls on the airline's shared FS Airlines allowance:
   - A refused sign-in (wrong password, or a pilot the airline has not accepted yet) is not tried again for 10 minutes, or until you change the sign-in in Settings. Before, every part of the window asked again: one new pilot was refused 20 times in 4 minutes.

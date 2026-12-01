@@ -584,6 +584,26 @@ public class FsAirlinesReadyCheckTests
         Assert.False(FsaReadyCheck.BriefingShowsBooking(null, Bvi0090()));
     }
 
+    [Theory]
+    [InlineData("62,732 kg", 62732)]
+    [InlineData("138,300 lbs", 62731.5)]
+    [InlineData("138,300 lb / 1.234v$", 62731.5)]
+    [InlineData("138,300 pounds", 62731.5)]
+    [InlineData("75 kg / 204v$", 75)]
+    public void Website_weights_read_in_either_unit(string text, double kg) => Assert.Equal(kg, FsaWeight.ParseKg(text)!.Value, 0);
+
+    [Fact]
+    public void A_weight_with_no_known_unit_is_not_taken_for_kilograms() => Assert.Null(FsaWeight.ParseKg("62,732"));
+
+    [Fact]
+    public void A_booking_page_in_pounds_works_like_one_in_kilograms()
+    {
+        var page = FsaBriefingParser.Parse(BookingPage.Replace("62,732 kg", "138,300 lbs").Replace("41,413 kg", "91,301 lbs")
+            .Replace("75 kg", "165 lbs").Replace("5,400 kg", "11,905 lbs"));
+        Assert.Equal(62732, FsaReadyCheck.BriefingKg(page, "ZFW")!.Value, 0);
+        Assert.True(FsaReadyCheck.BriefingShowsBooking(page, Bvi0090()));   // 165 + 11,905 lb = 5,474.8 kg
+    }
+
     [Fact]
     public void Small_zfw_differences_are_fine() =>
         Assert.Empty(FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 65500 }));   // 1,200 kg off: inside the tolerance

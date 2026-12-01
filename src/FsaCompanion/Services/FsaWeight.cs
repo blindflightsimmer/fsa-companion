@@ -25,6 +25,22 @@ public static class FsaWeight
     /// <summary>"10,218 kg", or "22,527 pounds" for a pilot set to pounds. The word, not "lb": a screen reader spells "lb" out.</summary>
     public static string Text(double kg) => Text(kg, Pounds);
 
+    /// <summary>
+    /// A weight as a website page writes it, in kilograms: "62,732 kg", or "138,300 lbs" / "138,300 lb" / "138,300
+    /// pounds" for a pilot whose account is set to pounds (the pages follow the account's unit, like the client). The
+    /// first number with a weight unit after it; null when there is none, so a figure in an unknown unit is never
+    /// taken for kilograms.
+    /// </summary>
+    public static double? ParseKg(string? text)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(text ?? "", @"(\d[\d.,]*)\s*(kgs?|lbs?|pounds?)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!m.Success) return null;
+        string digits = System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, @"[^\d]", "");
+        if (!double.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out double v)) return null;
+        return m.Groups[2].Value.StartsWith("k", StringComparison.OrdinalIgnoreCase) ? v : v / PoundsPerKg;
+    }
+
     public static string Text(double kg, bool pounds) => pounds
         ? (kg * PoundsPerKg).ToString("N0", CultureInfo.InvariantCulture) + " pounds"
         : kg.ToString("N0", CultureInfo.InvariantCulture) + " kg";

@@ -277,7 +277,7 @@ public sealed partial class FsAirlinesForm
 
     private string RouteLine(FsaRoute r, string here)
     {
-        string length = r.DurationMinutes > 0 ? $", {r.DurationMinutes / 60} hours {r.DurationMinutes % 60} minutes" : "";
+        string length = r.DurationMinutes > 0 ? $", {(r.TimesEstimated ? "about " : "")}{r.DurationMinutes / 60} hours {r.DurationMinutes % 60} minutes" : "";
         string from = string.Equals(r.Dep, here, StringComparison.OrdinalIgnoreCase) ? ", from your airport" : $", after a move to {r.Dep}";
         return $"{r.Number}, {AirportLabel(r.Dep)} to {AirportLabel(r.Arr)}, departs {r.DepTime:0000} UTC{length}{from}";
     }

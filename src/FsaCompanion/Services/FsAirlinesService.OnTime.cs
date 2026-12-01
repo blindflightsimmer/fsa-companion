@@ -179,10 +179,23 @@ public sealed partial class FsAirlinesService
         return new List<string> { "No flight under way. Your timings appear here once you press Fly! with a SimBrief plan for the booked flight." };
     }
 
-    /// <summary>The report is uploaded: the debrief gets the lines, and the record is done with.</summary>
+    private static string RecordFile => Path.Combine(AppPaths.DataFolder, "ontime-record.json");
+
+    /// <summary>The pilot's own on-time record, newest first (FsaOnTimeRecord; kept on this computer).</summary>
+    public List<FsaOnTimeEntry> OnTimeRecord() => FsaOnTimeRecord.Load(RecordFile);
+
+    /// <summary>The report is uploaded: the debrief gets the lines, the arrival joins the record, and the flight's
+    /// own record is done with.</summary>
     private void FileOnTime()
     {
         FiledOnTime = _onTime?.Report() ?? new List<string>();
+        if (_onTime is { Plan: { } plan, In: { } inn } t)
+        {
+            int late = (int)Math.Round((inn - plan.InUtc).TotalMinutes, MidpointRounding.AwayFromZero);
+            var record = FsaOnTimeRecord.Add(FsaOnTimeRecord.Load(RecordFile), new FsaOnTimeEntry(DateTime.UtcNow, t.Flight, t.Dep, t.Arr, late));
+            FsaOnTimeRecord.Save(RecordFile, record);
+            if (FsaOnTimeRecord.AfterFlight(record) is { } said) FiledOnTime = FiledOnTime.Append(said).ToList();
+        }
         _onTime = null;
         try { File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }
     }

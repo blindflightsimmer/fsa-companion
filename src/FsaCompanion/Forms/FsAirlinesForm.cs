@@ -779,7 +779,7 @@ public sealed partial class FsAirlinesForm : Form
         };
         if (b.Route is { } rt)
         {
-            lines.Add($"Departs {Hhmm(rt.DepTime)}, arrives {Hhmm(rt.ArrTime)} (block time {Duration(rt.DurationMinutes)})");
+            lines.Add(char.ToUpperInvariant(FlightTime(rt)[0]) + FlightTime(rt)[1..]);
             if (rt.SimRate > 0) lines.Add(FormattableString.Invariant($"Maximum sim rate {rt.SimRate:0.##} times"));
         }
         if (b.Aircraft is { } ac)
@@ -796,7 +796,7 @@ public sealed partial class FsAirlinesForm : Form
             {
                 // F5: the booking page just read says the packages weigh what they did, so the kept list stands (no call)
                 bool unchanged = FsaCallGate.IsFresh && _onBoardFor == b.AircraftId && _onBoardKg >= 0
-                                 && FsaReadyCheck.BriefingKg(_svc.RecentBriefing, "Packages") is double pageKg && Math.Abs(pageKg - _onBoardKg) < 1;
+                                 && FsaReadyCheck.BriefingKg(_svc.RecentBriefing, "Packages") is double pageKg && Math.Abs(pageKg - _onBoardKg) < 2;
                 FsaResult<List<FsaLoadedPackage>> onBoard;
                 using (unchanged ? FsaCallGate.Kept() : null) onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
                 if (onBoard.Ok && onBoard.Data != null)
@@ -892,7 +892,7 @@ public sealed partial class FsAirlinesForm : Form
         var db = _svc.Airports;
         string text = $"{(b.IsCharter ? "Charter flight" : b.Number)}, {FsAirlinesService.AirportName(db, b.Dep)} to {FsAirlinesService.AirportName(db, b.Arr)}."
                       + (b.InProgressState != null || IsFlying() ? FsaInFlight.BriefProgress(_svc.InFlight(b, null).Phase) : "");
-        if (b.Route is { } rt) text += $" Departs {Hhmm(rt.DepTime)}, block time {Duration(rt.DurationMinutes)}.";
+        if (b.Route is { } rt) text += $" {char.ToUpperInvariant(FlightTime(rt)[0])}{FlightTime(rt)[1..]}.";
         if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
         text += FormattableString.Invariant($" {b.Passengers} passengers, {b.CargoKg:0} kilograms of cargo.");
         if (!IsFlying() && b.InProgressState == null && _svc.Stands.DepartureLine is { } dep) text += " " + dep;
@@ -939,7 +939,7 @@ public sealed partial class FsAirlinesForm : Form
             $"Flight {(b.IsCharter ? "charter" : b.Number)}: {FsAirlinesService.AirportName(db, b.Dep)} to {FsAirlinesService.AirportName(db, b.Arr)}",
         };
         if (b.Route is { } rt)
-            facts.Add($"Scheduled arrival {Hhmm(rt.ArrTime)} UTC (departure {Hhmm(rt.DepTime)}, block time {Duration(rt.DurationMinutes)})");
+            facts.Add(char.ToUpperInvariant(FlightTime(rt)[0]) + FlightTime(rt)[1..]);
         if (b.Aircraft is { } ac) facts.Add($"Aircraft {_svc.TypeName(ac)}, {ac.Registration}");
         facts.Add(FormattableString.Invariant($"Passengers {b.Passengers}, cargo {FsaWeight.Text(b.CargoKg)}"));
         if (_onBoardFor == b.AircraftId && _onBoardLine != null) facts.Add(_onBoardLine);
@@ -999,8 +999,18 @@ public sealed partial class FsAirlinesForm : Form
         }
         // our own link (no briefing link) gets the booking's load; FS Airlines' link already has it and is left alone
         url = FsaPlanMatch.WithLoad(url, b.Passengers, b.CargoKg);
+        // a schedule arrival that cannot be right ("steh=50&stem=20") goes to SimBrief as the estimate instead
+        if (b.Route is { TimesEstimated: true } est) url = FsaPlanMatch.WithScheduledArrival(url, est.ArrTime);
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
+
+    /// <summary>
+    /// "flight time 3 h 45", or "flight time about 3 h 45" when the schedule's times could not be right and the
+    /// length comes from the distance. Never the clock times: pilots fly a booking whenever they like, and the
+    /// schedule's "09:30 to 10:20" only confused (2026-12-01).
+    /// </summary>
+    internal static string FlightTime(FsaRoute r) =>
+        r.DurationMinutes <= 0 ? "flight time unknown" : $"flight time {(r.TimesEstimated ? "about " : "")}{Duration(r.DurationMinutes)}";
 
     private Task CancelAsync() => OnceAsync("cancel", false, async () => { await CancelCoreAsync(); return true; });
 
@@ -1299,7 +1309,7 @@ public sealed partial class FsAirlinesForm : Form
         var db = _svc.Airports;
         _routeList.SetLines(_shownRoutes.Select(r =>
             $"{r.Number}, {FsAirlinesService.AirportName(db, r.Dep)} to {FsAirlinesService.AirportName(db, r.Arr)}, " +
-            $"{Hhmm(r.DepTime)} to {Hhmm(r.ArrTime)}, {Duration(r.DurationMinutes)}, {DaysText(r.Days)}").ToList());
+            $"{FlightTime(r)}, {DaysText(r.Days)}").ToList());
         _routeList.AccessibleName = $"Routes, {_shownRoutes.Count} found";
         UpdateMoveButtons();
         if (_bookStatus.Text.StartsWith("Loading")) _bookStatus.Text = _bookableOnly.Checked && _bookable != null

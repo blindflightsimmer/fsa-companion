@@ -54,10 +54,30 @@ public sealed partial class FsAirlinesForm
             "About " + AppPaths.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         var whatsNew = new ToolStripMenuItem("What's &new");
         whatsNew.Click += (_, _) => ShowWhatsNew();
-        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, training, whatsNew, updates, about });
+        var saveLogs = new ToolStripMenuItem("Save &logs for support");
+        saveLogs.Click += (_, _) => SaveSupportLogs();
+        help.DropDownItems.AddRange(new ToolStripItem[] { guide, policy, training, whatsNew, updates, saveLogs, about });
 
         menu.Items.AddRange(new ToolStripItem[] { file, help });
         return menu;
+    }
+
+    /// <summary>Help, Save logs for support: one zip on the desktop to send to whoever is helping (SupportLogs).</summary>
+    private void SaveSupportLogs()
+    {
+        try
+        {
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string path = SupportLogs.Save(desktop, DateTime.Now, new[] { Settings.FsAirlinesUsername, Settings.SimBriefUsername });
+            Log.Info("App", $"support logs saved: {Path.GetFileName(path)}");
+            MessageBox.Show(this, $"Saved to your desktop as \"{Path.GetFileName(path)}\". Send that file to whoever is helping you. " +
+                "It holds FSA Companion's logs and the FS Airlines client's last three logs; your usernames and passwords are not in it.",
+                "Logs saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "The logs could not be saved: " + ex.Message, "Logs not saved", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     /// <summary>

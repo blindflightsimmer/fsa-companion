@@ -389,7 +389,7 @@ public sealed partial class FsAirlinesForm
         t.Add.Text = t.IsReturn ? "Add the return to the sc&hedule..." : "&Add to schedule...";
 
         string s = scheduled
-            ? $"The airline flies {o} to {d}: " + string.Join(", ", t.Matches.Take(3).Select(r => $"{r.Number} at {Hhmm(r.DepTime)} UTC")) +
+            ? $"The airline flies {o} to {d}: " + string.Join(", ", t.Matches.Take(3).Select(r => $"{r.Number}, {FlightTime(r)}")) +
               (t.Matches.Count > 3 ? $", and {t.Matches.Count - 3} more" : "") + ". Book it, or book a charter instead."
             : $"The airline has no scheduled flight from {o} to {d}. Book a charter" + (t.Add.Visible ? ", or add it to the schedule." : ".");
         if (_svc.Pilot is { Location.Length: > 0 } p && !Same(p.Location, o))
@@ -406,7 +406,7 @@ public sealed partial class FsAirlinesForm
         if (t.Matches.Count > 1)
         {
             using var pick = new FsaPickDialog($"Flights from {trip.Origin} to {trip.Destination}", "Scheduled flights",
-                t.Matches.Select(r => $"{r.Number}, {Hhmm(r.DepTime)} to {Hhmm(r.ArrTime)} UTC, {Duration(r.DurationMinutes)}, {DaysText(r.Days)}").ToList(), "&Choose");
+                t.Matches.Select(r => $"{r.Number}, {FlightTime(r)}, {DaysText(r.Days)}").ToList(), "&Choose");
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             route = t.Matches[pick.ChosenIndex];
         }

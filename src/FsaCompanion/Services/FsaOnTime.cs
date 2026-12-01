@@ -313,13 +313,13 @@ public sealed class FsaOnTime
         : "A late arrival.";
 
     /// <summary>"right on time", "12 minutes late", "1 hour 5 minutes early".</summary>
-    internal static string Delay(int lateMinutes) => Math.Abs(lateMinutes) <= 2 ? "right on time"
+    public static string Delay(int lateMinutes) => Math.Abs(lateMinutes) <= 2 ? "right on time"
         : $"{Span(Math.Abs(lateMinutes))} {(lateMinutes > 0 ? "late" : "early")}";
 
     private static string Standing(int lateMinutes) => Math.Abs(lateMinutes) <= 2 ? "on schedule"
         : $"about {Span(Math.Abs(lateMinutes))} {(lateMinutes > 0 ? "behind" : "ahead")}";
 
-    internal static string Span(int minutes)
+    public static string Span(int minutes)
     {
         minutes = Math.Abs(minutes);
         int h = minutes / 60, m = minutes % 60;

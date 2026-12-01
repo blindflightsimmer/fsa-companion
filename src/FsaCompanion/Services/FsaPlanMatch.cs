@@ -158,6 +158,18 @@ public static class FsaPlanMatch
         return head + "?" + string.Join("&", pairs);
     }
 
+    /// <summary>The link's scheduled arrival ("steh"/"stem") set to <paramref name="arrHhmm"/>, replacing whatever it had.</summary>
+    public static string WithScheduledArrival(string dispatchUrl, int arrHhmm)
+    {
+        int q = dispatchUrl.IndexOf('?');
+        if (q < 0 || arrHhmm < 0) return dispatchUrl;
+        var pairs = dispatchUrl[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.Split('=')[0] is not ("steh" or "stem")).ToList();
+        pairs.Add("steh=" + (arrHhmm / 100).ToString(CultureInfo.InvariantCulture));
+        pairs.Add("stem=" + (arrHhmm % 100).ToString(CultureInfo.InvariantCulture));
+        return dispatchUrl[..q] + "?" + string.Join("&", pairs);
+    }
+
     /// <summary>A route with at least one waypoint or airway: empty, "DCT" and "DCT DCT" are not.</summary>
     public static bool IsRealRoute(string? route) =>
         (route ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
