@@ -29,6 +29,12 @@ public static class IcaoCountries
         ["HU"] = "Uganda", ["HL"] = "Libya", ["HS"] = "Sudan", ["FA"] = "South Africa", ["FM"] = "Madagascar", ["FI"] = "Mauritius",
         ["GM"] = "Morocco", ["DA"] = "Algeria", ["DT"] = "Tunisia", ["DN"] = "Nigeria", ["DG"] = "Ghana", ["GO"] = "Senegal",
         ["GC"] = "the Canary Islands", ["GV"] = "Cape Verde", ["FV"] = "Zimbabwe", ["FL"] = "Zambia", ["FN"] = "Angola",
+        ["FY"] = "Namibia", ["FB"] = "Botswana", ["FQ"] = "Mozambique", ["FS"] = "the Seychelles", ["FW"] = "Malawi", ["FX"] = "Lesotho",
+        ["FD"] = "Eswatini", ["FK"] = "Cameroon", ["FZ"] = "the Democratic Republic of the Congo", ["FC"] = "the Republic of the Congo",
+        ["FO"] = "Gabon", ["FG"] = "Equatorial Guinea", ["FE"] = "the Central African Republic", ["FT"] = "Chad", ["FP"] = "Sao Tome and Principe",
+        ["HR"] = "Rwanda", ["HB"] = "Burundi", ["HD"] = "Djibouti", ["HC"] = "Somalia", ["HH"] = "Eritrea", ["HJ"] = "South Sudan",
+        ["DI"] = "Ivory Coast", ["DB"] = "Benin", ["DX"] = "Togo", ["DF"] = "Burkina Faso", ["DR"] = "Niger",
+        ["GA"] = "Mali", ["GU"] = "Guinea", ["GL"] = "Liberia", ["GF"] = "Sierra Leone", ["GB"] = "the Gambia", ["GQ"] = "Mauritania",
         // Asia and the Pacific
         ["RJ"] = "Japan", ["RO"] = "Japan", ["RK"] = "South Korea", ["RC"] = "Taiwan", ["RP"] = "the Philippines",
         ["VH"] = "Hong Kong", ["VM"] = "Macau", ["VT"] = "Thailand", ["VV"] = "Vietnam", ["VL"] = "Laos", ["VD"] = "Cambodia",

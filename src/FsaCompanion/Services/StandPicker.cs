@@ -4,7 +4,11 @@ namespace FsaCompanion.Services;
 
 /// <summary>A VATSIM pilot from the live data feed: where they are and how fast they move.</summary>
 public sealed record VatsimPilot(string Callsign, double Latitude, double Longitude, int AltitudeFt, int GroundSpeedKts,
-    string AircraftType = "");
+    string AircraftType = "")
+{
+    /// <summary>The filed destination, from the flight plan; empty without one.</summary>
+    public string Arrival { get; init; } = "";
+}
 
 /// <summary>A stand from VATSIM UK's stand system (UKCP): its real identifier, position, the largest aircraft it
 /// takes and whether it is free. Status is "available", "occupied", "assigned", "unavailable" (blocked by a
@@ -160,10 +164,10 @@ public static class StandPicker
     /// callsign): the one pilot within 1 nm of the sim's aircraft, at a similar altitude when airborne. Two or more
     /// candidates (a busy apron) is not an answer, so nothing is excluded or assigned on a guess.
     /// </summary>
-    public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround)
+    public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround, double airborneMetres = 1852)
     {
         var near = (pilots ?? Enumerable.Empty<VatsimPilot>())
-            .Where(p => Metres(p.Latitude, p.Longitude, lat, lon) <= (onGround ? OwnAircraftGroundMetres : 1852)
+            .Where(p => Metres(p.Latitude, p.Longitude, lat, lon) <= (onGround ? OwnAircraftGroundMetres : airborneMetres)
                         && (onGround || Math.Abs(p.AltitudeFt - altitudeFt) <= 1000))
             .Take(2).ToList();
         return near.Count == 1 ? near[0].Callsign : null;

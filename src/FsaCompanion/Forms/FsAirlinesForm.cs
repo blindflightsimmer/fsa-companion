@@ -1093,7 +1093,7 @@ public sealed partial class FsAirlinesForm : Form
         if (SimBriefShown) { if (_plan == null) await LoadSimBriefAsync(); }
         else if (CharterShown) { if (_charterList.Count == 0) await LoadCharterAircraftAsync(); }
         else if (FlyNextShown) { if (!_flyNextLoaded) await LoadFlyNextAsync(); }
-        else if (ChallengesShown) { if (!_challengesLoaded) await LoadChallengesAsync(); }
+        else if (ChallengesShown) { if (!_challengesLoaded) await SafelyAsync(() => LoadChallengesAsync()); }
         else if (_routes == null) await LoadRoutesAsync();
     }
 

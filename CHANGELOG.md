@@ -10,6 +10,17 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 - On reaching cruise, the schedule report and the first fuel check come with one announcement.
 - New: challenges, 68 of them. Seasonal ones every year (Christmas Run to Lapland, Aurora Hunter, Ski Shuttle, Cherry Blossom Season, Greek Island Hopper, Oktoberfest, The Count's Castle and more), weekly and monthly ones (Busy Week, Passport Stamps, Butter Month, Red-Eye, Spotless Ten), and lasting ones (Queen of the Skies, The Speedbird Route, Tricky Approaches, The Nordic Five, European Capitals, Around the World, Feather, Century). Choose Challenges in How do you want to book on the Flight tab: what you still have to do, your progress, who in the airline has completed each, and flights in the schedule that count towards it, to book or charter.
 - The Airline tab lists who has completed each challenge running now. Another pilot completing one is said with their report ("Gus Pacleb has completed the Christmas Run challenge."), and your own leads the debrief. New challenges can be added on GitHub without a new version.
+- New, ACARS: the arrival traffic on VATSIM in the arrival package (how many aircraft are heading for your destination, the nearest named, and whether to expect holding), and the arrival report's fuel against your SimBrief plan: trip fuel, landing fuel, and fuel used gate to gate.
+- Fixed, found in a review of the whole app:
+  - After restarting FSA Companion during a flight, ACARS carries on: the messages are read back, and the ATIS, fuel checks and arrival package continue. The takeoff data is never sent in the air after a restart.
+  - Where to fly next could book a route from the other list (real-world routes or suggestions) when Fly this one was pressed while the list was still loading.
+  - Offering to move an aircraft froze the window for a few seconds with a large fleet.
+  - An aborted flight no longer stays in Your timings.
+  - The on-time record, the ACARS messages and the real-world routes are saved so that a crash mid-save can never lose them.
+  - A timed-out aircraft move or repair now says it may have gone through, and to check the Fleet tab before paying again.
+  - The load sheet line for a flight with no passengers or cargo, and the zero fuel weight advice for an aircraft heavier empty than FS Airlines' whole figure, now read properly.
+  - The arrival point uses only a SimBrief plan for this flight; an old plan for another route could bring the arrival package in the climb-out.
+  - Request weather no longer moves the screen reader's focus, and pressing it twice no longer sends two.
 - New setting, General tab: Weights, as your FS Airlines account (as before), or always kilograms, or always pounds.
 
 ## 1.23.0 - 1 December 2026

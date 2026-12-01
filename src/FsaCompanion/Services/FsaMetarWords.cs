@@ -128,7 +128,7 @@ public static class FsaMetarWords
             if (rvr.Success)
             {
                 string unit = rvr.Groups[6].Success ? "feet" : "metres";
-                string range = rvr.Groups[5].Success ? $"{int.Parse(rvr.Groups[3].Value, Inv):N0} to {int.Parse(rvr.Groups[5].Value, Inv):N0}" : int.Parse(rvr.Groups[3].Value, Inv).ToString("N0", Inv);
+                string range = rvr.Groups[5].Success ? $"{int.Parse(rvr.Groups[3].Value, Inv).ToString("N0", Inv)} to {int.Parse(rvr.Groups[5].Value, Inv).ToString("N0", Inv)}" : int.Parse(rvr.Groups[3].Value, Inv).ToString("N0", Inv);
                 l.Add($"runway {rvr.Groups[1].Value} visual range {range} {unit}");
                 continue;
             }

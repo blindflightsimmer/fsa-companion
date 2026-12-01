@@ -36,7 +36,7 @@ public sealed partial class FsAirlinesService
                 if (r.IsSuccessStatusCode)
                 {
                     json = await r.Content.ReadAsStringAsync();
-                    File.WriteAllText(RealWorldFile, json);
+                    AtomicFile.Write(RealWorldFile, json);
                 }
                 else Log.Info("realworld", $"routes file: HTTP {(int)r.StatusCode}");
             }
@@ -54,7 +54,7 @@ public sealed partial class FsAirlinesService
             _realWorldAt = DateTime.UtcNow;
             return _realWorld;
         }
-        catch (System.Text.Json.JsonException ex)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
         {
             Log.Info("realworld", $"routes file: {ex.Message}");
             return null;

@@ -63,6 +63,10 @@ public static class FsaReadyCheck
         string aircraftPart = FormattableString.Invariant(
             $"The aircraft itself weighs {FsaWeight.Text(empty)} empty in the simulator; FS Airlines counts {FsaWeight.Text(dow)}.");
         if (Math.Abs(aircraft) < 300) return "Adjust the payload.";
+        // the aircraft alone weighs more than FS Airlines' whole zero fuel weight: no payload can match it
+        if (zfw - empty <= 0)
+            return aircraftPart + FormattableString.Invariant(
+                $" That is more than FS Airlines' zero fuel weight of {FsaWeight.Text(zfw)} with no load at all, so the difference is the aircraft: load the booked passengers and cargo and fly it.");
         if (Math.Abs(load) <= tolerance)
             return aircraftPart + FormattableString.Invariant(
                 $" So your load matches the booking, and the {FsaWeight.Text(Math.Abs(aircraft))} is the aircraft. To show FS Airlines' figure, load a payload of {FsaWeight.Text(zfw - empty)}.");

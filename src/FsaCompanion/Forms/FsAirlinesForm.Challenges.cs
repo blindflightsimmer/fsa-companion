@@ -23,6 +23,9 @@ public sealed partial class FsAirlinesForm
     private List<FsaChallengeOption> _challengeOptions = new();
     private List<FsaAirlineFlight>? _challengeMine;
     private bool _challengesLoaded;
+    // worked out once per load: your progress in each challenge running now, and who in the airline has done each
+    private Dictionary<string, FsaChallengeProgress> _challengeProgress = new();
+    private readonly Dictionary<string, List<(int pilotId, string pilot, DateTime when)>> _challengeWho = new();
 
     private bool ChallengesShown => _bookKind.SelectedIndex == ChallengesKind;
 
@@ -70,14 +73,19 @@ public sealed partial class FsAirlinesForm
     private async Task LoadChallengesAsync(bool refresh = false)
     {
         _challengeStatus.Text = "Reading the challenges...";
+        string? keep = SelectedChallenge()?.Id;   // before the list is replaced: the pilot stays on the same challenge
         var all = await _svc.ChallengesAsync();
         _challengeMine = await _svc.MyFlightsAsync(refresh) ?? _challengeMine ?? new List<FsaAirlineFlight>();
         if (_airlineFlights == null || refresh) { _airlineFlights = await _svc.AirlineLogAsync() ?? _airlineFlights; _airlineFlightsAt = DateTime.UtcNow; }
         if (IsDisposed) return;
         _challengesLoaded = true;
         var now = DateTime.UtcNow;
-        bool Done(FsaChallenge c) => FsaChallenges.Window(c, now) != null && FsaChallenges.Progress(c, _challengeMine, now).Done;
         var running = all.Where(c => FsaChallenges.IsActive(c, now)).ToList();
+        var mineNow = _challengeMine;
+        _challengeProgress = await Task.Run(() => running.ToDictionary(c => c.Id, c => FsaChallenges.Progress(c, mineNow, now, AirportLabel)));
+        _challengeWho.Clear();
+        if (IsDisposed) return;
+        bool Done(FsaChallenge c) => _challengeProgress.TryGetValue(c.Id, out var p) && p.Done;
         _challengeShown = (_challengeShow.SelectedIndex switch
         {
             1 => running.Where(Done),
@@ -88,7 +96,6 @@ public sealed partial class FsAirlinesForm
         }).ToList();
         if (_challengeShow.SelectedIndex != 2) _challengeShown = Ordered(_challengeShown, now);
         var lines = _challengeShown.Select(c => ChallengeLine(c, now)).ToList();
-        string? keep = SelectedChallenge()?.Id;
         _challengeList.SetLines(lines.Count > 0 ? lines : new List<string> { _challengeShow.SelectedIndex switch
         {
             1 => "You have not completed any of the challenges running now yet.",
@@ -114,11 +121,8 @@ public sealed partial class FsAirlinesForm
     {
         string when = FsaChallenges.WhenWords(c, now);
         string progress = "";
-        if (FsaChallenges.Window(c, now) != null && _challengeMine != null)
-        {
-            var p = FsaChallenges.Progress(c, _challengeMine, now);
+        if (_challengeProgress.TryGetValue(c.Id, out var p))
             progress = p.Done ? " Done." : p.Need > 1 && p.Have > 0 ? $" {Math.Min(p.Have, p.Need)} of {p.Need}." : "";
-        }
         return $"{c.Title}, {c.Difficulty}, {when}: {c.Task}{progress}";
     }
 
@@ -136,12 +140,11 @@ public sealed partial class FsAirlinesForm
         var l = new List<string> { $"{c.Title}. {Capital(c.Difficulty)}, {FsaChallenges.WhenWords(c, now)}.", c.Story, $"Task: {c.Task}" };
         if (FsaChallenges.Window(c, now) != null)
         {
-            l.AddRange(FsaChallenges.Progress(c, _challengeMine ?? new List<FsaAirlineFlight>(), now, AirportLabel).Lines);
+            if (_challengeProgress.TryGetValue(c.Id, out var p)) l.AddRange(p.Lines);
             if (_airlineFlights != null)
             {
-                var who = FsaChallenges.CompletedBy(c, _airlineFlights, now);
-                l.Add(who.Count == 0 ? "Nobody in the airline has completed it yet."
-                    : "Completed in the airline by: " + string.Join(", ", who.Select(w => $"{w.pilot} ({w.when.Day} {w.when.ToString("MMMM", CultureInfo.InvariantCulture)})")) + ".");
+                if (!_challengeWho.TryGetValue(c.Id, out var who)) _challengeWho[c.Id] = who = FsaChallenges.CompletedBy(c, _airlineFlights, now);
+                l.Add(WhoLine(c, who, "Completed in the airline by: "));
             }
         }
         if (c.Period.Equals("always", StringComparison.OrdinalIgnoreCase))
@@ -155,15 +158,35 @@ public sealed partial class FsAirlinesForm
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
+    /// <summary>Who has completed it: with dates for a running window; for an any-time challenge just the names,
+    /// because the logbook's first sighting is not when they first did it.</summary>
+    private static string WhoLine(FsaChallenge c, List<(int pilotId, string pilot, DateTime when)> who, string lead)
+    {
+        if (who.Count == 0) return "Nobody in the airline has completed it yet.";
+        bool always = c.Period.Equals("always", StringComparison.OrdinalIgnoreCase);
+        return lead + string.Join(", ", who.Select(w => always ? w.pilot : $"{w.pilot} ({w.when.Day} {w.when.ToString("MMMM", CultureInfo.InvariantCulture)})")) + ".";
+    }
+
+    /// <summary>A typical type for an aircraft challenge, so the aircraft list starts on one that counts.</summary>
+    private static string? TypeFor(FsaChallengeGoal g) => g.Aircraft?.FirstOrDefault() switch
+    {
+        null => null,
+        "B74" => "B744", "A38" => "A388", "B77" => "B77W", "A35" => "A359", "B78" => "B789", "A34" => "A346", "A33" => "A333", "B76" => "B763",
+        var t => t.Length == 4 ? t : null,
+    };
+
     private async Task FindChallengeFlightsAsync()
     {
         if (SelectedChallenge() is not { } c) { SayResult("Choose a challenge first."); return; }
+        string id = c.Id;
         _challengeStatus.Text = $"Looking for flights for {c.Title}...";
         var routes = await _svc.RoutesAsync();
         if (IsDisposed) return;
         if (routes == null) { SayResult("The airline schedule could not be read; try again in a moment."); return; }
         var db = _svc.Airports;
         var positions = await Task.Run(() => db?.AllPositions());
+        // the pilot moved to another challenge while this was read: these flights are not for the one now shown
+        if (IsDisposed || SelectedChallenge()?.Id != id) return;
         (double lat, double lon)? Pos(string icao) => positions != null && positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null;
         var now = DateTime.UtcNow;
         var visited = (_challengeMine ?? new()).Where(f => FsaChallenges.Window(c, now) is { } w && f.When is { } t && t >= w.from && t <= w.to)
@@ -192,8 +215,12 @@ public sealed partial class FsAirlinesForm
         int i = _challengeFlights.SelectedIndex;
         if (i < 0 || i >= _challengeOptions.Count) { SayResult("Find flights for the challenge first, then choose one."); return; }
         var o = _challengeOptions[i];
-        string title = SelectedChallenge()?.Title ?? "Challenge";
-        if (await FlyRouteCoreAsync(o.Route, null, $"Challenge: {title}", false, null) && o.Then != null)
+        var ch = SelectedChallenge();
+        string title = ch?.Title ?? "Challenge";
+        string? type = ch != null ? TypeFor(ch.Goal) : null;
+        if (ch?.Goal.Aircraft is { Length: > 0 })
+            SayResult($"Only {string.Join(", ", ch.Goal.Aircraft.Select(a => AircraftFamily(a)))} counts for {title}: choose one in the aircraft list.");
+        if (await FlyRouteCoreAsync(o.Route, null, $"Challenge: {title}", false, type) && o.Then != null)
             SayResult($"After this flight, book {o.Then.Number} from {AirportLabel(o.Then.Dep)} to {AirportLabel(o.Then.Arr)} to finish it.");
     }
 
@@ -219,7 +246,19 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>The Airline tab's challenge list: the challenges running now that someone has completed, with who
     /// and when; the rest counted at the end.</summary>
+    private static string AircraftFamily(string prefix) => prefix switch
+    {
+        "B74" => "a 747", "A38" => "an A380", "B77" => "a 777", "A35" => "an A350", "B78" => "a 787", "A34" => "an A340", "A33" => "an A330", "B76" => "a 767",
+        _ => prefix,
+    };
+
     private async Task RenderAirlineChallengesAsync()
+    {
+        try { await RenderAirlineChallengesCoreAsync(); }
+        catch (Exception ex) { FsaCompanion.Infrastructure.Log.Warn("challenges", $"airline list: {ex.Message}"); }
+    }
+
+    private async Task RenderAirlineChallengesCoreAsync()
     {
         if (_airlineFlights == null) return;
         var all = await _svc.ChallengesAsync();
@@ -227,11 +266,14 @@ public sealed partial class FsAirlinesForm
         var now = DateTime.UtcNow;
         var lines = new List<string>();
         int nobody = 0;
-        foreach (var c in Ordered(all.Where(c => FsaChallenges.IsActive(c, now)), now))
+        var flights = _airlineFlights;
+        var results = await Task.Run(() => Ordered(all.Where(c => FsaChallenges.IsActive(c, now)), now)
+            .Select(c => (c, who: FsaChallenges.CompletedBy(c, flights, now))).ToList());
+        if (IsDisposed) return;
+        foreach (var (c, who) in results)
         {
-            var who = FsaChallenges.CompletedBy(c, _airlineFlights, now);
             if (who.Count == 0) { nobody++; continue; }
-            lines.Add($"{c.Title} ({FsaChallenges.WhenWords(c, now)}): " + string.Join(", ", who.Select(w => $"{w.pilot} ({w.when.Day} {w.when.ToString("MMMM", CultureInfo.InvariantCulture)})")) + ".");
+            lines.Add(WhoLine(c, who, $"{c.Title} ({FsaChallenges.WhenWords(c, now)}): "));
         }
         if (lines.Count == 0) lines.Add("Nobody in the airline has completed a challenge running now yet.");
         if (nobody > 0) lines.Add($"{nobody} more challenges running now that nobody has completed yet. They are under How do you want to book, Challenges, on the Flight tab.");

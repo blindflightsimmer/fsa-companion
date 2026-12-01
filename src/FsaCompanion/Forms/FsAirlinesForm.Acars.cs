@@ -124,9 +124,13 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>A weather request: the airport's report, forecast and ATIS as a message; the result is said, and the
     /// new message selected so the next Tab reads it.</summary>
+    private bool _acarsRequesting;
+
     private async Task RequestAcarsWeatherAsync()
     {
-        _acarsRequestButton.Enabled = false;
+        // a busy flag, not disabling the button: disabling the focused button moves the screen reader elsewhere
+        if (_acarsRequesting) return;
+        _acarsRequesting = true;
         try
         {
             string said = await _svc.RequestAcarsWeatherAsync(_acarsRequestIcao.Text);
@@ -134,7 +138,7 @@ public sealed partial class FsAirlinesForm
             if (said.Contains("received") && _acarsList.Items.Count > 0) { _acarsList.SelectedIndex = 0; ShowAcarsMessage(markRead: false); }
             SayResult(said);
         }
-        finally { _acarsRequestButton.Enabled = true; }
+        finally { _acarsRequesting = false; }
     }
 
     private void SendAcarsReason()

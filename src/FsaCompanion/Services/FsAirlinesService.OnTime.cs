@@ -67,10 +67,12 @@ public sealed partial class FsAirlinesService
         {
             case "Taxi" when t.Off == null && t.Out == null:
                 string? outSaid = t.OffBlocks(now);
+                AcarsKeepFuel("out");
                 Acars(FsaAcars.Report("out", "Off blocks report", Oooi(t, "Off blocks", t.Out, outSaid).Append(AcarsFuelLine()), DateTime.UtcNow), "off blocks report");
                 break;
             case "Take-off" when t.Off == null:
                 t.Airborne(now);
+                AcarsKeepFuel("off");
                 Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()), DateTime.UtcNow), "airborne report");
                 break;
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
@@ -78,7 +80,7 @@ public sealed partial class FsAirlinesService
                 string? inSaid = t.OnBlocks(now, _onTimeParkedSince);
                 int? lateIn = t.Plan is { } p && t.In is { } inn ? (int)Math.Round((inn - p.InUtc).TotalMinutes) : null;
                 bool askIn = lateIn > FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
-                Acars(FsaAcars.Report("in", "Arrival report", Oooi(t, "On blocks", t.In, inSaid).Append(AcarsFuelLine()), DateTime.UtcNow), askIn ? null : "arrival report");
+                Acars(FsaAcars.Report("in", "Arrival report", Oooi(t, "On blocks", t.In, inSaid).Append(AcarsFuelLine()).Concat(AcarsArrivalFuel()), DateTime.UtcNow), askIn ? null : "arrival report");
                 if (askIn && _acars != null)
                 {
                     _acars.DelayAsked = true;
@@ -145,6 +147,7 @@ public sealed partial class FsAirlinesService
         if (EnsureOnTime() is not { } t) return;
         bool first = t.On == null;
         t.Landed(OnTimeNow());
+        if (first) AcarsKeepFuel("on");
         SaveOnTime(force: true);
         if (!first) return;
         // the landing report: the time against the plan, FS Airlines' touchdown rate and what it recorded so far
@@ -209,8 +212,8 @@ public sealed partial class FsAirlinesService
     {
         if (LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10 || (f.Latitude == 0 && f.Longitude == 0)) return (null, null);
         if (Booked is { } b && !string.Equals(CurrentDestination(b), t.Arr, StringComparison.OrdinalIgnoreCase)) return (null, null);
-        if (_airports()?.GetAirport(t.Arr) is not { } apt) return (null, null);
-        return (FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.Latitude, apt.Longitude), f.GroundSpeedKts);
+        if (DestPosition(t.Arr) is not { } apt) return (null, null);   // cached: this runs on every poll in the air
+        return (FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.lat, apt.lon), f.GroundSpeedKts);
     }
 
     /// <summary>The In flight list's schedule line, or null.</summary>
@@ -285,7 +288,16 @@ public sealed partial class FsAirlinesService
     {
         if (_onTime == null || (!force && (DateTime.UtcNow - _onTimeSaved).TotalSeconds < 60)) return;
         _onTimeSaved = DateTime.UtcNow;
-        try { File.WriteAllText(OnTimeFile, JsonSerializer.Serialize(_onTime)); }
+        try { AtomicFile.Write(OnTimeFile, JsonSerializer.Serialize(_onTime)); }
         catch (Exception ex) { Log.Info("ontime", $"ontime.json: {ex.Message}"); }
+    }
+
+    /// <summary>The flight ended without a report (aborted, or the client went back to its start): its times go.</summary>
+    private void ClearOnTime()
+    {
+        _onTime = null;
+        _onTimeParkedSince = null;
+        try { if (File.Exists(OnTimeFile)) File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }
+        StateChanged?.Invoke(this, EventArgs.Empty);
     }
 }

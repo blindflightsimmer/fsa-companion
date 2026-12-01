@@ -92,8 +92,8 @@ public sealed partial class FsAirlinesForm
         _standingsList.AccessibleName = $"Standings, {view.Standings.Count} pilots";
         _airlineRecentList.SetLines(view.Recent);
         _airlineStatus.Text = $"{view.Flights} flight{(view.Flights == 1 ? "" : "s")} {periodName}.";
-        await RenderAirlineChallengesAsync();
         await LoadBankAsync(from, to, periodName, refresh);
+        await RenderAirlineChallengesAsync();
     }
 
     /// <summary>The bank's net change over the period: gained or lost, money in and out, and each kind of spending

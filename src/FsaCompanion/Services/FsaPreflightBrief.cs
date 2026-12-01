@@ -25,7 +25,9 @@ public static class FsaPreflightBrief
             double freight = (cargo ?? 0) + (packages ?? 0);
             if (cargo != null || packages != null)
                 parts.Add(packages is double pk && pk > 0 ? $"{FsaWeight.Text(freight)} of cargo and packages" : $"{FsaWeight.Text(freight)} of cargo");
-            l.Add($"Load sheet: {string.Join(", ", parts)}. Load the aircraft to a zero fuel weight of {FsaWeight.Text(z)}.");
+            l.Add(parts.Count > 0
+                ? $"Load sheet: {string.Join(", ", parts)}. Load the aircraft to a zero fuel weight of {FsaWeight.Text(z)}."
+                : $"Load sheet: no passengers or cargo. Load the aircraft to a zero fuel weight of {FsaWeight.Text(z)}.");
         }
 
         // fuel: the briefing's estimate, and what the plan for these airports carries

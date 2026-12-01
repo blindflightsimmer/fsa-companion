@@ -114,8 +114,10 @@ public sealed class VatsimStandData
             string cs = Str(p, "callsign") ?? "";
             double? lat = Num(p, "latitude"), lon = Num(p, "longitude");
             if (cs.Length == 0 || lat == null || lon == null) continue;
-            string type = p.TryGetProperty("flight_plan", out var fp) && fp.ValueKind == JsonValueKind.Object ? Str(fp, "aircraft_short") ?? "" : "";
-            list.Add(new VatsimPilot(cs, lat.Value, lon.Value, (int)(Num(p, "altitude") ?? 0), (int)(Num(p, "groundspeed") ?? 0), type));
+            bool hasPlan = p.TryGetProperty("flight_plan", out var fp) && fp.ValueKind == JsonValueKind.Object;
+            string type = hasPlan ? Str(fp, "aircraft_short") ?? "" : "";
+            string arrival = hasPlan ? (Str(fp, "arrival") ?? "").ToUpperInvariant() : "";
+            list.Add(new VatsimPilot(cs, lat.Value, lon.Value, (int)(Num(p, "altitude") ?? 0), (int)(Num(p, "groundspeed") ?? 0), type) { Arrival = arrival });
         }
         return list;
     }

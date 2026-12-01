@@ -21,6 +21,9 @@ public sealed partial class FsAirlinesForm
     private List<FlyNextOption> _flyNext = new();
     /// <summary>Show: Real-world routes. The list then holds these instead of the suggestions.</summary>
     private List<RealWorldOption> _realWorldShown = new();
+    /// <summary>What the list shows now (real-world routes or suggestions): Fly this one books from that, never from
+    /// the other kind's list a slow load has not replaced yet.</summary>
+    private bool _flyNextListIsRealWorld;
     private bool RealWorldMode => _flyNextShow.SelectedIndex == 1;
     private bool _flyNextLoaded, _flyNextBusy, _flyNextAgain;
 
@@ -121,6 +124,7 @@ public sealed partial class FsAirlinesForm
             });
             if (IsDisposed) return;
             _flyNext = options;
+            _flyNextListIsRealWorld = false;
             _flyNextLoaded = true;
             if (lines.Count == 0) lines.Add(trainee == true
                 ? "No training flight can be offered right now: no training aircraft is free at a training departure."
@@ -157,6 +161,7 @@ public sealed partial class FsAirlinesForm
         if (trainee)
         {
             _realWorldShown = new();
+            _flyNextListIsRealWorld = true;
             _flyNextList.SetLines(new[] { "Real-world routes come after training: fly the training flights first (Show: All suggestions)." });
             _flyNextStatus.Text = "In training: training flights first.";
             return;
@@ -164,6 +169,7 @@ public sealed partial class FsAirlinesForm
         if (!haveFile)
         {
             _realWorldShown = new();
+            _flyNextListIsRealWorld = true;
             _flyNextList.SetLines(new[] { "The real-world routes could not be downloaded. Try New suggestions in a moment." });
             _flyNextStatus.Text = "No real-world routes yet.";
             return;
@@ -175,6 +181,7 @@ public sealed partial class FsAirlinesForm
         });
         if (IsDisposed) return;
         _realWorldShown = options;
+        _flyNextListIsRealWorld = true;
         if (lines.Count == 0) lines.Add($"No real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()} yet. The figures are refreshed every day; an airport may not have been read yet, or OpenSky may see few flights there.");
         _flyNextList.SetLines(lines);
         _flyNextList.AccessibleName = $"Real-world routes, {options.Count}";
@@ -199,6 +206,7 @@ public sealed partial class FsAirlinesForm
     private async Task FlySelectedSuggestionAsync()
     {
         int i = _flyNextList.SelectedIndex;
+        if (RealWorldMode != _flyNextListIsRealWorld) { SayResult("The list is still loading. Try again in a moment."); return; }
         if (RealWorldMode)
         {
             if (i < 0 || i >= _realWorldShown.Count) return;

@@ -32,6 +32,10 @@ public sealed class FsaAcarsLog
     public Dictionary<string, string> AtisSent { get; set; } = new();
     /// <summary>The arrival package has gone out (even when the destination had no weather to send).</summary>
     public bool ArrivalSent { get; set; }
+    /// <summary>Fuel on board at off blocks, take-off, landing and on blocks, kilograms (for the arrival report).</summary>
+    public double? FuelOutKg { get; set; }
+    public double? FuelOffKg { get; set; }
+    public double? FuelOnKg { get; set; }
     /// <summary>The SIGMETs already sent as en-route weather warnings.</summary>
     public List<string> SigmetKeys { get; set; } = new();
 
@@ -195,6 +199,57 @@ public static class FsaAcars
         if (!string.IsNullOrWhiteSpace(metar)) l.Add("As issued: " + Regex.Replace(metar.Trim(), @"\s+", " "));
         if (!string.IsNullOrWhiteSpace(taf)) l.Add("Forecast as issued: " + Regex.Replace(taf.Trim(), @"\s+", " "));
         return Message(kind, title, l, utc);
+    }
+
+    /// <summary>
+    /// The VATSIM traffic heading for the destination: aircraft airborne with it filed as their destination, within
+    /// 300 nautical miles, nearest first (at most 6 named), and how busy that makes it. Busy is 8 or more within 100
+    /// miles (expect holding or vectors), steady 4 to 7. Null when nobody is inbound.
+    /// </summary>
+    public static FsaAcarsMessage? ArrivalTraffic(IEnumerable<VatsimPilot> pilots, string dest, string airportName, double destLat, double destLon,
+        string? ownCallsign, DateTime utc)
+    {
+        var inbound = pilots
+            .Where(p => p.Arrival.Equals(dest, StringComparison.OrdinalIgnoreCase) && p.GroundSpeedKts >= 60
+                        && !string.Equals(p.Callsign, ownCallsign, StringComparison.OrdinalIgnoreCase))
+            .Select(p => (p, nm: FsaFuelCheck.Nm(p.Latitude, p.Longitude, destLat, destLon)))
+            .Where(x => x.nm <= 300).OrderBy(x => x.nm).ToList();
+        if (inbound.Count == 0) return null;
+        int close = inbound.Count(x => x.nm <= 100);
+        string busy = close >= 8 ? "Busy: expect holding or long vectors."
+            : close >= 4 ? "Steady traffic: expect some vectoring."
+            : "Light traffic.";
+        var l = new List<string>
+        {
+            $"VATSIM traffic heading for {airportName}: {inbound.Count} aircraft within 300 nautical miles, {close} within 100.",
+            busy,
+        };
+        foreach (var (p, nm) in inbound.Take(6))
+            l.Add($"{p.Callsign}{(p.AircraftType.Length > 0 ? $", {p.AircraftType}" : "")}: {Math.Round(nm)} nautical miles out, {(p.AltitudeFt >= 18000 ? $"flight level {p.AltitudeFt / 100}" : $"{p.AltitudeFt.ToString("N0", Inv)} feet")}.");
+        if (inbound.Count > 6) l.Add($"And {inbound.Count - 6} more further out.");
+        return Message("arr-traffic", "Arrival traffic", l, utc);
+    }
+
+    /// <summary>The fuel lines of the arrival report: the trip fuel against the plan, the landing fuel against the
+    /// plan, and the fuel used gate to gate. Lines it cannot make (no plan, a fuel figure missing) are left out.</summary>
+    public static List<string> FuelReport(double? outKg, double? offKg, double? onKg, double? inKg, FsaOfpSummary? plan)
+    {
+        var l = new List<string>();
+        string Diff(double actual, double planned) =>
+            Math.Abs(actual - planned) < Math.Max(50, planned * 0.01) ? "on plan"
+                : $"{FsaWeight.Text(Math.Round(Math.Abs(actual - planned) / 10) * 10)} {(actual > planned ? "more" : "less")} than planned";
+        if (offKg is double off && onKg is double on && off > on)
+        {
+            double trip = off - on;
+            l.Add(plan is { TripKg: > 0 } p
+                ? $"Trip fuel, take-off to landing: {FsaWeight.Text(Math.Round(trip / 10) * 10)}, plan {FsaWeight.Text(p.TripKg)}: {Diff(trip, p.TripKg)}."
+                : $"Trip fuel, take-off to landing: {FsaWeight.Text(Math.Round(trip / 10) * 10)}.");
+        }
+        if (onKg is double landed && plan is { LandingKg: > 0 } pl)
+            l.Add($"Landing fuel: {FsaWeight.Text(Math.Round(landed / 10) * 10)}, plan {FsaWeight.Text(pl.LandingKg)}: {(landed >= pl.LandingKg ? "more" : "less")} than planned by {FsaWeight.Text(Math.Round(Math.Abs(landed - pl.LandingKg) / 10) * 10)}.");
+        if (outKg is double o && inKg is double i && o > i)
+            l.Add($"Fuel used gate to gate: {FsaWeight.Text(Math.Round((o - i) / 10) * 10)}.");
+        return l;
     }
 
     /// <summary>The ATIS lines: "VATSIM ATIS, information Foxtrot, 122.130:" and the text with its abbreviations

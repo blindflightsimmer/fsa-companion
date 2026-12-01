@@ -28,6 +28,17 @@ public sealed partial class FsAirlinesService
     /// <summary>Every challenge: the built-in list with GitHub's newer copy laid over it.</summary>
     public async Task<List<FsaChallenge>> ChallengesAsync()
     {
+        try { return await ChallengesCoreAsync(); }
+        catch (Exception ex)
+        {
+            // never let a bad copy break the list (or the news after a flight): the built-in list always works
+            Log.Warn("challenges", ex.Message);
+            return _challenges ??= BuiltInChallenges();
+        }
+    }
+
+    private async Task<List<FsaChallenge>> ChallengesCoreAsync()
+    {
         if (_challenges != null && DateTime.UtcNow - _challengesAt < TimeSpan.FromHours(6)) return _challenges;
         string? json = null;
         bool fresh = File.Exists(ChallengesFile) && DateTime.UtcNow - File.GetLastWriteTimeUtc(ChallengesFile) < TimeSpan.FromHours(12);
@@ -72,7 +83,12 @@ public sealed partial class FsAirlinesService
         {
             var mine = airline.Where(f => f.PilotId == flight.PilotId).ToList();
             if (mine.All(f => f.Id != flight.Id)) mine.Add(flight);
-            var done = FsaChallenges.CompletedByFlight(await ChallengesAsync(), mine, flight, DateTime.UtcNow);
+            // only where the airline's logbook reaches back to the challenge's start: the any-time challenges, and any
+            // window older than the logbook, cannot be told apart from a pilot doing it again (a false "has completed")
+            DateTime? oldest = airline.Where(f => f.When != null).Select(f => f.When!.Value).DefaultIfEmpty().Min();
+            var counted = (await ChallengesAsync()).Where(c => !c.Period.Equals("always", StringComparison.OrdinalIgnoreCase)
+                && flight.When is { } w && FsaChallenges.Window(c, w) is { } win && oldest is { } o && o <= win.from).ToList();
+            var done = FsaChallenges.CompletedByFlight(counted, mine, flight, DateTime.UtcNow);
             if (done.Count == 0) return null;
             string titles = FsaCompetition.Names(done.Select(c => c.Title).ToList());
             return $"{flight.Pilot} has completed the {titles} challenge{(done.Count == 1 ? "" : "s")}.";

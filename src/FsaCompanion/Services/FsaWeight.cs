@@ -23,9 +23,12 @@ public static class FsaWeight
     /// Setting it sets the account's unit (kept for the callers and tests that set it directly).</summary>
     public static bool Pounds
     {
-        get => Preference switch { "lbs" => true, "kg" => false, _ => AccountPounds };
+        get => Resolve(Preference, AccountPounds);
         set => AccountPounds = value;
     }
+
+    /// <summary>The rule: pounds when the pilot chose pounds, or chose the account's unit and it is pounds.</summary>
+    public static bool Resolve(string? preference, bool accountPounds) => preference switch { "lbs" => true, "kg" => false, _ => accountPounds };
 
     public static bool IsPounds(string? weightUnit)
     {

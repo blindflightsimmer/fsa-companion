@@ -102,7 +102,11 @@ public static class FsaNotams
     public static string Line(FsaNotam n, string? plannedRunway, DateTime nowUtc)
     {
         string words = Words(n.Text, n.Icao);
-        if (words.Length > 320) words = words[..words.LastIndexOf(' ', 300)].TrimEnd(',', ';', ':', '.') + "… (the rest is in your SimBrief briefing)";
+        if (words.Length > 320)
+        {
+            int cut = words.LastIndexOf(' ', 300);
+            words = words[..(cut > 0 ? cut : 300)].TrimEnd(',', ';', ':', '.') + "… (the rest is in your SimBrief briefing)";
+        }
         string lead = plannedRunway != null ? $"Planned runway {plannedRunway}: " : "";
         string when = n.UntilUtc is { } u ? $"Until {u.Day} {u.ToString("MMMM HH:mm", Inv)} UTC{(n.UntilEstimated ? ", estimated" : "")}." : n.FromUtc != null ? "Until further notice." : "";
         if (n.FromUtc is { } f && f > nowUtc) when = $"From {f.Day} {f.ToString("MMMM HH:mm", Inv)} UTC. " + when;

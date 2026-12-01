@@ -67,7 +67,8 @@ public sealed partial class FsaWebsite
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Warn("fsairlines", $"aircraft transfer: {ex.Message}");
-            return (false, "The FS Airlines website could not be reached");
+            // the request may have reached the website before the answer was lost: never invite a second payment
+            return (false, "The FS Airlines website did not answer, so it is not known whether the transfer went through. Check the aircraft on the Fleet tab before trying again, so it is not paid for twice");
         }
     }
 }

@@ -52,7 +52,9 @@ public sealed partial class FsaWebsite
     {
         string query = FormattableString.Invariant($"status=aircraft_maintenance&id={aircraftId}&confirm={centreId}");
         var (page, error) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
-        if (page == null) return (false, error ?? "The FS Airlines website could not be reached");
+        if (page == null)
+            return (false, "The FS Airlines website did not answer, so it is not known whether the repair went through. Check the aircraft on the Fleet tab before trying again, so it is not paid for twice"
+                           + (error != null ? $" ({error})" : ""));
         string words = FsaAircraftTransferParser.MainText(page);
         Log.Info("fsairlines", $"aircraft repair {aircraftId} at centre {centreId}: {words[..Math.Min(400, words.Length)]}");
         return (true, words);

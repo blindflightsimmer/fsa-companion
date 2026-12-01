@@ -237,7 +237,8 @@ public class FsaChallengesTests
     [InlineData("TNCM", "North America")]
     [InlineData("SBGL", "South America")]
     [InlineData("FAOR", "Africa")]
-    [InlineData("GCLP", "Africa")]
+    [InlineData("GCLP", "Europe")]
+    [InlineData("BKPR", "Europe")]
     [InlineData("OMDB", "Asia")]
     [InlineData("LLBG", "Asia")]
     [InlineData("RJTT", "Asia")]
@@ -252,20 +253,12 @@ public class FsaChallengesTests
     [Fact]
     public void The_weight_setting_overrides_the_account()
     {
-        var (pref, account) = (FsaWeight.Preference, FsaWeight.AccountPounds);
-        try
-        {
-            FsaWeight.AccountPounds = false;
-            FsaWeight.Preference = "account";
-            Assert.Equal("1,000 kg", FsaWeight.Text(1000));
-            FsaWeight.Preference = "lbs";
-            Assert.Equal("2,205 pounds", FsaWeight.Text(1000));
-            FsaWeight.AccountPounds = true;
-            FsaWeight.Preference = "kg";
-            Assert.Equal("1,000 kg", FsaWeight.Text(1000));
-            FsaWeight.Preference = "account";
-            Assert.Equal("2,205 pounds", FsaWeight.Text(1000));
-        }
-        finally { (FsaWeight.Preference, FsaWeight.AccountPounds) = (pref, account); }
+        // the rule alone: the shared setting is not touched, so tests running alongside never see it change
+        Assert.False(FsaWeight.Resolve("account", false));
+        Assert.True(FsaWeight.Resolve("account", true));
+        Assert.True(FsaWeight.Resolve("lbs", false));
+        Assert.False(FsaWeight.Resolve("kg", true));
+        Assert.True(FsaWeight.Resolve(null, true));
+        Assert.Equal("2,205 pounds", FsaWeight.Text(1000, pounds: true));
     }
 }

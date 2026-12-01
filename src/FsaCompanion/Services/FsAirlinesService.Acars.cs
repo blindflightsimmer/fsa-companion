@@ -30,6 +30,7 @@ public sealed partial class FsAirlinesService
     private DateTime? _acarsPivotalSince;
     private DateTime _acarsArrivalTriedUtc = DateTime.MinValue;
     private bool _acarsOnVatsim;
+    private int _acarsVatsimMisses;
     private readonly List<string> _acarsPending = new();
     private readonly VatsimStandData _acarsVatsim = new();
     private readonly FsaCruiseDetector _cruise = new();
@@ -50,6 +51,9 @@ public sealed partial class FsAirlinesService
         _acarsPlan = null;
         _acarsFuel = null;
         _acarsPending.Clear();
+        _acarsOnVatsim = false;
+        _acarsVatsimMisses = 0;
+        _acarsVatsimCheckedUtc = DateTime.MinValue;
         SaveAcars();
         if (_acars != null) _ = UplinkDepartureAsync(_acars);
     }
@@ -63,7 +67,8 @@ public sealed partial class FsAirlinesService
         var kept = LoadAcars();
         _acars = kept != null && kept.IsFor(FlightKey(b), b.Dep, b.Arr) ? kept : FsaAcarsLog.For(FlightKey(b), b.Dep, b.Arr);
         // a restart before take-off still gets the departure package; takeoff data in the air is no use to anyone
-        if (_acars.Messages.All(m => m.Kind != "loadsheet") && _onTime?.Off == null) _ = UplinkDepartureAsync(_acars);
+        bool onGround = LastFrame is not { } lf || lf.OnGround > 0.5;
+        if (_acars.Messages.All(m => m.Kind != "loadsheet") && _onTime?.Off == null && onGround) _ = UplinkDepartureAsync(_acars);
         return _acars;
     }
 
@@ -155,7 +160,9 @@ public sealed partial class FsAirlinesService
         // never in the climb-out: a flight under 200 nm is inside the arrival point the moment it lifts off, and the
         // take-off and early climb are the busiest minutes of the flight. From 10,000 feet, or once in cruise
         if (!_cruise.CruiseReached && LastFrame is { } f && f.PressureAltitudeFt < 10_000) return -1;
-        return Math.Max(StandAdvisor.ArrivalPickNm, (_acarsPlan?.TodToGoNm ?? 0) + 30);
+        var b = Booked;
+        double tod = _acarsPlan is { } p && b != null && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr) ? p.TodToGoNm ?? 0 : 0;
+        return Math.Max(StandAdvisor.ArrivalPickNm, tod + 30);
     }
 
     /// <summary>The SimBrief plan's initial cruise altitude for this flight, feet; null without a plan for it.</summary>
@@ -189,7 +196,7 @@ public sealed partial class FsAirlinesService
         }
         if (_cruise.Step(DateTime.UtcNow, f.PressureAltitudeFt, f.OnGround > 0.5, PlannedCruiseFt())) OnCruiseReached();
 
-        if (_acars is not { } log) return;
+        if (EnsureAcars() is not { } log) return;   // after a restart, reads acars.json back
         if (DestPosition(dest) is not { } pos) return;
         double toGo = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, pos.lat, pos.lon);
 
@@ -243,6 +250,14 @@ public sealed partial class FsAirlinesService
             string metar = await PublicMetar.GetAsync(dest) ?? "";
             string taf = await PublicMetar.GetTafAsync(dest) ?? "";
             var atis = await AcarsAtisAsync(dest, "arrival");
+            // the VATSIM traffic heading there, when the pilot flies on VATSIM (SayIntentions' traffic is its own)
+            FsaAcarsMessage? traffic = null;
+            if (atis?.Network != "SayIntentions" && await OnVatsimAsync() && await _acarsVatsim.PilotsAsync() is { } pilots && DestPosition(dest) is { } dp)
+            {
+                string? own = LastFrame is { } lf ? StandPicker.OwnCallsign(pilots, lf.Latitude, lf.Longitude, lf.IndicatedAltitudeFt, lf.OnGround > 0.5,
+                    Math.Max(1852, lf.GroundSpeedKts * 0.514444 * 30)) : null;
+                traffic = FsaAcars.ArrivalTraffic(pilots, dest, AcarsAirportName(dest), dp.lat, dp.lon, own, DateTime.UtcNow);
+            }
             var alternates = new List<(string, string?, string?, int)>();
             var altIcaos = plan != null && !diverting ? plan.Alternates.Take(3).ToList() : new List<string>();
             foreach (var a in altIcaos)
@@ -259,6 +274,7 @@ public sealed partial class FsAirlinesService
             {
                 (diverting ? null : FsaAcars.LandingData(plan?.Tlr, metar, AcarsAirportName, now), "landing data"),
                 (atis == null ? null : FsaAcars.Atis("arr-atis", "Arrival", AcarsAirportName(dest), atis, false, now), $"{atis?.Network} arrival ATIS"),
+                (traffic, "arrival traffic"),
                 (FsaAcars.Weather("arr-wx", "Arrival weather", AcarsAirportName(dest), metar, taf, now), "arrival weather"),
                 (alternates.Count == 0 ? null : FsaAcars.AlternateWeather(alternates, now), "alternate weather"),
                 (plan == null || diverting ? null : FsaAcars.Notams("arr-notam", "Arrival NOTAMs", plan.Notams, notamAirports, now, now.AddHours(2), now), "arrival NOTAMs"),
@@ -282,16 +298,24 @@ public sealed partial class FsAirlinesService
         return pick?.ToAtis();
     }
 
-    /// <summary>Whether the pilot is connected to VATSIM: their aircraft found in the network's pilots (looked at every
-    /// 5 minutes; the stand suggestions already read the same feed).</summary>
+    /// <summary>
+    /// Whether the pilot is connected to VATSIM: an aircraft in the network's pilots where the pilot's aircraft is
+    /// (by position, never by callsign: the one on VATSIM may differ from the booking's). VATSIM's positions are up to
+    /// about 15 seconds old, so in the air the match allows for 30 seconds of flight at the aircraft's speed. Once seen
+    /// it holds for the flight until three looks in a row miss it (a lag or a crowded spot is not a disconnect).
+    /// Looked at every 5 minutes; the stand suggestions already read the same feed.
+    /// </summary>
     private async Task<bool> OnVatsimAsync()
     {
         if ((DateTime.UtcNow - _acarsVatsimCheckedUtc).TotalMinutes < 5) return _acarsOnVatsim;
         _acarsVatsimCheckedUtc = DateTime.UtcNow;
-        if (LastFrame is not { } f) return _acarsOnVatsim = false;
+        if (LastFrame is not { } f) return _acarsOnVatsim;
         var pilots = await _acarsVatsim.PilotsAsync();
         if (pilots == null) return _acarsOnVatsim;   // VATSIM unreachable: keep the last answer
-        _acarsOnVatsim = StandPicker.OwnCallsign(pilots, f.Latitude, f.Longitude, f.IndicatedAltitudeFt, f.OnGround > 0.5) != null;
+        double airborneMetres = Math.Max(1852, f.GroundSpeedKts * 0.514444 * 30);
+        bool seen = StandPicker.OwnCallsign(pilots, f.Latitude, f.Longitude, f.IndicatedAltitudeFt, f.OnGround > 0.5, airborneMetres) != null;
+        _acarsVatsimMisses = seen ? 0 : _acarsVatsimMisses + 1;
+        _acarsOnVatsim = seen || _acarsOnVatsim && _acarsVatsimMisses < 3;
         return _acarsOnVatsim;
     }
 
@@ -423,6 +447,26 @@ public sealed partial class FsAirlinesService
         Guard.FlightActive && Acars(FsaAcars.Report("news", challenge != null ? "Airline news: challenge completed" : "Airline news", SplitSentences(line), DateTime.UtcNow),
             challenge != null ? $"company message. {challenge.TrimEnd('.')}" : "company message, airline news", repeat: true);
 
+    /// <summary>The fuel on board now, kilograms; null without a fresh frame.</summary>
+    private double? AcarsFuelKg() =>
+        LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10 && f.FuelLbs > 0 ? Math.Round(f.FuelLbs * 0.45359237) : null;
+
+    /// <summary>Keeps the fuel on board at a milestone for the arrival report ("out", "off", "on").</summary>
+    private void AcarsKeepFuel(string at)
+    {
+        if (EnsureAcars() is not { } log || AcarsFuelKg() is not double kg) return;
+        switch (at) { case "out": log.FuelOutKg ??= kg; break; case "off": log.FuelOffKg ??= kg; break; case "on": log.FuelOnKg ??= kg; break; }
+        SaveAcars();
+    }
+
+    /// <summary>The arrival report's fuel lines (trip and landing fuel against the plan, gate to gate).</summary>
+    private List<string> AcarsArrivalFuel()
+    {
+        var b = Booked;
+        var plan = _acarsPlan != null && b != null && Same(_acarsPlan.Origin, b.Dep) && Same(_acarsPlan.Destination, b.Arr) ? _acarsPlan.Summary : null;
+        return FsaAcars.FuelReport(_acars?.FuelOutKg, _acars?.FuelOffKg, _acars?.FuelOnKg, AcarsFuelKg(), plan);
+    }
+
     /// <summary>The fuel on board from the simulator, for the reports; empty without a fresh frame.</summary>
     private string AcarsFuelLine() =>
         LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10 && f.FuelLbs > 0
@@ -452,7 +496,7 @@ public sealed partial class FsAirlinesService
     {
         if (_acars?.Messages.FirstOrDefault(m => m.Id == messageId) is not { } m || m.Reply != null) return;
         m.Reply = reason;
-        m.Lines.Add($"Your answer, sent {DateTime.UtcNow:HH:mm} UTC: {reason}.");
+        m.Lines.Add($"Your answer, sent {DateTime.UtcNow.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)} UTC: {reason}.");
         _acars.DelayReason = reason;
         SaveAcars();
         Log.Info("acars", $"delay reason: {reason}");
@@ -476,7 +520,9 @@ public sealed partial class FsAirlinesService
         try
         {
             if (_acars == null) { if (File.Exists(AcarsFile)) File.Delete(AcarsFile); return; }
-            File.WriteAllText(AcarsFile, JsonSerializer.Serialize(_acars));
+            // a temporary file moved over the old one: a crash mid-write can never leave half a log (which would
+            // start a fresh one and announce everything again)
+            AtomicFile.Write(AcarsFile, JsonSerializer.Serialize(_acars));
         }
         catch (Exception ex) { Log.Info("acars", $"acars.json: {ex.Message}"); }
     }

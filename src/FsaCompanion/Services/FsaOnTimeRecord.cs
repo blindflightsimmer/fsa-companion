@@ -80,7 +80,7 @@ public static class FsaOnTimeRecord
 
     public static void Save(string path, IEnumerable<FsaOnTimeEntry> record)
     {
-        try { File.WriteAllText(path, JsonSerializer.Serialize(record)); }
+        try { FsaCompanion.Infrastructure.AtomicFile.Write(path, JsonSerializer.Serialize(record)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             FsaCompanion.Infrastructure.Log.Info("ontime", $"ontime-record.json: {ex.Message}");

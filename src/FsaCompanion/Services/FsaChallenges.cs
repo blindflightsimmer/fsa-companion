@@ -94,11 +94,27 @@ public static class FsaChallenges
         {
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             var arr = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement
-                : doc.RootElement.TryGetProperty("challenges", out var c) ? c : default;
+                : doc.RootElement.TryGetProperty("challenges", out var wrapped) ? wrapped : default;
             if (arr.ValueKind != JsonValueKind.Array) return new();
-            return arr.EnumerateArray().Select(e => e.Deserialize<FsaChallenge>(Json)).Where(c => c != null && c.Id.Length > 0 && c.Title.Length > 0).Select(c => c!).ToList();
+            var list = new List<FsaChallenge>();
+            foreach (var e in arr.EnumerateArray())
+            {
+                // one bad entry (a JSON null where text is expected, a wrong type) is skipped, never the whole list
+                FsaChallenge? c;
+                try { c = e.Deserialize<FsaChallenge>(Json); }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException) { continue; }
+                if (c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Title)) continue;
+                c.Story ??= "";
+                c.Task ??= "";
+                c.Difficulty = string.IsNullOrWhiteSpace(c.Difficulty) ? "medium" : c.Difficulty.Trim().ToLowerInvariant();
+                c.Period = string.IsNullOrWhiteSpace(c.Period) ? "always" : c.Period.Trim().ToLowerInvariant();
+                c.Goal ??= new FsaChallengeGoal();
+                if (c.Period == "season" && (c.Season == null || string.IsNullOrWhiteSpace(c.Season.From) || string.IsNullOrWhiteSpace(c.Season.To))) continue;
+                list.Add(c);
+            }
+            return list;
         }
-        catch (JsonException) { return new(); }
+        catch (Exception ex) when (ex is JsonException or ArgumentException) { return new(); }
     }
 
     /// <summary>The built-in list with a newer list laid over it: the same id replaces, a new one is added.</summary>
@@ -188,7 +204,7 @@ public static class FsaChallenges
         if (g.Arrive is { Length: > 0 } && !g.Arrive.Contains(arr, StringComparer.OrdinalIgnoreCase)) return false;
         if (g.Depart is { Length: > 0 } && !g.Depart.Contains(dep, StringComparer.OrdinalIgnoreCase)) return false;
         if (g.Between is { Length: 2 } b && !(In(b[0], dep) && In(b[1], arr) || In(b[1], dep) && In(b[0], arr))) return false;
-        string? depC = IcaoCountries.CountryOf(dep), arrC = IcaoCountries.CountryOf(arr);
+        string? depC = CountryForCount(dep), arrC = CountryForCount(arr);
         if (g.ArriveCountries is { Length: > 0 } && !g.ArriveCountries.Any(c => SameCountry(c, arrC))) return false;
         if (g.DepartCountries is { Length: > 0 } && !g.DepartCountries.Any(c => SameCountry(c, depC))) return false;
         if (g.Domestic && (depC == null || depC != arrC)) return false;
@@ -197,9 +213,9 @@ public static class FsaChallenges
         if (g.BetweenContinents is { Length: 2 } bc && !(Eq(bc[0], depK) && Eq(bc[1], arrK) || Eq(bc[1], depK) && Eq(bc[0], arrK))) return false;
         if (g.Aircraft is { Length: > 0 } && !g.Aircraft.Any(a => f.AircraftType.StartsWith(a, StringComparison.OrdinalIgnoreCase))) return false;
         if (g.MinDistanceNm is double dn && f.Distance < dn) return false;
-        if (g.MaxDistanceNm is double dx && (f.Distance <= 0 || f.Distance > dx)) return false;
+        if (g.MaxDistanceNm is double dx && (f.Distance <= 0 || f.Distance >= dx)) return false;   // "under 100": 100 is not under
         if (g.MinHours is double h && f.Hours < h) return false;
-        if (g.MaxLandingFpm is int vs && (f.LandingVs == 0 || Math.Abs(f.LandingVs) > vs)) return false;
+        if (g.MaxLandingFpm is int vs && (f.LandingVs == 0 || Math.Abs(f.LandingVs) >= vs)) return false;
         if (g.MinPassengers is int p && f.Passengers < p) return false;
         if (g.MinCargoKg is double cg && f.CargoKg + f.PackagesKg < cg) return false;
         if (g.MinPackagesKg is double pk && f.PackagesKg < pk) return false;
@@ -212,6 +228,27 @@ public static class FsaChallenges
         if (g.CrossesMidnightUtc && (f.DepTime < 0 || f.ArrTime < 0 || f.ArrTime >= f.DepTime)) return false;
         if (g.Clean && f.Rating < 100) return false;
         return true;
+    }
+
+    /// <summary>
+    /// The country an airport counts as for a challenge: one per country, so Hawaii, Alaska, Puerto Rico and the US
+    /// Virgin Islands are the United States, the Canaries Spain, Brunei Brunei (not Malaysia), Reunion and Mayotte
+    /// France (not Madagascar), and Uzbekistan, Tajikistan and Turkmenistan each themselves. Null when unknown.
+    /// </summary>
+    public static string? CountryForCount(string icao)
+    {
+        string c = icao.Trim().ToUpperInvariant();
+        if (c.Length != 4) return null;
+        if (c.StartsWith("WBS", StringComparison.Ordinal)) return "Brunei";
+        if (c.StartsWith("FME", StringComparison.Ordinal) || c == "FMCZ") return "France";
+        if (c.StartsWith("UTT", StringComparison.Ordinal)) return "Uzbekistan";
+        if (c.StartsWith("UTD", StringComparison.Ordinal)) return "Tajikistan";
+        if (c.StartsWith("UTA", StringComparison.Ordinal)) return "Turkmenistan";
+        string? country = IcaoCountries.CountryOf(c);
+        if (country == null) return null;
+        if (country.EndsWith("United States", StringComparison.Ordinal) || c[..2] is "PH" or "PA" or "TJ" or "TI" or "PG") return "the United States";
+        if (c[..2] == "GC") return "Spain";
+        return country;
     }
 
     private static bool In(string[] list, string icao) => list.Contains(icao, StringComparer.OrdinalIgnoreCase);
@@ -231,13 +268,33 @@ public static class FsaChallenges
         var q = pilotFlights.Where(f => f.When is { } t && t >= w.from && t <= w.to && Qualifies(g, f)).OrderBy(f => f.When).ToList();
         airportName ??= i => i;
 
-        // walk the flights in order: the first moment every threshold is met is when it was completed
+        // walk the flights in order, keeping running totals: the first moment every threshold is met is when it was
+        // completed (one pass, so a long history stays quick)
         DateTime? done = null;
-        var seen = new List<FsaAirlineFlight>();
+        var places = new HashSet<string>();
+        var countries = new HashSet<string>();
+        var continents = new HashSet<string>();
+        var perDay = new Dictionary<DateTime, int>();
+        int count = 0, bestDay = 0;
+        double hours = 0;
         foreach (var f in q)
         {
-            seen.Add(f);
-            if (done == null && Met(g, seen)) done = f.When;
+            count++;
+            places.Add(f.Arr.ToUpperInvariant());
+            if (CountryForCount(f.Arr) is { } ctry) countries.Add(ctry);
+            if (ContinentOf(f.Arr) is { Length: > 0 } k) continents.Add(k);
+            hours += f.Hours;
+            var day = f.When!.Value.Date;
+            perDay[day] = perDay.GetValueOrDefault(day) + 1;
+            bestDay = Math.Max(bestDay, perDay[day]);
+            if (done == null
+                && count >= Math.Max(1, g.Flights)
+                && (g.Distinct <= 0 || places.Count >= g.Distinct)
+                && (g.DistinctCountries <= 0 || countries.Count >= g.DistinctCountries)
+                && (g.DistinctContinents <= 0 || continents.Count >= g.DistinctContinents)
+                && (g.TotalHours <= 0 || hours >= g.TotalHours)
+                && (g.SameDay <= 0 || bestDay >= g.SameDay))
+                done = f.When;
         }
         var (have, need) = Measure(g, q);
         var lines = new List<string>();
@@ -255,7 +312,6 @@ public static class FsaChallenges
         }
         if (g.DistinctCountries > 0)
         {
-            var countries = q.Select(f => IcaoCountries.CountryOf(f.Arr)).Where(x => x != null).Distinct().ToList();
             if (countries.Count > 0) lines.Add("Countries: " + string.Join(", ", countries) + ".");
         }
         if (g.DistinctContinents > 0)
@@ -267,23 +323,11 @@ public static class FsaChallenges
         return new FsaChallengeProgress(done != null, done, have, need, lines);
     }
 
-    /// <summary>Every threshold met by these qualifying flights.</summary>
-    private static bool Met(FsaChallengeGoal g, List<FsaAirlineFlight> q)
-    {
-        if (q.Count < Math.Max(1, g.Flights)) return false;
-        if (g.Distinct > 0 && q.Select(f => f.Arr.ToUpperInvariant()).Distinct().Count() < g.Distinct) return false;
-        if (g.DistinctCountries > 0 && q.Select(f => IcaoCountries.CountryOf(f.Arr)).Where(x => x != null).Distinct().Count() < g.DistinctCountries) return false;
-        if (g.DistinctContinents > 0 && q.Select(f => ContinentOf(f.Arr)).Where(x => x.Length > 0).Distinct().Count() < g.DistinctContinents) return false;
-        if (g.TotalHours > 0 && q.Sum(f => f.Hours) < g.TotalHours) return false;
-        if (g.SameDay > 0 && !q.GroupBy(f => f.When!.Value.Date).Any(d => d.Count() >= g.SameDay)) return false;
-        return true;
-    }
-
     /// <summary>The headline count: what the goal mostly counts, done and needed.</summary>
     private static (int have, int need) Measure(FsaChallengeGoal g, List<FsaAirlineFlight> q)
     {
         if (g.Distinct > 0) return (q.Select(f => f.Arr.ToUpperInvariant()).Distinct().Count(), g.Distinct);
-        if (g.DistinctCountries > 0) return (q.Select(f => IcaoCountries.CountryOf(f.Arr)).Where(x => x != null).Distinct().Count(), g.DistinctCountries);
+        if (g.DistinctCountries > 0) return (q.Select(f => CountryForCount(f.Arr)).Where(x => x != null).Distinct().Count(), g.DistinctCountries);
         if (g.DistinctContinents > 0) return (q.Select(f => ContinentOf(f.Arr)).Where(x => x.Length > 0).Distinct().Count(), g.DistinctContinents);
         if (g.TotalHours > 0) return ((int)Math.Floor(q.Sum(f => f.Hours)), (int)Math.Ceiling(g.TotalHours));
         if (g.SameDay > 0) return (q.Count == 0 ? 0 : q.GroupBy(f => f.When!.Value.Date).Max(d => d.Count()), g.SameDay);
@@ -326,10 +370,10 @@ public static class FsaChallenges
         string two = c[..2];
         switch (two)
         {
-            case "BI": return "Europe";          // Iceland
+            case "BI": case "BK": return "Europe";   // Iceland, Kosovo
             case "BG": return "North America";   // Greenland
             case "PH": case "PG": case "PK": case "PT": case "PW": case "PM": case "PL": case "PJ": return "Oceania";   // Hawaii and the Pacific
-            case "GC": case "GE": return "Africa";   // the Canaries and Melilla sit on the African plate; geographically Africa
+            case "GC": case "GE": return "Europe";   // the Canaries and Melilla: Spain, counted with Europe
             case "LL": case "LV": case "OJ": case "OS": case "OL": case "OI": case "OR": case "OB": case "OE": case "OM": case "OO": case "OT": case "OK": case "OA": case "OP":
                 return "Asia";
             case "UK": case "UM": case "UL": case "UU": case "UW": case "UR": return "Europe";   // Ukraine, Belarus, western Russia
@@ -385,7 +429,15 @@ public static class FsaChallenges
         var g = c.Goal;
         double Dist(FsaRoute r) => position(r.Dep) is { } a && position(r.Arr) is { } b ? FsaFuelCheck.Nm(a.lat, a.lon, b.lat, b.lon) : 0;
         bool countsPlaces = g.Distinct > 0 || g.DistinctCountries > 0 || g.DistinctContinents > 0;
-        bool New(FsaRoute r) => !countsPlaces || !visited.Contains(r.Arr.ToUpperInvariant());
+        var visitedCountries = visited.Select(CountryForCount).Where(x => x != null).ToHashSet();
+        var visitedContinents = visited.Select(ContinentOf).Where(x => x.Length > 0).ToHashSet();
+        bool New(FsaRoute r)
+        {
+            if (!countsPlaces) return true;
+            if (g.DistinctCountries > 0) return CountryForCount(r.Arr) is { } ct && !visitedCountries.Contains(ct);
+            if (g.DistinctContinents > 0) return !visitedContinents.Contains(ContinentOf(r.Arr));
+            return !visited.Contains(r.Arr.ToUpperInvariant());
+        }
         var fits = routes.Where(r => RouteFits(g, r, Dist(r)) && New(r)).ToList();
         var list = new List<FsaChallengeOption>();
         string here = (location ?? "").ToUpperInvariant();

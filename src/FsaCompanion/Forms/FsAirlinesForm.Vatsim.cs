@@ -372,10 +372,14 @@ public sealed partial class FsAirlinesForm
         var fleet = await _svc.FleetListAsync();
         if (fleet == null) { SayResult($"{lead} The airline's aircraft list could not be read, so no aircraft could be offered to move. Try again in a moment."); return (true, null); }
         var db = _svc.Airports;
-        var here = db?.GetAirport(at);   // without a navigation database: no distances, the list unsorted, no range check
-        double trip = here != null && to != null && db!.GetAirport(to) is { } dest ? FlightDebrief.Metres(here.Latitude, here.Longitude, dest.Latitude, dest.Longitude) / 1852 : 0;
+        // every airport's position in one query, off the window's thread (a lookup per aircraft froze the window for
+        // seconds with a large fleet); without a navigation database: no distances, the list unsorted, no range check
+        var positions = db == null ? null : await Task.Run(() => db.AllPositions());
+        (double lat, double lon)? Pos(string icao) => positions != null && positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null;
+        var here = Pos(at);
+        double trip = here is { } h && to != null && Pos(to) is { } dest ? FlightDebrief.Metres(h.lat, h.lon, dest.lat, dest.lon) / 1852 : 0;
         var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)) && (only == null || only(a)))
-            .Select(a => (a, nm: here != null && db!.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
+            .Select(a => (a, nm: here is { } hh && Pos(a.Location) is { } p ? FlightDebrief.Metres(p.lat, p.lon, hh.lat, hh.lon) / 1852 : double.MaxValue))
             .OrderBy(x => FsaRealWorldRoutes.Closeness(x.a.Icao, preferIcao, _svc.SimAircraftIcao)).ThenBy(x => x.nm).Take(30).ToList();
         if (candidates.Count == 0) return (false, null);
         if (ask && MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}? You will hear the cost before anything is paid.", "FS Airlines",

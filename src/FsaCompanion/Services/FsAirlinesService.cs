@@ -822,6 +822,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 Guard.EndFlight();
                 Recorder.Stop();
                 EndedWithoutReport();
+                ClearOnTime();   // an aborted flight has no times worth keeping
                 Api.Gate.Forget(FsaApiClient.BookingState);
                 bool alreadyTold = AbortedPending && (DateTime.UtcNow - _abortedAtUtc).TotalSeconds < 120;   // its message box said it
                 MarkAborted();
@@ -851,6 +852,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 Guard.EndFlight();
                 Recorder.Stop();
                 EndedWithoutReport();
+                ClearOnTime();
                 Api.Gate.Forget(FsaApiClient.BookingState);
                 MarkAborted();
                 PolicyExit.Reset();

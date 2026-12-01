@@ -68,9 +68,6 @@ public class UserSettings
     /// <summary>The key that, with <see cref="HotkeyModifiers"/>, speaks the status.</summary>
     public string StatusHotkey { get; set; } = HotkeyChoice.DefaultStatusKey;
 
-    /// <summary>On time: say how the flight keeps to the SimBrief plan (a summary on reaching cruise, a word in cruise
-    /// when 15 minutes behind or ahead, the verdict at End flight). The lists and the debrief show it either way.</summary>
-    public bool SpeakSchedule { get; set; } = true;
 
     /// <summary>Say when an ACARS message arrives, by its type only ("ACARS: landing data received"). The messages are
     /// in the In flight view's ACARS list either way.</summary>

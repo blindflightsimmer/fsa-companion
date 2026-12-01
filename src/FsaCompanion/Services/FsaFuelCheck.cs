@@ -51,7 +51,7 @@ public sealed class FsaFuelCheck
         string verdict = Math.Abs(diff) < Math.Max(100, plan * 0.01) ? "on plan" : $"{FsaWeight.Text(Math.Abs(Math.Round(diff / 10) * 10))} {(diff > 0 ? "above" : "below")} plan";
         var l = new List<string>
         {
-            $"Fuel check {where}, {Math.Round(toGoNm):N0} nautical miles from the destination.",
+            $"Fuel check {where}, {Math.Round(toGoNm).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} nautical miles from the destination.",
             $"Fuel on board {FsaWeight.Text(Math.Round(fuelOnBoardKg / 10) * 10)}, plan {FsaWeight.Text(Math.Round(plan / 10) * 10)}: {verdict}.",
             $"Expected landing fuel about {FsaWeight.Text(Math.Max(0, Math.Round(landing / 10) * 10))} (planned {FsaWeight.Text(_landingKg)}).",
         };
