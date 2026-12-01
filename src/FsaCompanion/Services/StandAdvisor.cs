@@ -19,8 +19,9 @@ namespace FsaCompanion.Services;
 /// <para>
 /// ARRIVAL: picked before the top of descent (200 nm out, or earlier when the plan's top of descent is further out;
 /// the first moment of the descent at the latest), from a diversion's destination when the client shows one, and
-/// checked again descending through 10,000 feet. Each is an ACARS message (the arrival stand allocation, and a
-/// change only when the stand was taken), through the arrival-message callback; with no ACARS log it is spoken.
+/// checked again descending through 10,000 feet and once more on leaving the runway after landing
+/// (<see cref="RunwayArea"/>). Each is an ACARS message (the arrival stand allocation, and a change only when the
+/// stand was taken), through the arrival-message callback; with no ACARS log it is spoken.
 /// Where VATSIM UK has assigned the pilot's callsign a stand at the destination, that is the stand. It leads the
 /// In flight list; once parked, the line says which stand the aircraft is on.
 /// </para>
@@ -151,6 +152,14 @@ public sealed class StandAdvisor
     private DateTime _arrTriedUtc = DateTime.MinValue;
     private NavStand? _parkedOn;
     private DateTime _slowSince = DateTime.MaxValue;
+    /// <summary>The aircraft has been airborne on the way to this destination: the next time on the ground is the landing.</summary>
+    private bool _arrAirborneSeen;
+    /// <summary>After landing, the aircraft has been seen on a runway (so leaving it can be told).</summary>
+    private bool _arrOnRunwaySeen;
+    /// <summary>When the aircraft was first clear of every runway (or, with no runways known, slow) after landing.</summary>
+    private DateTime _arrClearSince = DateTime.MaxValue;
+    /// <summary>The check on leaving the runway is done (once per landing at this destination).</summary>
+    private bool _arrVacateChecked;
 
     /// <summary>The In flight list's first line, or null before there is a stand to say.</summary>
     public string? ArrivalLine => S.SuggestStands ? _arrLine : null;
@@ -170,10 +179,12 @@ public sealed class StandAdvisor
             // a diversion: the stand at the old destination means nothing now
             _arrPick = null; _arrLine = null; _arrRechecked = false; _parkedOn = null;
             _arrNone = false; _arrTriedUtc = DateTime.MinValue;
+            _arrVacateChecked = false; _arrOnRunwaySeen = false; _arrClearSince = DateTime.MaxValue;
             _siApplied = null; _siWaitSaid = false;
         }
         _arrDest = dest;
         bool onGround = f.OnGround > 0.5;
+        if (!onGround) { _arrAirborneSeen = true; _arrOnRunwaySeen = false; _arrClearSince = DateTime.MaxValue; }
         double nm = StandPicker.Metres(f.Latitude, f.Longitude, airport.Latitude, airport.Longitude) / 1852.0;
 
         if (onGround && nm <= StandPicker.AirportRadiusNm) { WatchParking(f, db, dest); if (_parkedOn != null) return; }
@@ -205,6 +216,45 @@ public sealed class StandAdvisor
             _arrRechecked = true;
             _ = ArrivalCheckAsync(b, dest, f, first: false);
         }
+        else if ((_arrPick != null || _arrNone) && !_arrVacateChecked && _arrAirborneSeen && onGround && nm <= StandPicker.AirportRadiusNm
+                 && LeftRunway(f, RunwaysAt(db, dest)))
+        {
+            // the last look: a stand taken during the approach is caught before the taxi in, not at the stand
+            _arrVacateChecked = true;
+            _arrRechecked = true;
+            _ = ArrivalCheckAsync(b, dest, f, first: false);
+        }
+    }
+
+    private string? _runwaysIcao;
+    private List<Runway> _runways = new();
+
+    /// <summary>The destination's runways, read once per airport (the vacate check looks every second after landing).</summary>
+    private List<Runway> RunwaysAt(IAirportDataProvider db, string icao)
+    {
+        if (!string.Equals(_runwaysIcao, icao, StringComparison.OrdinalIgnoreCase)) { _runways = db.GetRunways(icao); _runwaysIcao = icao; }
+        return _runways;
+    }
+
+    /// <summary>Seconds clear of every runway (or, with none known, below <see cref="VacateSlowKts"/>) before the
+    /// aircraft counts as having left the runway.</summary>
+    private const double VacateHoldSeconds = 3, VacateSlowKts = 25;
+
+    /// <summary>After landing: true once the aircraft, having been on a runway, has been clear of every runway
+    /// (<see cref="RunwayArea.Clear"/>) for a few seconds. With no runways in the database, once it has been slow
+    /// for a few seconds instead.</summary>
+    private bool LeftRunway(SimConnectManager.FsaGuardData f, List<Runway> runways)
+    {
+        bool clear;
+        if (runways.Count == 0) clear = f.GroundSpeedKts < VacateSlowKts;
+        else
+        {
+            if (RunwayArea.On(runways, f.Latitude, f.Longitude)) _arrOnRunwaySeen = true;
+            clear = _arrOnRunwaySeen && RunwayArea.Clear(runways, f.Latitude, f.Longitude);
+        }
+        if (!clear) { _arrClearSince = DateTime.MaxValue; return false; }
+        if (_arrClearSince == DateTime.MaxValue) _arrClearSince = DateTime.UtcNow;
+        return (DateTime.UtcNow - _arrClearSince).TotalSeconds >= VacateHoldSeconds;
     }
 
     private SayIntentionsArrival? _si;
@@ -340,6 +390,10 @@ public sealed class StandAdvisor
         _arrRechecked = false;
         _arrNone = false;
         _arrTriedUtc = DateTime.MinValue;
+        _arrAirborneSeen = false;
+        _arrOnRunwaySeen = false;
+        _arrClearSince = DateTime.MaxValue;
+        _arrVacateChecked = false;
         _parkedOn = null;
         _slowSince = DateTime.MaxValue;
         _siApplied = null;

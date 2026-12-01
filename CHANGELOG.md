@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.25.3 - 1 December 2026
+- The arrival stand is checked against VATSIM once more, a few seconds after you leave the runway after landing. If it was taken during the approach, an Arrival stand changed message gives you a new one before you taxi in. Until now the last check was at 10,000 feet.
+
 ## 1.25.2 - 1 December 2026
 - Fixed: a SimBrief plan's departure could jump a day. A 07:00 departure read as "behind you" earlier in the day and then as "11 hours ahead" after 19:00, because the plan was moved to whichever day was nearest. The plan now keeps the date you chose in SimBrief.
 - A plan whose departure is more than 12 hours from now is not used for timings, since there is no telling which day was meant. The Ready list and Your timings say so and ask for a new SimBrief plan; your FS Airlines booking is not affected. Plan in SimBrief then keeps the old route but sets the departure to 30 minutes from now, today, instead of copying the old time. A new plan is picked up within 3 minutes, until take-off.
