@@ -460,6 +460,7 @@ public sealed partial class FsAirlinesService : IDisposable
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
             StepOnTime();
+            AcarsStand();
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"tick: {ex.Message}"); }
         finally { _tickBusy = false; }
@@ -731,6 +732,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 Recorder.Start();
                 StartGuard();
                 StartOnTime();
+                StartAcars();
                 _briefingRead = null;
                 if (speak) Say("FS Airlines flight started.");
                 // pressing Fly! moves the booking to the active flights: the booking is already known, so it is
@@ -1400,7 +1402,8 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         try
         {
-            var weather = FsaWeatherCheck.Assess(await PublicMetar.GetAsync(dest));
+            string? metarText = await PublicMetar.GetAsync(dest);
+            var weather = FsaWeatherCheck.Assess(metarText);
             if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase)) return;   // diverted meanwhile
             if (weather == null)
             {
@@ -1414,6 +1417,7 @@ public sealed partial class FsAirlinesService : IDisposable
             if (near) _wxNear = true;
             string name = AirportName(db, dest);
             DestinationWeatherLine = FsaDiversionAdvice.ListLine(name, weather);
+            _ = UplinkArrivalAsync(dest, metarText);   // ACARS: the arrival weather and the landing data, once (at 200 nm, or the first check after a late start)
             Log.Info("weather", $"{dest} at {(near ? WeatherRecheckNm : WeatherCheckNm):0} nm: {weather.Summary}{(weather.Poor ? " (poor)" : "")}");
             if (weather.Poor)
             {

@@ -21,6 +21,9 @@ public sealed record SimBriefPlan(
     /// <summary>The fuel the plan has on board at the gate (SimBrief's plan_ramp), kilograms; 0 when not given.</summary>
     public double RampFuelKg { get; init; }
 
+    /// <summary>SimBrief's takeoff and landing report (its "tlr"), or null when the plan has none.</summary>
+    public FsaTlr? Tlr { get; init; }
+
     /// <summary>SimBrief trimmed the cargo to keep the aircraft within its maximum zero fuel weight.</summary>
     public bool LimitedByMzfw { get; init; }
 
@@ -30,6 +33,22 @@ public sealed record SimBriefPlan(
     /// <summary>The plan's estimated off-block, take-off, landing and on-block times (see <see cref="FsaPlanTimes"/>), or null.</summary>
     public FsaPlanTimes? Times { get; init; }
 }
+
+/// <summary>The conditions a takeoff or landing report was worked out for (SimBrief's tlr "conditions").</summary>
+public sealed record FsaTlrConditions(string Icao, string PlannedRunway, double WeightKg, int? WindDirection, int? WindKts,
+    int? TemperatureC, string Altimeter, string Surface, string Flaps);
+
+/// <summary>One runway's takeoff figures (feet and knots, as SimBrief gives them).</summary>
+public sealed record FsaTakeoffRunway(string Id, int LengthFt, string Flaps, string Thrust, int? AssumedTempC, int V1, int Vr, int V2,
+    int ContinueFt, int RejectFt, int HeadwindKts, int CrosswindKts, int? TrueCourse, string Ils);
+
+/// <summary>One runway's landing figures: the distance available and the wind on it.</summary>
+public sealed record FsaLandingRunway(string Id, int LdaFt, int HeadwindKts, int CrosswindKts, int? TrueCourse, string Ils);
+
+/// <summary>SimBrief's takeoff and landing report: every runway at both ends, and the planned landing's distances.</summary>
+public sealed record FsaTlr(FsaTlrConditions TakeoffConditions, List<FsaTakeoffRunway> Takeoff, FsaTlrConditions LandingConditions,
+    List<FsaLandingRunway> Landing, string LandingFlaps, int Vref, string Braking, bool ReverserCredit,
+    int DryDistanceFt, int DryFactoredFt, int WetDistanceFt, int WetFactoredFt);
 
 /// <summary>
 /// Reads the latest plan of a SimBrief user (the public xml.fetcher.php, json=v2, which needs only the username;
@@ -109,8 +128,9 @@ public static class SimBriefPlans
             double estZfw = Num(weights, "est_zfw"), maxZfw = Num(weights, "max_zfw");
             bool atMzfw = maxZfw > 0 && estZfw >= maxZfw - (lbs ? 100 : 50);
             double ramp = Num(Obj(root, "fuel"), "plan_ramp");
+            var tlr = ParseTlr(Obj(root, "tlr"), lbs);
             return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
-                                RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp) }, null);
+                                RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr }, null);
         }
     }
 
@@ -141,6 +161,32 @@ public static class SimBriefPlans
         if (long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unix) && unix > 100000)
             return DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime;
         return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.UtcDateTime : null;
+    }
+
+    /// <summary>SimBrief's takeoff and landing report: the conditions it used, the planned runways, and every runway's
+    /// figures (feet, knots, degrees as given; weights to kilograms). Null without one.</summary>
+    internal static FsaTlr? ParseTlr(JsonElement tlr, bool lbs)
+    {
+        if (tlr.ValueKind != JsonValueKind.Object) return null;
+        double Kg(double v) => Math.Round(lbs ? v * 0.45359237 : v);
+        int I(JsonElement e, string n) => (int)Math.Round(Num(e, n));
+        int? N(JsonElement e, string n) => Str(e, n) is { Length: > 0 } s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? (int)Math.Round(d) : null;
+        FsaTlrConditions Cond(JsonElement c) => new(Str(c, "airport_icao").ToUpperInvariant(), Str(c, "planned_runway").ToUpperInvariant(), Kg(Num(c, "planned_weight")),
+            N(c, "wind_direction"), N(c, "wind_speed"), N(c, "temperature"), Str(c, "altimeter"), Str(c, "surface_condition"), Str(c, "flap_setting"));
+        List<JsonElement> Runways(JsonElement e) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("runway", out var r) && r.ValueKind == JsonValueKind.Array ? r.EnumerateArray().ToList() : new();
+        var to = Obj(tlr, "takeoff");
+        var ld = Obj(tlr, "landing");
+        var takeoff = Runways(to).Select(r => new FsaTakeoffRunway(Str(r, "identifier").ToUpperInvariant(), I(r, "length_tora") > 0 ? I(r, "length_tora") : I(r, "length"),
+            Str(r, "flap_setting"), Str(r, "thrust_setting"), N(r, "flex_temperature"), I(r, "speeds_v1"), I(r, "speeds_vr"), I(r, "speeds_v2"),
+            I(r, "distance_continue"), I(r, "distance_reject"), I(r, "headwind_component"), I(r, "crosswind_component"), N(r, "true_course"), Str(r, "ils_frequency"))).Where(r => r.Id.Length > 0).ToList();
+        var landing = Runways(ld).Select(r => new FsaLandingRunway(Str(r, "identifier").ToUpperInvariant(), I(r, "length_lda") > 0 ? I(r, "length_lda") : I(r, "length"),
+            I(r, "headwind_component"), I(r, "crosswind_component"), N(r, "true_course"), Str(r, "ils_frequency"))).Where(r => r.Id.Length > 0).ToList();
+        var dry = Obj(ld, "distance_dry");
+        var wet = Obj(ld, "distance_wet");
+        if (takeoff.Count == 0 && landing.Count == 0) return null;
+        return new FsaTlr(Cond(Obj(to, "conditions")), takeoff, Cond(Obj(ld, "conditions")), landing,
+            Str(dry, "flap_setting"), I(dry, "speeds_vref"), Str(dry, "brake_setting"), Str(dry, "reverser_credit").Equals("YES", StringComparison.OrdinalIgnoreCase),
+            I(dry, "actual_distance"), I(dry, "factored_distance"), I(wet, "actual_distance"), I(wet, "factored_distance"));
     }
 
     /// <summary>

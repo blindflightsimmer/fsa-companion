@@ -15,6 +15,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
 - [Stand suggestions](#stand-suggestions)
+- [ACARS messages](#acars-messages)
 - [Destination weather](#destination-weather)
 - [On time](#on-time)
 - [Packages, cargo and your weights](#packages-cargo-and-your-weights)
@@ -108,7 +109,8 @@ While the FSAirlines client runs, FSA Companion says *"FS Airlines client connec
 - any penalty the client shows, for example *"FS Airlines penalty: Hard landing."*;
 - *"End flight is available in the FS Airlines client."* once you can end the flight;
 - *"FS Airlines report uploaded."*, then the report itself: the rating and every penalty or event;
-- a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer on the Flight tab.
+- a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer on the Flight tab;
+- an ACARS message arriving, by its type only, for example *"ACARS: final load sheet, takeoff data and departure weather received."* or *"ACARS: landing report."* The message itself is in the ACARS list on the Flight tab: see [ACARS messages](#acars-messages).
 
 Before the client penalizes you, FSA Companion warns you about:
 
@@ -256,6 +258,7 @@ Once you press Fly!, the Flight tab answers one question: how is the flight goin
   Distance, fuel and sim rate come from the simulator, the rest from the client. Fuel and weights, here and everywhere else in FSA Companion, are in the unit your FS Airlines account uses, kilograms or pounds, the same as the client's own pages. The touchdown rate is read from the client's own log, the same figure the report uses. The line you are on is not rewritten while you read it; it updates when you move off it.
 
   If you restart FSA Companion during a flight, it reads the flight so far back from the client's log, so your touchdown rate, phase and penalties are still there. It does this only when the FS Airlines website shows your flight in progress.
+- **ACARS messages**: the flight's company messages, newest first, then the selected message one line at a time. See [ACARS messages](#acars-messages).
 - **Flight actions**: the client's buttons, with End flight, Divert! and High Speed Approved first and Exit last. A question the client asks appears first, with its buttons.
 - **Status**: the flight in one line, for example *"Flying BVI3479, KBOS to CYHZ: Cruise. No penalties or events so far."* It also says when you are diverting and when End flight is available. Once you have landed, it starts with your touchdown rate as FS Airlines recorded it, for example *"Touchdown 497 feet per minute. BVI3479, KBOS to CYHZ: Landed. No penalties or events so far."* That stays until the report is uploaded, even if the client's window stops showing it after you set the parking brake. Then **Last flight** has it.
 - The flight's buttons: **Show FS Airlines briefing** opens the briefing (fuel, weights, frequencies, runways) in a window of its own; Escape closes it. **Say flight summary**, **Weather at both airports** (the two reports open in a window while you are flying), **Suggest landing runway**, **Refresh** and **Cancel booking** are there as before.
@@ -407,14 +410,14 @@ Times are measured by the simulator's clock once the flight starts, so a raised 
 
 When each time counts: off blocks is when the client switches to Taxi, the moment the aircraft moves off its stand; airborne is its Take-off; landed is its touchdown. On blocks is when the aircraft last came to a stop with the parking brake set before you pressed End flight. The client's own "On Block" happens when End flight is pressed, often minutes after parking, so it is not used for the time.
 
-What you hear:
+The times are no longer read out: each one arrives as an [ACARS](#acars-messages) report, and you hear only its type, such as *"ACARS: off blocks report."*
 
-- At off blocks, one short sentence, for example *"Off blocks 12 minutes late."* or *"Off blocks right on time."* Within 2 minutes counts as right on time. It waits for anything already being said.
-- On reaching cruise, one summary, for example *"Schedule: airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule."* If the plan was only read after you moved off, this is where you hear the off-blocks time.
-- In cruise, about once a minute, FSA Companion works out when you will land from the distance to go and your ground speed. When that moves another 15 minutes behind or ahead of the plan, you hear *"You are about 30 minutes behind schedule. Expected on blocks 19:34 UTC."* (or "ahead"). Back within 10 minutes of the plan you hear *"Back on schedule."* It waits for two checks in a row, and says nothing in the climb or the descent, below 100 knots, within 30 miles of the destination, or on a diversion.
-- When you press End flight, the verdict, for example *"On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start."* Arriving within 15 minutes of the plan counts as on time, the airline industry's usual measure.
+- The **off blocks report** says, for example, *"Off blocks 16:52, planned 16:40: 12 minutes late."* Within 2 minutes counts as right on time.
+- The **schedule report**, on reaching cruise, for example *"Schedule: airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule."*
+- In cruise, about once a minute, FSA Companion works out when you will land from the distance to go and your ground speed. When that moves another 15 minutes behind or ahead of the plan, a **schedule update** says *"You are about 30 minutes behind schedule. Expected on blocks 19:34 UTC."* (or "ahead"). Back within 10 minutes of the plan it says *"Back on schedule."* It waits for two checks in a row, and stays quiet in the climb or the descent, below 100 knots, within 30 miles of the destination, or on a diversion.
+- The **arrival report**, once you have parked, has the verdict, for example *"On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start."* Arriving within 15 minutes of the plan counts as on time, the airline industry's usual measure.
 
-The Live flights tab has a **Your timings** list: off blocks, airborne, landed and on blocks, each with the planned time and the actual one, or, once you are airborne, the expected one, for example *"Landed: planned 18:46, expected 18:58, 12 minutes late"*, then your taxi, flight and block times against the plan. After your report is uploaded it shows that flight's times until your next flight starts. Your own line in the Live flights list also ends with where you stand, for example *"12 minutes behind schedule"*, *"on schedule"* or *"on blocks 3 minutes early, on time"*, and so does the status hotkey's sentence. There is no FS Airlines penalty for being late or early: this is for your own interest. The In flight list has a **Schedule** line with where you stand now, and the flight debrief has an **On time** section with each time against the plan, your taxi, flight and block times, and the verdict. An on-time arrival goes into Share my flight. FSA Companion also keeps your own on-time record on this computer (FS Airlines knows nothing of your SimBrief plan): the debrief adds how you are doing, for example *"That is 3 on-time arrivals in a row, and 8 of your last 10."*, and My career on the Logbook tab lists your on-time share over your last 10 arrivals, your average arrival, your streak and the flight closest to its plan. The spoken updates can be turned off on the FS Airlines tab of Settings; the list line and the debrief stay.
+The Live flights tab has a **Your timings** list: off blocks, airborne, landed and on blocks, each with the planned time and the actual one, or, once you are airborne, the expected one, for example *"Landed: planned 18:46, expected 18:58, 12 minutes late"*, then your taxi, flight and block times against the plan. After your report is uploaded it shows that flight's times until your next flight starts. Your own line in the Live flights list also ends with where you stand, for example *"12 minutes behind schedule"*, *"on schedule"* or *"on blocks 3 minutes early, on time"*, and so does the status hotkey's sentence. There is no FS Airlines penalty for being late or early: this is for your own interest. The In flight list has a **Schedule** line with where you stand now, and the flight debrief has an **On time** section with each time against the plan, your taxi, flight and block times, and the verdict. An on-time arrival goes into Share my flight. FSA Companion also keeps your own on-time record on this computer (FS Airlines knows nothing of your SimBrief plan): the debrief adds how you are doing, for example *"That is 3 on-time arrivals in a row, and 8 of your last 10."*, and My career on the Logbook tab lists your on-time share over your last 10 arrivals, your average arrival, your streak and the flight closest to its plan. If you gave a delay reason in ACARS, the debrief's On time section says it, and it is kept with the flight in your record.
 
 ## Packages, cargo and your weights
 
@@ -431,9 +434,38 @@ FS Airlines often fills an aircraft right up to its maximum zero fuel weight. Si
 
 SimBrief's passenger and empty weights are not FS Airlines', so even a matching plan's zero fuel weight differs a little. What matters is the aircraft in the simulator: the Ready list says when its zero fuel weight is more than 1,500 kilograms (or 5 percent) from the briefing's. Load the aircraft to the briefing's ZFW in its own loading tool, not to SimBrief's. An add-on aircraft often weighs more or less empty than the DOW FS Airlines counts for its type, and then even the booked load gives a different ZFW: the Ready list then says how much of the difference is the aircraft itself, whether your load matches the booking, and the payload that gives FS Airlines' figure.
 
+## ACARS messages
+
+Airline pilots get their paperwork and reports by ACARS, a text link between the aircraft and the airline. FSA Companion does the same during your flight: each message arrives in the **ACARS messages** list on the Flight tab, under the In flight list, and you hear only its type, for example *"ACARS: landing report."* It waits for anything already being said.
+
+The list is newest first. Each line has the time and the type, *"(new)"* until you have read it, and *"answer needed"* when the company asks you something. Press Enter on a message, or Tab, to reach **Message**: the message one line at a time, so you can go back over one figure. Ctrl+C copies a line, Ctrl+A then Ctrl+C the whole message.
+
+The messages, in the order they come:
+
+- **When the flight starts** (Fly! in the client): the **final load sheet** (passengers, the weights from FS Airlines' briefing, the zero fuel weight to load the aircraft to, the fuel from your SimBrief plan and FS Airlines' estimate, and the planned takeoff weight), the **takeoff data** and the **departure weather**. You hear them as one announcement.
+- **Off blocks report**, when the aircraft moves off the stand: the time, and with a SimBrief plan, the planned time and how early or late you are.
+- **Airborne report**, at take-off, with your taxi time against the plan. It is not announced: take-off is the busiest moment of the flight.
+- **Schedule report**, on reaching cruise: how the flight is going and when you are expected on blocks. Then a **schedule update** each time that moves another 15 minutes behind or ahead, and when you are back on schedule (the same rules as in [On time](#on-time)).
+- **Delay reason requested**, once a flight, only when you are running 15 minutes or more late on reaching cruise, or arrive more than 15 minutes late. Under the message is **Reason for the delay**, with the choices air traffic control, weather, a late inbound aircraft, a technical problem, passengers or baggage, fuelling or ground handling, ground congestion, a simulator or software problem, running late yourself, and other. Choose one and press **Send reason** (Alt+N). The reason goes into the flight debrief and your on-time record, and once you have given the same reason twice, My career on the Logbook tab says which reason you give most.
+- **Arrival weather** and **landing data**, about 200 nautical miles from the destination (or at the first weather check if you start later).
+- **Arrival stand allocation**, when the arrival stand is picked, and **Arrival stand changed** if it changes. These are not announced: the stand suggestion is already spoken in its own words.
+- **Landing report**, at touchdown: the time against the plan, your touchdown rate as FS Airlines recorded it, and the penalties so far.
+- **Arrival report**, when you have parked with the parking brake set: on blocks against the plan, and the verdict.
+
+**Takeoff and landing data** come from your SimBrief plan's takeoff and landing report, so they need a SimBrief plan for the same two airports. The planned runway comes first, in full:
+
+- takeoff: flaps, the thrust setting in words (for example *"derate 2 with an assumed temperature of 52 degrees (D-TO2)"*), V1, VR and V2, the runway length, how much runway an engine failure at V1 needs to stop or to continue, the wind on the runway as planned and now, and the ILS for a return;
+- landing: flaps and Vref, the landing distance available, the landing distance on a dry and on a wet runway with the braking SimBrief planned, then with the required safety margin, the wind on the runway as planned and now, the ILS, and, when another runway is clearly more into the wind now, which.
+
+Then **If using another runway:** every other runway SimBrief worked out, one line each. "Now" means the latest weather report, worked out against each runway's direction, so it tells you what the wind is doing on the runway, not just what SimBrief expected. Distances are in feet and metres, as SimBrief gives them. These are SimBrief's figures for its planned weights: check them against your aircraft's own performance tool.
+
+**Weather** is the airport's latest report (METAR) and forecast (TAF) from the public aviation weather service, read out in words: wind, visibility, runway visual range, weather, cloud, temperature and dew point, pressure in hectopascals and inches, and each forecast period, for example *"From the 2nd at 09:00 UTC to the 2nd at 11:00 UTC, becoming: cloud: broken at 600 feet."* The reports as issued come last.
+
+The messages are kept on this computer for the whole flight, so a restart of FSA Companion carries on with them, and they stay until your next flight starts. Turn the announcements off with **Say when an ACARS message arrives** on the FS Airlines tab of Settings; the messages still arrive in the list. Warnings keep their own words whatever the setting: poor destination weather, a hard landing, penalties and the policy checks.
+
 ## Destination weather
 
-When you are 200 nautical miles from your destination, and once more at 80, FSA Companion reads the destination's weather report (METAR) from the public aviation weather service, which costs none of the FS Airlines allowance. The In flight list then has a line such as *"Weather at Kastrup: visibility 6 kilometres, cloud at 400 feet, wind 190 at 11 knots"*.
+When you are 200 nautical miles from your destination, and once more at 80, FSA Companion reads the destination's weather report (METAR) from the public aviation weather service, which costs none of the FS Airlines allowance. At the first look the arrival weather and landing data arrive in [ACARS](#acars-messages). The In flight list then has a line such as *"Weather at Kastrup: visibility 6 kilometres, cloud at 400 feet, wind 190 at 11 knots"*.
 
 If the weather is poor you hear a warning, with up to two airports within 150 nautical miles of the destination to go to instead, for example *"Weather warning for Charles-de-Gaulle: cloud at 100 feet. You may need to divert. Better weather nearby: Brussels National, EBBR, 136 miles from it, visibility 10 kilometres or more, no low cloud, wind 190 at 10 knots."* To divert, press **Divert!** on the Flight tab; the nearby-airport list there shows the weather too. If the weather has improved at the second look, you hear that as well.
 
@@ -448,7 +480,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 ### FS Airlines tab
 
 - **Speak FS Airlines flight events**: the phases, touchdown and report.
-- **Say how the flight keeps to your SimBrief times**: on by default. See [On time](#on-time).
+- **Say when an ACARS message arrives**: its type only. On by default. See [ACARS messages](#acars-messages).
 - **Warn before FS Airlines penalties**.
 - **Speak the flight report after it is uploaded**.
 - **Fix the FS Airlines client's screen reader labels**.

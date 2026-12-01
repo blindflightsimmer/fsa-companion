@@ -44,6 +44,40 @@ public static class PublicMetar
         }
     }
 
+    private static readonly Dictionary<string, (DateTime at, string? taf)> KeptTaf = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The airport's latest TAF from the same service (kept 30 minutes), as one line; null when there is none
+    /// or the service cannot be reached.</summary>
+    public static async Task<string?> GetTafAsync(string icao)
+    {
+        icao = icao.Trim().ToUpperInvariant();
+        if (icao.Length != 4) return null;
+        lock (KeptTaf) if (KeptTaf.TryGetValue(icao, out var k) && DateTime.UtcNow - k.at < TimeSpan.FromMinutes(30)) return k.taf;
+        if (DateTime.UtcNow < _downUntil) return null;
+        try
+        {
+            string text = await Http.GetStringAsync($"https://aviationweather.gov/api/data/taf?ids={Uri.EscapeDataString(icao)}&format=raw");
+            string? taf = ParseTaf(text, icao);
+            lock (KeptTaf) KeptTaf[icao] = (DateTime.UtcNow, taf);
+            return taf;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Info("weather", $"public TAF {icao}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>The TAF for this airport in the service's answer, its lines joined; null when there is none.</summary>
+    public static string? ParseTaf(string text, string icao)
+    {
+        string joined = string.Join(" ", text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
+        int at = joined.IndexOf("TAF ", StringComparison.Ordinal);
+        if (at < 0 || !joined.Contains(" " + icao.ToUpperInvariant() + " ", StringComparison.OrdinalIgnoreCase)) return null;
+        int next = joined.IndexOf(" TAF ", at + 4, StringComparison.Ordinal);
+        return (next > 0 ? joined[at..next] : joined[at..]).Trim();
+    }
+
     /// <summary>
     /// Several airports in ONE request (the service takes a comma-separated list): the diversion helper weighs up to
     /// eight alternates at once, and eight requests in a row were refused after the fourth (2026-11-30). Kept answers

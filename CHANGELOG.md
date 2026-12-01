@@ -2,6 +2,17 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.23.0 - 1 December 2026
+- New: ACARS messages in the Flight tab while you fly, under the In flight list, newest first. Each message is a list you read one line at a time. You hear only the type when one arrives, for example "ACARS: landing report."
+  - When the flight starts: the final load sheet, the takeoff data and the departure weather.
+  - Off blocks, airborne, landing and arrival reports, a schedule report on reaching cruise and schedule updates in cruise.
+  - About 200 miles out: the arrival weather and the landing data.
+  - The arrival stand allocation, quietly, as the stand suggestion already says it.
+- Takeoff and landing data from your SimBrief plan in plain English: flaps, the thrust setting in words, V-speeds, Vref, runway lengths, landing distances dry and wet with the safety margin, and the wind on the runway as planned and from the latest report. The planned runway comes first, then every other runway, one line each.
+- Weather in words: each METAR and TAF read out fact by fact, wind, visibility, cloud, temperature, pressure in hectopascals and inches, and each forecast period, with the reports as issued last.
+- When you are running 15 minutes or more late, the company asks for the reason once a flight. Choose it from the list under the message and press Send reason. It goes into the debrief and your on-time record, and My career says which reason you give most.
+- The schedule times are no longer read out in full: they are in the ACARS reports. The setting on the FS Airlines tab is now "Say when an ACARS message arrives". Warnings (weather, hard landings, penalties, the airline's policy) still speak in full.
+
 ## 1.22.1 - 1 December 2026
 - Before you pay for a standard transfer, the price question now says the aircraft cannot be booked until it has arrived, so nothing can be flown with it before then. You hear the same after the move, with when it arrives.
 

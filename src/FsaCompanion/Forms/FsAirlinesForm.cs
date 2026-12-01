@@ -230,6 +230,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         col.Controls.Add(_inFlightHeading);
         col.Controls.Add(_inFlightList);
+        BuildAcarsPanel(col);   // the flight's company messages, right under the In flight list
         col.Controls.Add(_clientHeading);
         col.Controls.Add(_clientStatus);
         col.Controls.Add(_pageHeading);
@@ -256,6 +257,8 @@ public sealed partial class FsAirlinesForm : Form
         _inFlightView = on;
         foreach (var c in mirror) c.Visible = !on;
         _inFlightHeading.Visible = _inFlightList.Visible = on;
+        SetAcarsVisible(on);
+        if (on) RenderAcars();
         _controlsHeading.Text = on ? "Flight actions" : "Controls on this page";
         return focusLost;
     }
@@ -282,6 +285,7 @@ public sealed partial class FsAirlinesForm : Form
             && SameKind(lines[sel], _inFlightList.Items[sel] as string))
             lines[sel] = _inFlightList.Items[sel] as string ?? lines[sel];
         _inFlightList.SetLines(lines);
+        RenderAcars();
         string status = FsaInFlight.Status(input);
         if (_flightStatus.Text != status) _flightStatus.Text = status;
     }

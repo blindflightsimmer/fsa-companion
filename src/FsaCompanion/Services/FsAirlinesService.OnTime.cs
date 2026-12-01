@@ -59,27 +59,79 @@ public sealed partial class FsAirlinesService
     {
         if (EnsureOnTime() is not { } t) return;
         var now = OnTimeNow();
-        string? say = null;
+        // each milestone is an ACARS report (OOOI: out, off, on, in), announced by its type only; the words are in
+        // the ACARS list. Airborne is not announced: the take-off is the busiest moment of the flight
         switch (phase)
         {
-            case "Taxi" when t.Off == null: say = t.OffBlocks(now); break;
-            case "Take-off": t.Airborne(now); break;
+            case "Taxi" when t.Off == null && t.Out == null:
+                string? outSaid = t.OffBlocks(now);
+                Acars(FsaAcars.Report("out", "Off blocks report", Oooi(t, "Off blocks", t.Out, outSaid), DateTime.UtcNow), "off blocks report");
+                break;
+            case "Take-off" when t.Off == null:
+                t.Airborne(now);
+                Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null), DateTime.UtcNow), null);
+                break;
             case "Cruise":
                 var (dist, gs) = OnTimeDistanceAndSpeed(t);
-                say = t.CruiseSummary(now, dist, gs);
+                if (t.CruiseSummary(now, dist, gs) is { } summary)
+                {
+                    int? late = t.LateMinutes(now, dist, gs);
+                    bool ask = late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
+                    Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow),
+                        ask ? null : "schedule report");
+                    if (ask && _acars != null)
+                    {
+                        _acars.DelayAsked = true;
+                        Acars(FsaAcars.DelayRequest(late!.Value, DateTime.UtcNow), "schedule report. The company asks the reason for the delay");
+                    }
+                }
                 break;
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
-            case "On blocks": say = t.OnBlocks(now, _onTimeParkedSince); break;
+            case "On blocks" when t.In == null:
+                string? inSaid = t.OnBlocks(now, _onTimeParkedSince);
+                int? lateIn = t.Plan is { } p && t.In is { } inn ? (int)Math.Round((inn - p.InUtc).TotalMinutes) : null;
+                bool askIn = lateIn > FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
+                Acars(FsaAcars.Report("in", "Arrival report", Oooi(t, "On blocks", t.In, inSaid), DateTime.UtcNow), askIn ? null : "arrival report");
+                if (askIn && _acars != null)
+                {
+                    _acars.DelayAsked = true;
+                    Acars(FsaAcars.DelayRequest(lateIn!.Value, DateTime.UtcNow), "arrival report. The company asks the reason for the delay");
+                }
+                break;
         }
         if (phase is "Taxi" or "Take-off" or "Cruise" or "On blocks") SaveOnTime(force: true);
-        if (say != null && S.SpeakSchedule) Say(say);
     }
+
+    /// <summary>An OOOI report's lines: the time; with a plan, the milestone against it ("Off blocks 16:52, planned
+    /// 16:40: 12 minutes late." and the taxi, flight or block time) and the verdict's further sentences.</summary>
+    private static List<string> Oooi(FsaOnTime t, string what, DateTime? at, string? said)
+    {
+        var l = new List<string>();
+        // with a plan the report's own line says the time, the plan's and the taxi, flight or block time
+        var mine = t.Plan == null ? new List<string>() : t.Report().Where(x => x.StartsWith(what + " ", StringComparison.Ordinal)).ToList();
+        if (mine.Count > 0) { l.AddRange(mine); l.Add("Times are UTC."); }
+        else if (at is { } a) l.Add($"{what} at {a.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)} UTC.");
+        if (t.Plan == null) { l.Add("No SimBrief plan for this flight, so there is nothing to compare with."); return l; }
+        // the verdict's sentences after its first ("On blocks 4 minutes late."), which the lines above already say
+        if (said != null) l.AddRange(SplitSentences(said).Skip(1));
+        return l;
+    }
+
+    private static List<string> SplitSentences(string s) =>
+        System.Text.RegularExpressions.Regex.Split(s.Trim(), @"(?<=[.!?])\s+").Where(x => x.Length > 0).ToList();
 
     private void OnTimeTouchdown()
     {
         if (EnsureOnTime() is not { } t) return;
+        bool first = t.On == null;
         t.Landed(OnTimeNow());
         SaveOnTime(force: true);
+        if (!first) return;
+        // the landing report: the time against the plan, FS Airlines' touchdown rate and what it recorded so far
+        var l = Oooi(t, "Landed", t.On, null);
+        if (_touchdownFpm is int fpm) l.Add($"Touchdown: {Math.Abs(fpm)} feet per minute, as FS Airlines recorded it" + (Math.Abs(fpm) > 600 ? ", a hard landing." : "."));
+        l.Add(_logPenalties.Count == 0 ? "Penalties so far: none." : "Penalties so far: " + string.Join(", ", _logPenalties) + ".");
+        Acars(FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow), "landing report");
     }
 
     /// <summary>Every tick while a flight is under way: the clock, the plan when still missing, the en-route check.</summary>
@@ -104,7 +156,8 @@ public sealed partial class FsAirlinesService
         {
             _onTimeChecked = DateTime.UtcNow;
             var (dist, gs) = OnTimeDistanceAndSpeed(t);
-            if (t.Progress(now, dist, gs) is { } say && S.SpeakSchedule) Say(say);
+            if (t.Progress(now, dist, gs) is { } update)
+                Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update), DateTime.UtcNow), "schedule update", repeat: true);
         }
         SaveOnTime(force: false);
     }
@@ -189,10 +242,11 @@ public sealed partial class FsAirlinesService
     private void FileOnTime()
     {
         FiledOnTime = _onTime?.Report() ?? new List<string>();
+        if (_acars?.DelayReason is { } reason && FiledOnTime.Count > 0) FiledOnTime = FiledOnTime.Append($"Delay reason you gave: {reason}.").ToList();
         if (_onTime is { Plan: { } plan, In: { } inn } t)
         {
             int late = (int)Math.Round((inn - plan.InUtc).TotalMinutes, MidpointRounding.AwayFromZero);
-            var record = FsaOnTimeRecord.Add(FsaOnTimeRecord.Load(RecordFile), new FsaOnTimeEntry(DateTime.UtcNow, t.Flight, t.Dep, t.Arr, late));
+            var record = FsaOnTimeRecord.Add(FsaOnTimeRecord.Load(RecordFile), new FsaOnTimeEntry(DateTime.UtcNow, t.Flight, t.Dep, t.Arr, late) { Reason = _acars?.DelayReason });
             FsaOnTimeRecord.Save(RecordFile, record);
             if (FsaOnTimeRecord.AfterFlight(record) is { } said) FiledOnTime = FiledOnTime.Append(said).ToList();
         }

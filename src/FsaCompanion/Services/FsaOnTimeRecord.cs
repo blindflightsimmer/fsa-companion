@@ -3,7 +3,11 @@ using System.Text.Json;
 namespace FsaCompanion.Services;
 
 /// <summary>One filed flight's arrival against its SimBrief plan (minutes late; negative is early).</summary>
-public sealed record FsaOnTimeEntry(DateTime DateUtc, string Flight, string Dep, string Arr, int LateMinutes);
+public sealed record FsaOnTimeEntry(DateTime DateUtc, string Flight, string Dep, string Arr, int LateMinutes)
+{
+    /// <summary>The delay reason the pilot gave in ACARS, or null.</summary>
+    public string? Reason { get; init; }
+}
 
 /// <summary>
 /// The pilot's own on-time record: FSA Companion's, not FS Airlines' (which knows nothing of the SimBrief plan), so
@@ -52,6 +56,10 @@ public static class FsaOnTimeRecord
             Math.Abs(avg) < 2.5 ? "Average arrival: right on time" : $"Average arrival: {FsaOnTime.Span((int)Math.Round(Math.Abs(avg)))} {(avg > 0 ? "late" : "early")}",
         };
         if (Streak(newestFirst) >= 2) l.Add($"On-time streak: {Streak(newestFirst)} in a row");
+        // the delay reason given most often, once it has been given twice: a pattern worth knowing
+        var reasons = newestFirst.Where(e => !string.IsNullOrWhiteSpace(e.Reason)).GroupBy(e => e.Reason!).OrderByDescending(g => g.Count()).FirstOrDefault();
+        if (reasons is { } top && top.Count() >= 2)
+            l.Add($"Most common delay reason you gave: {top.Key} ({top.Count()} times)");
         if (newestFirst.Count >= 3)
         {
             var best = newestFirst.MinBy(e => Math.Abs(e.LateMinutes))!;

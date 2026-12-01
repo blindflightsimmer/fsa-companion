@@ -217,6 +217,19 @@ public sealed class FsaOnTime
             : $"Schedule: planned off blocks {Clock24(Plan.OutUtc)} UTC, {Span(-toGo)} ago.";
     }
 
+    /// <summary>How late the flight is running, minutes (negative is early): the expected landing in the air, else the
+    /// last milestone against its plan; null without a plan or before off blocks.</summary>
+    public int? LateMinutes(DateTime now, double? distanceNm, double? groundSpeedKts)
+    {
+        if (Plan == null) return null;
+        if (In is { } i) return Minutes(i - Plan.InUtc);
+        if (On is { } on) return Minutes(on - Plan.OnUtc);
+        if (Off != null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100) return Minutes(now.AddHours(d / gs) - Plan.OnUtc);
+        if (Off is { } off) return Minutes(off - Plan.OffUtc);
+        if (Out is { } o) return Minutes(o - Plan.OutUtc);
+        return null;
+    }
+
     /// <summary>
     /// A few words for a list or a sentence: "12 minutes behind schedule", "on schedule", "off blocks 5 minutes late",
     /// "on blocks 3 minutes early, on time". Null without a plan.

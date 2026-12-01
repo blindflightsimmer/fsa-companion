@@ -72,6 +72,10 @@ public class UserSettings
     /// when 15 minutes behind or ahead, the verdict at End flight). The lists and the debrief show it either way.</summary>
     public bool SpeakSchedule { get; set; } = true;
 
+    /// <summary>Say when an ACARS message arrives, by its type only ("ACARS: landing data received"). The messages are
+    /// in the In flight view's ACARS list either way.</summary>
+    public bool SpeakAcars { get; set; } = true;
+
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;
 
