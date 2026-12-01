@@ -27,6 +27,7 @@ public sealed partial class FsAirlinesService
     /// <summary>A new flight (Fly!): a fresh record, never the last flight's.</summary>
     private void StartOnTime()
     {
+        _cruise.Reset();
         _onTime = Booked is { } b ? FsaOnTime.For(FlightKey(b), b.Dep, b.Arr) : null;
         _onTime?.Clock.Step(DateTime.UtcNow, SimSeconds(), LastFrame?.SimRate ?? 1);
         _onTimePlanTried = DateTime.MinValue;
@@ -73,21 +74,6 @@ public sealed partial class FsAirlinesService
                 t.Airborne(now);
                 Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()), DateTime.UtcNow), null);
                 break;
-            case "Cruise":
-                var (dist, gs) = OnTimeDistanceAndSpeed(t);
-                if (t.CruiseSummary(now, dist, gs) is { } summary)
-                {
-                    int? late = t.LateMinutes(now, dist, gs);
-                    bool ask = late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
-                    Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow),
-                        ask ? null : "schedule report");
-                    if (ask && _acars != null)
-                    {
-                        _acars.DelayAsked = true;
-                        Acars(FsaAcars.DelayRequest(late!.Value, DateTime.UtcNow), "schedule report. The company asks the reason for the delay");
-                    }
-                }
-                break;
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
             case "On blocks" when t.In == null:
                 string? inSaid = t.OnBlocks(now, _onTimeParkedSince);
@@ -101,7 +87,30 @@ public sealed partial class FsAirlinesService
                 }
                 break;
         }
-        if (phase is "Taxi" or "Take-off" or "Cruise" or "On blocks") SaveOnTime(force: true);
+        if (phase is "Taxi" or "Take-off" or "On blocks") SaveOnTime(force: true);
+    }
+
+    /// <summary>The app's own cruise check (<see cref="FsaCruiseDetector"/>) found cruise: the schedule report, and the
+    /// delay question when running 15 minutes or more late. Not the client's "Cruise", which an early level-off sets.</summary>
+    private void OnCruiseReached()
+    {
+        if (EnsureOnTime() is not { } t) return;
+        var now = OnTimeNow();
+        var (dist, gs) = OnTimeDistanceAndSpeed(t);
+        Log.Info("ontime", $"cruise reached at {LastFrame?.PressureAltitudeFt:0} ft (planned {PlannedCruiseFt()?.ToString() ?? "unknown"})");
+        if (t.CruiseSummary(now, dist, gs) is { } summary)
+        {
+            int? late = t.LateMinutes(now, dist, gs);
+            bool ask = late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
+            Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow),
+                ask ? null : "schedule report");
+            if (ask && _acars != null)
+            {
+                _acars.DelayAsked = true;
+                Acars(FsaAcars.DelayRequest(late!.Value, DateTime.UtcNow), "schedule report. The company asks the reason for the delay");
+            }
+        }
+        SaveOnTime(force: true);
     }
 
     /// <summary>An OOOI report's lines: the time; with a plan, the milestone against it ("Off blocks 16:52, planned
@@ -155,7 +164,7 @@ public sealed partial class FsAirlinesService
         }
         else _onTimeParkedSince = null;
         // the en-route word only in cruise, once the cruise summary has set its starting point
-        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _lastPhase == "Cruise" && t.CruiseSummarySaid)
+        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _cruise.InCruise && t.CruiseSummarySaid)
         {
             _onTimeChecked = DateTime.UtcNow;
             var (dist, gs) = OnTimeDistanceAndSpeed(t);

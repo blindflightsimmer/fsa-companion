@@ -16,6 +16,7 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 - NOTAMs cut down to what matters to an airliner (runways, ILS and navaids, the airport, taxiways, stands, de-icing, the procedures you will fly), in force during the flight, the planned runway's first, abbreviations written out, and how many were left out.
 - Weather in words: each METAR and TAF read out fact by fact, with the reports as issued last.
 - When you are running 15 minutes or more late, the company asks for the reason once a flight. Choose it under the message and press Send reason. It goes into the debrief and your on-time record, and My career says which reason you give most.
+- Cruise and the descent are judged by FSA Companion from the simulator, not taken from the FS Airlines client, which calls an early level-off "Cruise" and switches between Climb, Cruise and Descent when you are roughly level. Cruise is a minute level near your SimBrief plan's cruise altitude, or 8 minutes level when held lower or with no plan. The schedule report, the updates in cruise and the arrival package follow it.
 - The schedule times are no longer read out in full: they are in the ACARS reports. The setting on the FS Airlines tab is now "Say when an ACARS message arrives", with "Play the ACARS chime" beside it.
 
 ## 1.22.1 - 1 December 2026

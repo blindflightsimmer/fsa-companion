@@ -1,0 +1,82 @@
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// Pure: whether the aircraft has really reached cruise, and when it has really started down, judged from the
+/// simulator rather than the FS Airlines client. The client's phases are unreliable: it calls an early level-off
+/// (the SID's initial altitude, an ATC hold-down) "Cruise", and flips between Climb, Cruise and Descent every few
+/// seconds when roughly level. Altitudes are pressure altitude (the flight-level scale).
+/// <para>
+/// Cruise: level (within 300 feet for 60 seconds) within 1,000 feet of, or above, the SimBrief plan's initial
+/// cruise altitude. Held lower than planned (ATC), or with no plan: level for 8 minutes, above 10,000 feet or, on a
+/// flight that never climbs that high, above 3,000. Once reached it stays reached (step climbs, level changes).
+/// </para>
+/// <para>
+/// Descending: 3,000 feet below the highest level held in cruise and still going down; with no cruise found, 4,000
+/// feet below the highest altitude reached, once that was at least 8,000.
+/// </para>
+/// </summary>
+public sealed class FsaCruiseDetector
+{
+    public const double LevelBandFt = 300, PlanMarginFt = 1000;
+    public static readonly TimeSpan LevelAtPlan = TimeSpan.FromSeconds(60), LevelElsewhere = TimeSpan.FromMinutes(8);
+
+    private readonly List<(DateTime at, double ft)> _recent = new();
+    private double _maxFt, _cruiseFt;
+
+    public bool CruiseReached { get; private set; }
+    public DateTime? CruiseReachedUtc { get; private set; }
+    public bool Descending { get; private set; }
+
+    /// <summary>In cruise now: reached and not yet on the way down.</summary>
+    public bool InCruise => CruiseReached && !Descending;
+
+    public void Reset()
+    {
+        _recent.Clear();
+        _maxFt = _cruiseFt = 0;
+        CruiseReached = Descending = false;
+        CruiseReachedUtc = null;
+    }
+
+    /// <summary>One sample. Returns true on the sample cruise is first reached.</summary>
+    public bool Step(DateTime utc, double pressureAltitudeFt, bool onGround, int? plannedCruiseFt)
+    {
+        if (onGround) { _recent.Clear(); return false; }
+        _maxFt = Math.Max(_maxFt, pressureAltitudeFt);
+        _recent.Add((utc, pressureAltitudeFt));
+        _recent.RemoveAll(s => utc - s.at > LevelElsewhere + TimeSpan.FromSeconds(10));
+        bool first = false;
+        if (!CruiseReached)
+        {
+            bool atPlan = plannedCruiseFt is int p && p > 0 && pressureAltitudeFt >= p - PlanMarginFt;
+            double floor = _maxFt >= 10_000 ? 10_000 : 3_000;
+            if (atPlan && LevelFor(utc, LevelAtPlan) || pressureAltitudeFt >= floor && LevelFor(utc, LevelElsewhere))
+            {
+                CruiseReached = first = true;
+                CruiseReachedUtc = utc;
+            }
+        }
+        if (CruiseReached && !Descending && LevelFor(utc, LevelAtPlan)) _cruiseFt = Math.Max(_cruiseFt, pressureAltitudeFt);
+        if (!Descending)
+        {
+            bool goingDown = _recent.Count >= 2 && _recent[^1].ft < _recent[Math.Max(0, _recent.Count - 6)].ft;
+            Descending = goingDown && (CruiseReached ? pressureAltitudeFt <= Math.Max(_cruiseFt, 0) - 3000
+                                                     : _maxFt >= 8000 && pressureAltitudeFt <= _maxFt - 4000);
+        }
+        return first;
+    }
+
+    /// <summary>The samples cover at least this long and stay within the level band.</summary>
+    private bool LevelFor(DateTime utc, TimeSpan span)
+    {
+        if (_recent.Count < 2 || utc - _recent[0].at < span) return false;
+        double lo = double.MaxValue, hi = double.MinValue;
+        foreach (var (at, ft) in _recent)
+        {
+            if (utc - at > span) continue;
+            lo = Math.Min(lo, ft);
+            hi = Math.Max(hi, ft);
+        }
+        return hi - lo <= LevelBandFt;
+    }
+}

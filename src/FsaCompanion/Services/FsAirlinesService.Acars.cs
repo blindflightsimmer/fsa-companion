@@ -19,7 +19,9 @@ public sealed partial class FsAirlinesService
 {
     private FsaAcarsLog? _acars;
     private SimBriefPlan? _acarsPlan;
-    private bool _acarsArrivalBusy;
+    private bool _acarsArrivalBusy, _acarsPlanFetching;
+    private DateTime _acarsPlanTriedUtc = DateTime.MinValue;
+    private readonly FsaCruiseDetector _cruise = new();
     private (string icao, double lat, double lon)? _acarsDestPos;
     private static string AcarsFile => Path.Combine(AppPaths.DataFolder, "acars.json");
 
@@ -123,11 +125,41 @@ public sealed partial class FsAirlinesService
     /// plan's top of descent plus 30 nm when that is further; at once when the client already shows the descent.</summary>
     public double AcarsArrivalPointNm()
     {
-        if (_lastPhase is "Descent" or "Approach") return double.MaxValue;
+        // the app's own judgement, not the client's phases (which flip between Climb, Cruise and Descent when level)
+        if (_cruise.Descending) return double.MaxValue;
         // never in the climb-out: a flight under 200 nm is inside the arrival point the moment it lifts off, and the
         // take-off and early climb are the busiest minutes of the flight. From 10,000 feet, or once in cruise
-        if (_lastPhase is "Take-off" or "Climb" && LastFrame is { } f && f.IndicatedAltitudeFt < 10_000) return -1;
+        if (!_cruise.CruiseReached && LastFrame is { } f && f.PressureAltitudeFt < 10_000) return -1;
         return Math.Max(StandAdvisor.ArrivalPickNm, (_acarsPlan?.TodToGoNm ?? 0) + 30);
+    }
+
+    /// <summary>The SimBrief plan's initial cruise altitude for this flight, feet; null without a plan for it.</summary>
+    private int? PlannedCruiseFt() =>
+        _acarsPlan is { CruiseAltitudeFt: > 0 } p && Booked is { } b && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr) ? p.CruiseAltitudeFt : null;
+
+    /// <summary>Every frame in flight: the app's own cruise check, which fetches the plan once if a restart lost it.</summary>
+    private void StepCruise(SimConnectManager.FsaGuardData f)
+    {
+        // at most every 3 minutes: a pilot with no plan for this flight must not cost a SimBrief request a frame
+        if (PlannedCruiseFt() == null && !_cruise.CruiseReached && !_acarsPlanFetching && (DateTime.UtcNow - _acarsPlanTriedUtc).TotalMinutes >= 3
+            && Booked is { } b && S.SimBriefUsername.Trim().Length > 0)
+        {
+            _acarsPlanTriedUtc = DateTime.UtcNow;
+            _acarsPlanFetching = true;
+            _ = FetchCruisePlanAsync(b);
+        }
+        if (_cruise.Step(DateTime.UtcNow, f.PressureAltitudeFt, f.OnGround > 0.5, PlannedCruiseFt())) OnCruiseReached();
+    }
+
+    private async Task FetchCruisePlanAsync(FsaBookedFlight b)
+    {
+        try
+        {
+            if (PlannedCruiseFt() == null) _acarsPlan = null;   // a plan for another flight, or none yet: look again
+            await AcarsPlanAsync(b.Dep, b.Arr);
+        }
+        catch (Exception ex) { Log.Info("acars", $"plan for the cruise check: {ex.Message}"); }
+        finally { _acarsPlanFetching = false; }
     }
 
     /// <summary>Every frame in flight: the arrival package once the aircraft reaches the arrival point.</summary>
