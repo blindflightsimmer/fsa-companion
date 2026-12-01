@@ -40,7 +40,8 @@ public sealed record FsaInFlightInput(
     IReadOnlyList<string>? OthersFlying = null,
     string? Stand = null,
     IReadOnlyList<string>? Booking = null,
-    string? Weather = null);
+    string? Weather = null,
+    string? Schedule = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -123,6 +124,7 @@ public static class FsaInFlight
         }
         lines.Add(where);
         if (!landed && i.Weather != null) lines.Add(i.Weather);   // the destination's weather, once checked (200 miles out)
+        if (i.Schedule != null) lines.Add(i.Schedule);            // against the SimBrief plan (FsaOnTime)
 
         if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {FsaWeight.Text(f)}"));
 

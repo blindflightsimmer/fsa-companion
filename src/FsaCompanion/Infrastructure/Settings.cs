@@ -68,6 +68,10 @@ public class UserSettings
     /// <summary>The key that, with <see cref="HotkeyModifiers"/>, speaks the status.</summary>
     public string StatusHotkey { get; set; } = HotkeyChoice.DefaultStatusKey;
 
+    /// <summary>On time: say how the flight keeps to the SimBrief plan (off blocks, airborne, on blocks, and en route
+    /// when 15 minutes behind or ahead). The In flight list and the debrief show it either way.</summary>
+    public bool SpeakSchedule { get; set; } = true;
+
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;
 

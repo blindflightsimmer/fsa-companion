@@ -314,7 +314,7 @@ public sealed partial class FsAirlinesForm
             if (_readyPlan == null) lines.Add("Your SimBrief plan could not be read.");
             else
             {
-                var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "");
+                var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "", _onBoardFor == b.AircraftId ? _onBoardKg : 0);
                 if (diffs.Count == 0) lines.Add("Your SimBrief plan matches the booking.");
                 else
                 {
@@ -558,7 +558,8 @@ public sealed partial class FsAirlinesForm
         if (plan.DistanceNm > 0)
             lines.Add(FormattableString.Invariant($"Distance {plan.DistanceNm:N0} nautical miles") +
                       (plan.CruiseAltitudeFt > 0 ? FormattableString.Invariant($", cruise at flight level {plan.CruiseAltitudeFt / 100:000}") : ""));
-        lines.Add(FormattableString.Invariant($"Passengers {plan.Passengers}, cargo {FsaWeight.Text(plan.CargoKg)}"));
+        lines.Add(FormattableString.Invariant($"Passengers {plan.Passengers}") + (plan.BaggageKg > 0 ? $", their bags {FsaWeight.Text(plan.BaggageKg)}" : "") +
+                  $", freight {FsaWeight.Text(plan.CargoKg)}");
         if (plan.Route.Length > 0) lines.Add("Route: " + plan.Route);
         if (plan.GeneratedUtc is { } g) lines.Add("Planned " + Ago(DateTime.UtcNow - g));
         _sbList.SetLines(lines);
@@ -727,7 +728,7 @@ public sealed partial class FsAirlinesForm
             var db = _svc.Airports;
             var input = new FlightDebriefInput(RecordingOf(mine?.Dep ?? last.Dep, arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
                 db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
-                icao => FsAirlinesService.AirportName(db, icao));
+                icao => FsAirlinesService.AirportName(db, icao), _svc.FiledOnTime);
             var result = FlightDebrief.Build(input);
             var sections = result.Sections.ToList();
             // training: how far this flight took the pilot, and what comes next (OfferTrainingAsync after the debrief)

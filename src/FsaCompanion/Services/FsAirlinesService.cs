@@ -14,7 +14,7 @@ namespace FsaCompanion.Services;
 /// and gives the FS Airlines window the website (API) data. Everything spoken is QUEUED, never interrupting —
 /// taxi and landing guidance outrank it. Runs on the UI thread (a WinForms timer); API calls are awaited from it.
 /// </summary>
-public sealed class FsAirlinesService : IDisposable
+public sealed partial class FsAirlinesService : IDisposable
 {
     private readonly ScreenReaderAnnouncer _announcer;
     private readonly SimConnectManager _sim;
@@ -459,6 +459,7 @@ public sealed class FsAirlinesService : IDisposable
             WatchDialog(snap.Item3);
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
+            StepOnTime();
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"tick: {ex.Message}"); }
         finally { _tickBusy = false; }
@@ -729,6 +730,7 @@ public sealed class FsAirlinesService : IDisposable
                 _phaseSpeech.Reset();
                 Recorder.Start();
                 StartGuard();
+                StartOnTime();
                 if (speak) Say("FS Airlines flight started.");
                 // pressing Fly! moves the booking to the active flights: the booking is already known, so it is
                 // marked in progress here rather than read again (twice) from FS Airlines
@@ -748,10 +750,12 @@ public sealed class FsAirlinesService : IDisposable
                 if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); Recorder.Resume(); }
                 // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
                 if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
+                OnTimePhase(e.Text);
                 break;
             case FsaLogEventKind.Touchdown when e.Value is int vs:
             {
                 _touchdownFpm = vs;
+                OnTimeTouchdown();
                 int rate = Math.Abs(vs);
                 bool overLimit = ArmHardLandingIfOver(vs, speak: false);
                 // over the airline's limit this is always spoken, events setting or not: the client is about to close
@@ -770,6 +774,7 @@ public sealed class FsAirlinesService : IDisposable
                 Recorder.Finish();
                 FiledTouchdownFpm = _touchdownFpm;
                 FiledPenalties = _logPenalties.ToList();
+                FileOnTime();
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
                 _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
                 Api.Gate.Forget(FsaApiClient.FlightState);
@@ -1323,7 +1328,7 @@ public sealed class FsAirlinesService : IDisposable
             FsaPolicy.Check(touchdown, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
             Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
-            Stands.ArrivalLine, Weather: DestinationWeatherLine);
+            Stands.ArrivalLine, Weather: DestinationWeatherLine, Schedule: OnTimeLine());
     }
 
     // ---------------- destination weather (the diversion helper) ----------------

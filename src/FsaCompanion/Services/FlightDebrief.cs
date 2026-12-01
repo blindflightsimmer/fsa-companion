@@ -16,7 +16,8 @@ public sealed record FlightDebriefInput(
     IReadOnlyList<string> Penalties,
     FsaAirlineFlight? Report,
     IReadOnlyList<FsaAirlineFlight> AirlineLog,
-    Func<string, string>? AirportName = null);
+    Func<string, string>? AirportName = null,
+    IReadOnlyList<string>? OnTime = null);
 
 /// <summary>The judged flight: a verdict out of 100, the sections, and the lines Share my flight copies.</summary>
 public sealed record FlightDebriefResult(int Score, string Verdict, List<DebriefSection> Sections, List<string> Highlights);
@@ -187,6 +188,13 @@ public static class FlightDebrief
         // ---------------- the flight ----------------
         var flight = FlightLines(s, t, input, ref score, reasons);
         if (flight.Count > 0) sections.Add(new DebriefSection("The flight", flight));
+
+        // ---------------- on time (against the SimBrief plan; FsaOnTime) ----------------
+        if (input.OnTime is { Count: > 0 } onTime)
+        {
+            sections.Add(new DebriefSection("On time", onTime.ToList()));
+            if (onTime[0].StartsWith("On-time arrival", StringComparison.Ordinal)) highlights.Add(onTime[0]);
+        }
 
         // ---------------- penalties ----------------
         if (input.Penalties.Count > 0)

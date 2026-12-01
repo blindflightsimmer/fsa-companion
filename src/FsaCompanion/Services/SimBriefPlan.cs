@@ -17,6 +17,12 @@ public sealed record SimBriefPlan(
 {
     /// <summary>"BVI2DW": the airline code and the flight number together, or empty.</summary>
     public string Callsign => (Airline + FlightNumber).Trim();
+
+    /// <summary>The passengers' bags in the plan, kilograms (SimBrief counts them in its cargo; FS Airlines does not).</summary>
+    public double BaggageKg { get; init; }
+
+    /// <summary>The plan's estimated off-block, take-off, landing and on-block times (see <see cref="FsaPlanTimes"/>), or null.</summary>
+    public FsaPlanTimes? Times { get; init; }
 }
 
 /// <summary>
@@ -75,7 +81,11 @@ public static class SimBriefPlans
             var aircraft = Obj(root, "aircraft");
             var p = Obj(root, "params");
             bool lbs = Str(p, "units").StartsWith("lb", StringComparison.OrdinalIgnoreCase);
-            double cargo = Num(weights, "cargo");
+            // SimBrief's "cargo" is the bags AND the freight (measured 2026-12-01: 5,770 lb = 142 bags of 35 lb + 800 lb
+            // freight_added); FS Airlines' cargo is freight only, its baggage a separate line, so the plan's cargo here is
+            // the freight: freight_added, else cargo less the bags
+            double bags = Num(weights, "bag_count") * Num(weights, "bag_weight");
+            double cargo = Has(weights, "freight_added") ? Num(weights, "freight_added") : Math.Max(0, Num(weights, "cargo") - bags);
             DateTime? outUtc = Time(times, "sched_out"), inUtc = Time(times, "sched_in");
             int block = outUtc is { } o && inUtc is { } i && i > o ? (int)Math.Round((i - o).TotalMinutes) : Duration(Str(times, "sched_block"));
             var plan = new SimBriefPlan(
@@ -88,7 +98,7 @@ public static class SimBriefPlans
                 (int)Num(general, "route_distance"), (int)Num(general, "initial_altitude"),
                 Time(p, "time_generated"));
             if (plan.Origin.Length == 0 || plan.Destination.Length == 0) return (null, "The SimBrief plan has no departure or destination");
-            return (plan, null);
+            return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags) }, null);
         }
     }
 
@@ -106,6 +116,8 @@ public static class SimBriefPlans
         };
     }
 
+    private static bool Has(JsonElement e, string name) => Str(e, name).Length > 0;
+
     private static double Num(JsonElement e, string name) =>
         double.TryParse(Str(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0;
 
@@ -117,6 +129,25 @@ public static class SimBriefPlans
         if (long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unix) && unix > 100000)
             return DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime;
         return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.UtcDateTime : null;
+    }
+
+    /// <summary>
+    /// The estimated times (est_out/off/on/in), each falling back to its scheduled twin, and the take-off and on-block
+    /// times to off-block plus taxi out and landing plus taxi in. Null without an off-block and a landing or on-block.
+    /// </summary>
+    internal static FsaPlanTimes? PlanTimes(JsonElement times)
+    {
+        DateTime? T(string name) => Time(times, "est_" + name) ?? Time(times, "sched_" + name);
+        var o = T("out");
+        if (o is not { } outUtc) return null;
+        var off = T("off") ?? outUtc.AddMinutes(Duration(Str(times, "taxi_out")));
+        var on = T("on");
+        var inn = T("in");
+        if (on == null && inn == null) return null;
+        on ??= inn!.Value.AddMinutes(-Duration(Str(times, "taxi_in")));
+        inn ??= on.Value.AddMinutes(Duration(Str(times, "taxi_in")));
+        if (!(outUtc <= off && off < on && on <= inn)) return null;
+        return new FsaPlanTimes(outUtc, off, on.Value, inn.Value);
     }
 
     private static int Hhmm(DateTime? t) => t is { } v ? v.Hour * 100 + v.Minute : -1;

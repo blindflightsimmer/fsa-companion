@@ -1,0 +1,153 @@
+using System.Text.Json;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// On time (<see cref="FsaOnTime"/>): the booked flight against the pilot's SimBrief plan. Started when the flight
+/// starts, its plan read from SimBrief (again every few minutes until airborne, so a plan made after Fly! counts),
+/// its milestones taken from the client's phases, its clock stepped every tick, kept in ontime.json so a restart
+/// mid-flight carries on, and handed to the debrief when the report is uploaded.
+/// </summary>
+public sealed partial class FsAirlinesService
+{
+    private FsaOnTime? _onTime;
+    private DateTime _onTimePlanTried = DateTime.MinValue, _onTimeChecked = DateTime.MinValue, _onTimeSaved = DateTime.MinValue;
+    private bool _onTimePlanFetching;
+    private static string OnTimeFile => Path.Combine(AppPaths.DataFolder, "ontime.json");
+
+    /// <summary>The flight under way against its plan, or null (no booking, or no plan for these airports).</summary>
+    public FsaOnTime? OnTime => _onTime?.Plan != null ? _onTime : null;
+
+    /// <summary>The last filed flight's "On time" lines, for the debrief (empty when it had no plan).</summary>
+    public IReadOnlyList<string> FiledOnTime { get; private set; } = Array.Empty<string>();
+
+    private static string FlightKey(FsaBookedFlight b) => b.IsCharter ? "charter" : b.Number;
+
+    /// <summary>A new flight (Fly!): a fresh record, never the last flight's.</summary>
+    private void StartOnTime()
+    {
+        _onTime = Booked is { } b ? FsaOnTime.For(FlightKey(b), b.Dep, b.Arr) : null;
+        _onTime?.Clock.Step(DateTime.UtcNow, SimSeconds(), LastFrame?.SimRate ?? 1);
+        _onTimePlanTried = DateTime.MinValue;
+        if (_onTime != null) SaveOnTime(force: true);
+        else try { File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }   // never an earlier attempt's
+    }
+
+    /// <summary>The record for the booked flight: kept, read back from ontime.json after a restart, or new.</summary>
+    private FsaOnTime? EnsureOnTime()
+    {
+        if (!Guard.FlightActive || Booked is not { } b) return _onTime;
+        if (_onTime != null && _onTime.IsFor(FlightKey(b), b.Dep, b.Arr)) return _onTime;
+        _onTime = LoadOnTime() is { } kept && kept.IsFor(FlightKey(b), b.Dep, b.Arr) && kept.In == null
+            ? kept : FsaOnTime.For(FlightKey(b), b.Dep, b.Arr);
+        _onTimePlanTried = DateTime.MinValue;
+        return _onTime;
+    }
+
+    /// <summary>The flight's own clock now (see <see cref="FsaFlightClock"/>).</summary>
+    private DateTime OnTimeNow() => _onTime?.Clock.Step(DateTime.UtcNow, SimSeconds(), LastFrame?.SimRate ?? 1) ?? DateTime.UtcNow;
+
+    private double? SimSeconds() =>
+        LastFrame is { SimAbsoluteSeconds: > 0 } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10 ? f.SimAbsoluteSeconds : null;
+
+    /// <summary>A client phase, after the phase itself was handled.</summary>
+    private void OnTimePhase(string phase)
+    {
+        if (EnsureOnTime() is not { } t) return;
+        string? say = phase switch
+        {
+            "Taxi" when t.Off == null => t.OffBlocks(OnTimeNow()),
+            "Take-off" => t.Airborne(OnTimeNow()),
+            "On blocks" => t.OnBlocks(OnTimeNow()),
+            _ => null,
+        };
+        if (phase is "Taxi" or "Take-off" or "On blocks") SaveOnTime(force: true);
+        if (say != null && S.SpeakSchedule) Say(say);
+    }
+
+    private void OnTimeTouchdown()
+    {
+        if (EnsureOnTime() is not { } t) return;
+        t.Landed(OnTimeNow());
+        SaveOnTime(force: true);
+    }
+
+    /// <summary>Every tick while a flight is under way: the clock, the plan when still missing, the en-route check.</summary>
+    private void StepOnTime()
+    {
+        if (!Guard.FlightActive || EnsureOnTime() is not { } t) return;
+        var now = OnTimeNow();
+        // the plan: at once, then every 3 minutes until airborne
+        if (t.Plan == null && t.Off == null && !_onTimePlanFetching && S.SimBriefUsername.Trim().Length > 0
+            && (DateTime.UtcNow - _onTimePlanTried).TotalMinutes >= 3)
+            _ = AttachOnTimePlanAsync(t);
+        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60)
+        {
+            _onTimeChecked = DateTime.UtcNow;
+            var (dist, gs) = OnTimeDistanceAndSpeed(t);
+            if (t.Progress(now, dist, gs) is { } say && S.SpeakSchedule) Say(say);
+        }
+        SaveOnTime(force: false);
+    }
+
+    private async Task AttachOnTimePlanAsync(FsaOnTime t)
+    {
+        _onTimePlanFetching = true;
+        _onTimePlanTried = DateTime.UtcNow;
+        try
+        {
+            var (plan, error) = await SimBriefPlans.FetchAsync(S.SimBriefUsername);
+            if (plan == null) { Log.Info("ontime", $"no SimBrief plan: {error}"); return; }
+            if (!ReferenceEquals(t, _onTime) || t.Plan != null) return;
+            if (t.AttachPlan(plan.Times, plan.Origin, plan.Destination, t.Clock.Now ?? DateTime.UtcNow))
+            {
+                Log.Info("ontime", $"{t.Flight} {t.Dep}-{t.Arr}: plan off blocks {t.Plan!.OutUtc:HH:mm}, on blocks {t.Plan.InUtc:HH:mm} UTC");
+                SaveOnTime(force: true);
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
+            else Log.Info("ontime", $"the latest SimBrief plan ({plan.Origin}-{plan.Destination}) is not for {t.Dep}-{t.Arr}");
+        }
+        catch (Exception ex) { Log.Warn("ontime", ex.Message); }
+        finally { _onTimePlanFetching = false; }
+    }
+
+    /// <summary>Distance to the planned destination and the ground speed, from a fresh frame; none on a diversion.</summary>
+    private (double? dist, double? gs) OnTimeDistanceAndSpeed(FsaOnTime t)
+    {
+        if (LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10 || (f.Latitude == 0 && f.Longitude == 0)) return (null, null);
+        if (Booked is { } b && !string.Equals(CurrentDestination(b), t.Arr, StringComparison.OrdinalIgnoreCase)) return (null, null);
+        if (_airports()?.GetAirport(t.Arr) is not { } apt) return (null, null);
+        return (FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.Latitude, apt.Longitude), f.GroundSpeedKts);
+    }
+
+    /// <summary>The In flight list's schedule line, or null.</summary>
+    public string? OnTimeLine()
+    {
+        if (OnTime is not { } t) return null;
+        var (dist, gs) = OnTimeDistanceAndSpeed(t);
+        return t.StatusLine(t.Clock.Now ?? DateTime.UtcNow, dist, gs);
+    }
+
+    /// <summary>The report is uploaded: the debrief gets the lines, and the record is done with.</summary>
+    private void FileOnTime()
+    {
+        FiledOnTime = _onTime?.Report() ?? new List<string>();
+        _onTime = null;
+        try { File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }
+    }
+
+    private FsaOnTime? LoadOnTime()
+    {
+        try { return File.Exists(OnTimeFile) ? JsonSerializer.Deserialize<FsaOnTime>(File.ReadAllText(OnTimeFile)) : null; }
+        catch (Exception ex) { Log.Info("ontime", $"ontime.json: {ex.Message}"); return null; }
+    }
+
+    private void SaveOnTime(bool force)
+    {
+        if (_onTime == null || (!force && (DateTime.UtcNow - _onTimeSaved).TotalSeconds < 60)) return;
+        _onTimeSaved = DateTime.UtcNow;
+        try { File.WriteAllText(OnTimeFile, JsonSerializer.Serialize(_onTime)); }
+        catch (Exception ex) { Log.Info("ontime", $"ontime.json: {ex.Message}"); }
+    }
+}

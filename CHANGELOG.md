@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.18.0 - 1 December 2026
+- New: On time. With your SimBrief username set, your flight is kept against your SimBrief plan's times: off blocks, take-off, landing and on blocks. You hear how you did at off blocks and on blocks, and in the air when you fall 15 minutes behind or get 15 minutes ahead ("You are about 15 minutes behind schedule. Expected on blocks 19:20 UTC."). Arriving within 15 minutes counts as on time. The In flight list has a Schedule line and the debrief an On time section. Times follow the simulator's clock, so sim rate and pauses do not count against you. New setting to turn the spoken updates off.
+- Plan in SimBrief now adds the packages loaded on the aircraft to the cargo, and always sends the booking's passengers and cargo.
+- The SimBrief plan check no longer counts the passengers' bags as cargo. SimBrief's cargo figure includes the bags and FS Airlines' does not, so a plan with the right freight was reported as not matching. Packages on board are now counted too.
+
 ## 1.17.0 - 1 December 2026
 - The briefing's route is now called "FS Airlines route", because it is FS Airlines' own and does not follow SimBrief. The line after it is your latest SimBrief route, read again when the flight is refreshed and when you come back to the window, so a route you choose in SimBrief after booking shows up.
 - "Landing VS" is no longer called a penalty. The tracker lists it under Penalties/Events on every landing, but it costs nothing: FS Airlines only marks a landing down as "Hard landing", above 600 feet per minute. It is no longer announced as "FS Airlines penalty" or counted in the penalties; its figure is in the Touchdown line.

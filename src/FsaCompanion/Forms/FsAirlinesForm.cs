@@ -728,6 +728,8 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>Reads the booked flight and moves the Flight tab to its stage. One at a time.</summary>
     private string? _onBoardLine;
     private int _onBoardFor;
+    /// <summary>The weight of every package on the booked aircraft (all of it is in the hold, whatever its destination).</summary>
+    private double _onBoardKg;
 
     private async Task RefreshFlightAsync()
     {
@@ -799,6 +801,7 @@ public sealed partial class FsAirlinesForm : Form
                     _onBoardLine = onBoard.Data.Count == 0 ? "Packages on board: none"
                         : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({FsaWeight.Text(onBoard.Data.Sum(p => p.SizeKg))}), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$");
                     _onBoardFor = b.AircraftId;
+                    _onBoardKg = onBoard.Data.Sum(p => p.SizeKg);
                     lines.Add(_onBoardLine);
                 }
             }
@@ -969,7 +972,8 @@ public sealed partial class FsAirlinesForm : Form
         if (_svc.Booked == null) await RefreshFlightAsync();
         if (_svc.Booked is not { } b) { SayResult("Load your booked flight first."); return; }
         string url;
-        // FS Airlines' own SimBrief link (in the briefing) already carries passengers, cargo and times
+        // FS Airlines' own SimBrief link (in the briefing) already carries passengers, cargo and times, but not the
+        // packages loaded on the aircraft: those are added to its cargo below
         if (_briefing?.SimBriefUrl is { } link) url = link;
         else
         {
@@ -990,6 +994,11 @@ public sealed partial class FsAirlinesForm : Form
             url = FsaPlanMatch.WithPlanRouteAndTime(url, plan, b.Dep, b.Arr, out bool used);
             if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan");
         }
+        // the load: the briefing's cargo line (the booking's when there is no briefing) and every package on the aircraft
+        double packagesKg = _onBoardFor == b.AircraftId ? _onBoardKg : FsaReadyCheck.BriefingKg(_briefing, "Packages") ?? 0;
+        double cargoKg = FsaReadyCheck.BriefingKg(_briefing, "Cargo") ?? b.CargoKg;
+        url = FsaPlanMatch.WithLoad(url, b.Passengers, cargoKg, packagesKg);
+        if (packagesKg > 0) Log.Info("fsairlines", FormattableString.Invariant($"Plan in SimBrief: cargo {cargoKg:0} kg + packages {packagesKg:0} kg"));
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 

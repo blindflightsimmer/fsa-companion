@@ -29,7 +29,7 @@ public static class FsaPlanMatch
     /// What a booked flight and the plan disagree on, one sentence each; empty when they agree. Passengers more
     /// than 5 apart, or cargo more than 500 kg apart, change the fuel a plan carries, so they count.
     /// </summary>
-    public static List<string> Differences(SimBriefPlan plan, FsaBookedFlight b, string bookedIcao)
+    public static List<string> Differences(SimBriefPlan plan, FsaBookedFlight b, string bookedIcao, double packagesKg = 0)
     {
         var d = new List<string>();
         if (!Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr))
@@ -41,8 +41,12 @@ public static class FsaPlanMatch
             d.Add($"The SimBrief plan is for a {plan.AircraftIcao}; the booked aircraft is a {bookedIcao}.");
         if (Math.Abs(plan.Passengers - b.Passengers) > 5)
             d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}.");
-        if (Math.Abs(plan.CargoKg - b.CargoKg) > 500)
-            d.Add(FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of cargo; the booking has {FsaWeight.Text(b.CargoKg)}."));
+        // the plan's freight against the booking's cargo; with packages loaded, the cargo and the packages together
+        // also match (a plan made with them, as Plan in SimBrief makes it, is the right plan)
+        if (Math.Abs(plan.CargoKg - b.CargoKg) > 500 && (packagesKg <= 0 || Math.Abs(plan.CargoKg - b.CargoKg - packagesKg) > 500))
+            d.Add(packagesKg > 0
+                ? FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight; the booking has {FsaWeight.Text(b.CargoKg)} of cargo and {FsaWeight.Text(packagesKg)} of packages, {FsaWeight.Text(b.CargoKg + packagesKg)} together.")
+                : FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight; the booking has {FsaWeight.Text(b.CargoKg)} of cargo."));
         return d;
     }
 
@@ -120,6 +124,28 @@ public static class FsaPlanMatch
         if (!Same(plan.Origin, dep) || !Same(plan.Destination, arr))
             return $"SimBrief route: your latest SimBrief plan is for {plan.Origin} to {plan.Destination}, not this flight";
         return "SimBrief route: " + (IsRealRoute(plan.Route) ? plan.Route.Trim() : "direct");
+    }
+
+    /// <summary>
+    /// A SimBrief dispatch link carrying this booking's load: the passengers, and the cargo with the packages loaded on
+    /// the aircraft added (FS Airlines' own link sends its "Cargo" line, which the briefing lists apart from
+    /// "Packages", in thousands of kilograms: "cargo=3.238&amp;units=KGS", measured 2026-11-27). Only what the link lacks
+    /// or what the packages change is touched: with no packages, a link that already has its cargo keeps it.
+    /// </summary>
+    public static string WithLoad(string dispatchUrl, int passengers, double cargoKg, double packagesKg)
+    {
+        int q = dispatchUrl.IndexOf('?');
+        string head = q < 0 ? dispatchUrl : dispatchUrl[..q];
+        var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
+        bool Has(string k) => pairs.Any(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase));
+        void Set(string k, string v) { pairs.RemoveAll(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase)); pairs.Add(k + "=" + v); }
+        if (!Has("pax") && passengers > 0) Set("pax", passengers.ToString(CultureInfo.InvariantCulture));
+        if (packagesKg > 0 || (!Has("cargo") && cargoKg > 0))
+        {
+            Set("cargo", ((cargoKg + Math.Max(0, packagesKg)) / 1000).ToString("0.###", CultureInfo.InvariantCulture));
+            Set("units", "KGS");
+        }
+        return head + "?" + string.Join("&", pairs);
     }
 
     /// <summary>A route with at least one waypoint or airway: empty, "DCT" and "DCT DCT" are not.</summary>

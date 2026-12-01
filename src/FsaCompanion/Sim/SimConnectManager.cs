@@ -42,6 +42,8 @@ public sealed class SimConnectManager : IDisposable
         public double FlapsPercent;
         public double GForce;
         public double PitchDeg;
+        // the schedule's clock (FsaFlightClock): the simulator's own time, which runs with the sim rate and stops in a pause
+        public double SimAbsoluteSeconds;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -135,6 +137,7 @@ public sealed class SimConnectManager : IDisposable
                 ("TOTAL WEIGHT", "pounds"), ("GEAR HANDLE POSITION", "Bool"), ("PRESSURE ALTITUDE", "feet"),
                 ("VERTICAL SPEED", "feet per minute"), ("PLANE BANK DEGREES", "degrees"), ("PLANE HEADING DEGREES TRUE", "degrees"),
                 ("FLAPS HANDLE PERCENT", "percent"), ("G FORCE", "GForce"), ("PLANE PITCH DEGREES", "degrees"),
+                ("ABSOLUTE TIME", "seconds"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);
