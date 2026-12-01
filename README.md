@@ -86,6 +86,8 @@ Inside the window:
 |---|---|
 | Ctrl+Tab and Ctrl+Shift+Tab | Move between the tabs |
 | F5 | Refresh the current tab |
+| Ctrl+C in a list | Copy the line you are on |
+| Ctrl+A, then Ctrl+C, in a list | Copy the whole list, to paste it into a message. The Applications key (or Shift+F10) offers both |
 | Ctrl+Comma | Open Settings |
 | F1 | Open this guide in your browser. It is a plain page with a heading for every section, so press H to move between them. It works offline. The airline's own rules are in **Help, BVI virtual policy**, a page of the same kind. |
 | Escape | Minimize the window. FSA Companion keeps running |
@@ -219,7 +221,7 @@ The buttons are:
 
 - **Say flight summary**: speaks the flight in one sentence, with the suggested departure stand;
 - **Weather at both airports**;
-- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in. Passengers and cargo come from the booking, and any packages loaded on the aircraft are added to the cargo (see [Packages, cargo and your weights](#packages-cargo-and-your-weights));
+- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in. Passengers and cargo come from the booking, packages included (see [Packages, cargo and your weights](#packages-cargo-and-your-weights));
 - **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
 - **Load packages for this flight**;
 - **Unload my packages**;
@@ -400,25 +402,30 @@ If your SimBrief username is set, FSA Companion keeps your flight against your S
 
 Times are measured by the simulator's clock once the flight starts, so a raised sim rate does not make you early and a pause does not make you late. All times are UTC.
 
-- At off blocks you hear, for example, *"Off blocks 12 minutes late."* or *"Off blocks right on time."* Within 2 minutes counts as right on time.
-- At take-off you hear how late or early you are only if the taxi changed it by 5 minutes or more.
-- In the air, about once a minute, FSA Companion works out when you will land from the distance to go and your ground speed. When that falls 15 minutes behind the plan, or another 15, you hear *"You are about 15 minutes behind schedule. Expected on blocks 19:20 UTC."*; ahead of the plan you hear the same with "ahead". Back within 10 minutes of the plan you hear *"Back on schedule."* It waits for two checks in a row, says nothing below 100 knots or within 30 miles of the destination, and nothing on a diversion.
-- On blocks you hear the verdict, for example *"On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start."* Arriving within 15 minutes of the plan counts as on time, the airline industry's usual measure.
+When each time counts: off blocks is when the client switches to Taxi, the moment the aircraft moves off its stand; airborne is its Take-off; landed is its touchdown. On blocks is when the aircraft last came to a stop with the parking brake set before you pressed End flight. The client's own "On Block" happens when End flight is pressed, often minutes after parking, so it is not used for the time.
 
-The In flight list has a **Schedule** line with where you stand now, and the flight debrief has an **On time** section with each time against the plan, your taxi, flight and block times, and the verdict. An on-time arrival goes into Share my flight. The spoken updates can be turned off on the FS Airlines tab of Settings; the list line and the debrief stay.
+You are told only at calm moments, never during pushback or the taxi out:
+
+- On reaching cruise, one summary, for example *"Schedule: off blocks 12 minutes late, airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule."* Within 2 minutes counts as right on time.
+- In cruise, about once a minute, FSA Companion works out when you will land from the distance to go and your ground speed. When that moves another 15 minutes behind or ahead of the plan, you hear *"You are about 30 minutes behind schedule. Expected on blocks 19:34 UTC."* (or "ahead"). Back within 10 minutes of the plan you hear *"Back on schedule."* It waits for two checks in a row, and says nothing in the climb or the descent, below 100 knots, within 30 miles of the destination, or on a diversion.
+- When you press End flight, the verdict, for example *"On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start."* Arriving within 15 minutes of the plan counts as on time, the airline industry's usual measure.
+
+The Live flights tab has a **Your timings** list: off blocks, airborne, landed and on blocks, each with the planned time and the actual one, or, once you are airborne, the expected one, for example *"Landed: planned 18:46, expected 18:58, 12 minutes late"*, then your taxi, flight and block times against the plan. After your report is uploaded it shows that flight's times until your next flight starts. Your own line in the Live flights list also ends with where you stand, for example *"12 minutes behind schedule"*, *"on schedule"* or *"on blocks 3 minutes early, on time"*, and so does the status hotkey's sentence. There is no FS Airlines penalty for being late or early: this is for your own interest. The In flight list has a **Schedule** line with where you stand now, and the flight debrief has an **On time** section with each time against the plan, your taxi, flight and block times, and the verdict. An on-time arrival goes into Share my flight. The spoken updates can be turned off on the FS Airlines tab of Settings; the list line and the debrief stay.
 
 ## Packages, cargo and your weights
 
-FS Airlines works out your zero fuel weight as the aircraft's empty weight (DOW) plus the passengers at 77 kilograms each, their bags at 25 kilograms each, the cargo, the packages and the cabin crew. The briefing lists each of these, with the total as ZFW. Packages you load are extra weight on top of the booking's cargo.
+FS Airlines works out your zero fuel weight as the aircraft's empty weight (DOW) plus the passengers at 77 kilograms each, their bags at 25 kilograms each, the cargo, the packages and the cabin crew. The briefing lists each of these, with the total as ZFW. For example, a Boeing 737-800 from Heathrow to Lanzarote: 41,413 empty, 11,704 for 152 passengers, 3,800 of bags, 75 of cargo, 5,400 of packages and 340 for the cabin crew, 62,732 kilograms in all. The booking's cargo figure (5,475 kilograms there) already includes the packages, and so does FS Airlines' SimBrief link.
 
 The order you do things in matters:
 
-- **Book first, then press Plan in SimBrief** (the best way). SimBrief opens with the booking's passengers and cargo filled in, plus every package already loaded on the aircraft. So load packages before you press it. If you load more afterwards, plan again.
+- **Book first, then press Plan in SimBrief** (the best way). SimBrief opens with the booking's passengers and cargo filled in, packages included. Load packages before you press it; if you load more afterwards, plan again.
 - **SimBrief first, then book from your plan.** The booking takes your plan's airports, and FS Airlines then decides the passengers and cargo itself, so they rarely match your plan. Press Plan in SimBrief after booking to make a plan with the booked load.
 
-The Ready list on the Flight tab checks your latest SimBrief plan against the booking: passengers within 5, and freight within 500 kilograms of the booking's cargo, or of the cargo and packages together. SimBrief counts the passengers' bags in its own "cargo"; FSA Companion compares only the freight, as FS Airlines does.
+The Ready list on the Flight tab checks your latest SimBrief plan against the booking: passengers within 5, and freight within 500 kilograms of the booking's cargo. SimBrief counts the passengers' bags in its own "cargo"; FSA Companion compares only the freight, as FS Airlines does.
 
-SimBrief's passenger and empty weights are not FS Airlines', so even a matching plan's zero fuel weight differs a little. What matters is the aircraft in the simulator: the Ready list says when its zero fuel weight is more than 1,500 kilograms (or 5 percent) from the briefing's. Load the aircraft to the briefing's ZFW in its own loading tool, not to SimBrief's.
+FS Airlines often fills an aircraft right up to its maximum zero fuel weight. SimBrief's empty weight for your aircraft is usually a little different from FS Airlines' (a PMDG 737-800 is about 800 kilograms heavier in SimBrief), so SimBrief cannot fit the whole load and trims the cargo, with the remark "PAYLOAD/CARGO LIMITED BY MZFW". That is nobody's mistake, and the Ready list says so. Fly the plan, and load the aircraft to the briefing's zero fuel weight.
+
+SimBrief's passenger and empty weights are not FS Airlines', so even a matching plan's zero fuel weight differs a little. What matters is the aircraft in the simulator: the Ready list says when its zero fuel weight is more than 1,500 kilograms (or 5 percent) from the briefing's. Load the aircraft to the briefing's ZFW in its own loading tool, not to SimBrief's. An add-on aircraft often weighs more or less empty than the DOW FS Airlines counts for its type, and then even the booked load gives a different ZFW: the Ready list then says how much of the difference is the aircraft itself, whether your load matches the booking, and the payload that gives FS Airlines' figure.
 
 ## Destination weather
 

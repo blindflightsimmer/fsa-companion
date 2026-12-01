@@ -2,6 +2,18 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.19.0 - 1 December 2026
+- Plan in SimBrief no longer adds packages to the cargo: measured on a real booking, FS Airlines' booking cargo and its own SimBrief link already include them (75 kg of cargo plus 5,400 kg of packages was booked as 5,475, and sent to SimBrief as 5.815 with the cabin crew). FS Airlines' link is now left exactly as it is.
+- When SimBrief has trimmed your cargo to stay within the aircraft's maximum zero fuel weight, the Ready list now says that is fine, instead of reporting a mismatch.
+- New: copy from any list. Ctrl+C copies the line you are on; Ctrl+A then Ctrl+C copies the whole list, so you can paste it into a message. The Applications key offers both.
+- The Ready list's zero fuel weight warning now says why, when it can: an add-on aircraft that weighs more or less empty than FS Airlines counts for its type gives a different ZFW even with the booked load. It says how much is the aircraft, whether your load matches the booking, and the payload that gives FS Airlines' figure.
+- No more false "stopped tracking" after landing. The tracker goes quiet for a minute or more while End flight sends the report; after touchdown, on the ground, only a silence of 3 minutes is mentioned, with a pointer to Upload Report.
+- The log now records what the Ready list found, not only how many things, with the weights it compared.
+- New, Live flights tab: a Your timings list. Off blocks, airborne, landed and on blocks, each planned against actual, or expected once you are airborne, with your taxi, flight and block times. After the report it keeps your last flight's times until the next flight.
+- On time is now in the overview too: your own line on the Live flights tab, and the status hotkey's sentence, end with where you stand against your SimBrief plan, for example "12 minutes behind schedule", "on schedule" or "on blocks 3 minutes early, on time". FS Airlines gives no penalty for being late; this is for your own interest.
+- On time now speaks only at calm moments: nothing at pushback or on the taxi out, one summary on reaching cruise (how the departure went and the expected arrival), updates only in cruise, and the verdict when you press End flight.
+- On blocks is now when the aircraft stopped with the parking brake set. The FS Airlines client's own "On Block" is the moment End flight is pressed, which can be minutes after parking.
+
 ## 1.18.0 - 1 December 2026
 - New: On time. With your SimBrief username set, your flight is kept against your SimBrief plan's times: off blocks, take-off, landing and on blocks. You hear how you did at off blocks and on blocks, and in the air when you fall 15 minutes behind or get 15 minutes ahead ("You are about 15 minutes behind schedule. Expected on blocks 19:20 UTC."). Arriving within 15 minutes counts as on time. The In flight list has a Schedule line and the debrief an On time section. Times follow the simulator's clock, so sim rate and pauses do not count against you. New setting to turn the spoken updates off.
 - Plan in SimBrief now adds the packages loaded on the aircraft to the cargo, and always sends the booking's passengers and cargo.

@@ -9,7 +9,13 @@ public sealed record FsaReadyInputs(
     double? DistanceFromDepartureNm, string DepartureIcao,
     double SimFuelKg, double? EstimatedFuelKg,
     double SimZfwKg, double? ExpectedZfwKg,
-    double SimTotalKg, double? MaxTakeOffKg);
+    double SimTotalKg, double? MaxTakeOffKg)
+{
+    /// <summary>The simulator aircraft's own empty weight, when the simulator reports it.</summary>
+    public double? SimEmptyKg { get; init; }
+    /// <summary>The empty weight FS Airlines counts for the type (the briefing's DOW).</summary>
+    public double? ExpectedDowKg { get; init; }
+}
 
 /// <summary>
 /// The silent check before Fly!: says nothing when all is well, otherwise the mismatches, one sentence each. The
@@ -35,11 +41,33 @@ public static class FsaReadyCheck
             double diff = i.SimZfwKg - zfw;
             if (Math.Abs(diff) > Math.Max(ZfwToleranceKg, zfw * ZfwToleranceFraction))
                 w.Add(FormattableString.Invariant($"The simulator's zero fuel weight is {FsaWeight.Text(i.SimZfwKg)}; FS Airlines expects {FsaWeight.Text(zfw)}, ") +
-                      FormattableString.Invariant($"{FsaWeight.Text(Math.Abs(diff))} {(diff > 0 ? "heavier" : "lighter")}. Adjust the payload."));
+                      FormattableString.Invariant($"{FsaWeight.Text(Math.Abs(diff))} {(diff > 0 ? "heavier" : "lighter")}. ") + ZfwCause(i, diff));
         }
         if (i.MaxTakeOffKg is double mtow && mtow > 0 && i.SimTotalKg > mtow)
             w.Add(FormattableString.Invariant($"The take-off weight is {FsaWeight.Text(i.SimTotalKg)}, over the maximum of {FsaWeight.Text(mtow)}. FS Airlines aborts an overweight flight."));
         return w;
+    }
+
+    /// <summary>
+    /// Why the zero fuel weights differ, when the aircraft's empty weight says: the simulator aircraft's own empty
+    /// weight is often not the DOW FS Airlines counts for the type (an add-on's model against the airline's figure),
+    /// and then even the booked load cannot give FS Airlines' ZFW. Says how much of the difference is the aircraft,
+    /// and what payload gives FS Airlines' figure. Without those weights, the old advice.
+    /// </summary>
+    internal static string ZfwCause(FsaReadyInputs i, double diff)
+    {
+        if (i.SimEmptyKg is not double empty || empty <= 0 || i.ExpectedDowKg is not double dow || dow <= 0 || i.ExpectedZfwKg is not double zfw)
+            return "Adjust the payload.";
+        double aircraft = empty - dow, load = diff - aircraft;
+        double tolerance = Math.Max(ZfwToleranceKg, zfw * ZfwToleranceFraction);
+        string aircraftPart = FormattableString.Invariant(
+            $"The aircraft itself weighs {FsaWeight.Text(empty)} empty in the simulator; FS Airlines counts {FsaWeight.Text(dow)}.");
+        if (Math.Abs(aircraft) < 300) return "Adjust the payload.";
+        if (Math.Abs(load) <= tolerance)
+            return aircraftPart + FormattableString.Invariant(
+                $" So your load matches the booking, and the {FsaWeight.Text(Math.Abs(aircraft))} is the aircraft. To show FS Airlines' figure, load a payload of {FsaWeight.Text(zfw - empty)}.");
+        return aircraftPart + FormattableString.Invariant(
+            $" To show FS Airlines' figure, load a payload of {FsaWeight.Text(zfw - empty)} (now {FsaWeight.Text(i.SimZfwKg - empty)}).");
     }
 
     /// <summary>A kilogram figure from a briefing line ("ZFW: 64,300 kg", "Estimated fuel: 2,317 kg").</summary>

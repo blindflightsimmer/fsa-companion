@@ -1264,7 +1264,17 @@ public sealed partial class FsAirlinesService : IDisposable
 
     /// <summary>When the client stopped writing, once it has been silent <see cref="FreezeNoticeSeconds"/> in flight.</summary>
     public DateTime? FreezeSinceUtc => _hangWatch.StalledSinceUtc is { } since && Guard.FlightActive
-                                       && (DateTime.UtcNow - since).TotalSeconds >= FreezeNoticeSeconds ? since : null;
+                                       && (DateTime.UtcNow - since).TotalSeconds >= (LandedAndOnGround ? LandedFreezeNoticeSeconds : FreezeNoticeSeconds) ? since : null;
+
+    /// <summary>
+    /// After landing, on the ground, the client goes quiet for a minute or more while End flight sends the report: its
+    /// window thread waits inside the button's click with no CPU used, then "Report uploaded successfully" comes the
+    /// moment it writes again (a pilot's log, 2026-12-01: 72 s, told "stopped tracking" in the middle of it). The
+    /// flown part is done by then, so only a silence this long is said, and in other words.
+    /// </summary>
+    private const int LandedFreezeNoticeSeconds = 180;
+
+    private bool LandedAndOnGround => _touchdownFpm != null && LastFrame is { OnGround: > 0.5 } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 30;
 
     /// <summary>
     /// Said once per freeze, twenty seconds in (with the wake-ups running, a silence that long in flight is not
@@ -1289,6 +1299,14 @@ public sealed partial class FsAirlinesService : IDisposable
         // said once the aircraft moves again, if the client is still silent then)
         if (airborne && (DateTime.UtcNow - _lastMovedUtc).TotalSeconds > 5) return;
         _freezeSaidFor = since;
+        if (!airborne && LandedAndOnGround)
+        {
+            Say("The FS Airlines client has been silent for 3 minutes. If you pressed End flight, it may still be sending the report. "
+                + "If nothing happens, press Upload Report in its window.");
+            Log.Warn("fsairlines", "client silence after landing told to the pilot");
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
         Say(airborne
             ? "The FS Airlines client has stopped tracking. Hold your altitude if you can: a climb or descent it does not see can make it abort the flight when it wakes. "
               + "FSA Companion is trying to wake it and will say when it is tracking again."
@@ -1328,7 +1346,7 @@ public sealed partial class FsAirlinesService : IDisposable
             FsaPolicy.Check(touchdown, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
             Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
-            Stands.ArrivalLine, Weather: DestinationWeatherLine, Schedule: OnTimeLine());
+            Stands.ArrivalLine, Weather: DestinationWeatherLine, Schedule: OnTimeLine(), ScheduleBrief: OnTimeBrief());
     }
 
     // ---------------- destination weather (the diversion helper) ----------------
@@ -2067,6 +2085,8 @@ public sealed partial class FsAirlinesService : IDisposable
     /// <param name="flight">The booked flight when the caller has just read it (the Flight tab's ready list), so
     /// it is not read again; null reads it.</param>
     /// <param name="briefing">Its briefing when already read.</param>
+    private string? _readyLogged;
+
     public async Task<List<string>?> ReadyCheckAsync(FsaBookedFlight? flight = null, FsaBriefing? briefing = null)
     {
         if (!HasLogin || LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10) return null;
@@ -2086,9 +2106,20 @@ public sealed partial class FsAirlinesService : IDisposable
             dep != null ? FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, dep.Latitude, dep.Longitude) : null, b.Dep,
             fuelKg, FsaReadyCheck.BriefingKg(briefing, "Estimated fuel"),
             totalKg - fuelKg, FsaReadyCheck.BriefingKg(briefing, "ZFW"),
-            totalKg, await TypeMtowAsync(b.Aircraft?.TypeId ?? 0));
+            totalKg, await TypeMtowAsync(b.Aircraft?.TypeId ?? 0))
+        {
+            SimEmptyKg = f.EmptyWeightLbs > 0 ? f.EmptyWeightLbs * 0.45359237 : null,
+            ExpectedDowKg = FsaReadyCheck.BriefingKg(briefing, "DOW"),
+        };
         var warnings = FsaReadyCheck.Evaluate(inputs);
-        Log.Info("fsairlines", $"ready check: {warnings.Count} warning(s)");
+        // the words, not only the count, so a pilot's log says what the check found; once per change (it runs often)
+        string said = string.Join(" | ", warnings);
+        if (said != _readyLogged)
+        {
+            _readyLogged = said;
+            Log.Info("fsairlines", FormattableString.Invariant(
+                $"ready check: {warnings.Count} warning(s){(warnings.Count > 0 ? ": " + said : "")} (sim ZFW {inputs.SimZfwKg:0} kg, empty {inputs.SimEmptyKg:0} kg; briefing ZFW {inputs.ExpectedZfwKg:0} kg, DOW {inputs.ExpectedDowKg:0} kg)"));
+        }
         return warnings;
     }
 

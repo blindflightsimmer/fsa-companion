@@ -29,6 +29,7 @@ internal sealed class CompanionApp
         if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext)
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         _announcer = new ScreenReaderAnnouncer(IntPtr.Zero);
+        Forms.DisplayListBox.Announce = text => _announcer.AnnounceImmediate(text);
         _sim = new SimConnectManager();
         _nav = NavDatabase.Find(SettingsManager.Current.NavDatabasePath);
         _service = new FsAirlinesService(_announcer, _sim, () => _nav);

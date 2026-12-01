@@ -51,18 +51,27 @@ public sealed partial class FsAirlinesService
     private double? SimSeconds() =>
         LastFrame is { SimAbsoluteSeconds: > 0 } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10 ? f.SimAbsoluteSeconds : null;
 
+    /// <summary>When, by the flight's clock, the aircraft last stopped with the parking brake set after landing; null while moving.</summary>
+    private DateTime? _onTimeParkedSince;
+
     /// <summary>A client phase, after the phase itself was handled.</summary>
     private void OnTimePhase(string phase)
     {
         if (EnsureOnTime() is not { } t) return;
-        string? say = phase switch
+        var now = OnTimeNow();
+        string? say = null;
+        switch (phase)
         {
-            "Taxi" when t.Off == null => t.OffBlocks(OnTimeNow()),
-            "Take-off" => t.Airborne(OnTimeNow()),
-            "On blocks" => t.OnBlocks(OnTimeNow()),
-            _ => null,
-        };
-        if (phase is "Taxi" or "Take-off" or "On blocks") SaveOnTime(force: true);
+            case "Taxi" when t.Off == null: t.OffBlocks(now); break;
+            case "Take-off": t.Airborne(now); break;
+            case "Cruise":
+                var (dist, gs) = OnTimeDistanceAndSpeed(t);
+                say = t.CruiseSummary(now, dist, gs);
+                break;
+            // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
+            case "On blocks": say = t.OnBlocks(now, _onTimeParkedSince); break;
+        }
+        if (phase is "Taxi" or "Take-off" or "Cruise" or "On blocks") SaveOnTime(force: true);
         if (say != null && S.SpeakSchedule) Say(say);
     }
 
@@ -82,7 +91,16 @@ public sealed partial class FsAirlinesService
         if (t.Plan == null && t.Off == null && !_onTimePlanFetching && S.SimBriefUsername.Trim().Length > 0
             && (DateTime.UtcNow - _onTimePlanTried).TotalMinutes >= 3)
             _ = AttachOnTimePlanAsync(t);
-        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60)
+        // after landing: when the aircraft stops with the parking brake set (moving again forgets it)
+        if (t.On != null && t.In == null)
+        {
+            bool parked = LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10
+                          && f.OnGround > 0.5 && f.ParkingBrake > 0.5 && f.GroundSpeedKts < 1;
+            _onTimeParkedSince = parked ? _onTimeParkedSince ?? now : null;
+        }
+        else _onTimeParkedSince = null;
+        // the en-route word only in cruise, once the cruise summary has set its starting point
+        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _lastPhase == "Cruise" && t.CruiseSummarySaid)
         {
             _onTimeChecked = DateTime.UtcNow;
             var (dist, gs) = OnTimeDistanceAndSpeed(t);
@@ -127,6 +145,38 @@ public sealed partial class FsAirlinesService
         if (OnTime is not { } t) return null;
         var (dist, gs) = OnTimeDistanceAndSpeed(t);
         return t.StatusLine(t.Clock.Now ?? DateTime.UtcNow, dist, gs);
+    }
+
+    /// <summary>A few words on how the flight under way keeps to its plan ("12 minutes behind schedule"), or null.</summary>
+    public string? OnTimeBrief()
+    {
+        if (OnTime is not { } t) return null;
+        var (dist, gs) = OnTimeDistanceAndSpeed(t);
+        return t.Brief(t.Clock.Now ?? DateTime.UtcNow, dist, gs);
+    }
+
+    /// <summary>
+    /// The Live flights tab's Timings list: the flight under way against its plan, or why there is none, or after the
+    /// report the last flight's times until the next flight starts.
+    /// </summary>
+    public List<string> TimingsLines()
+    {
+        if (OnTime is { } t)
+        {
+            var (dist, gs) = OnTimeDistanceAndSpeed(t);
+            return t.TimingLines(t.Clock.Now ?? DateTime.UtcNow, dist, gs);
+        }
+        if (_onTime != null)
+            return new List<string>
+            {
+                S.SimBriefUsername.Trim().Length == 0
+                    ? "No timings: enter your SimBrief username on the FS Airlines tab of Settings."
+                    : _onTime.Off == null
+                        ? $"No SimBrief plan for {_onTime.Dep} to {_onTime.Arr} yet. FSA Companion looks again every 3 minutes until take-off."
+                        : $"No timings for this flight: there was no SimBrief plan for {_onTime.Dep} to {_onTime.Arr} before take-off.",
+            };
+        if (FiledOnTime.Count > 0) return new[] { "Your last flight:" }.Concat(FiledOnTime).ToList();
+        return new List<string> { "No flight under way. Your timings appear here once you press Fly! with a SimBrief plan for the booked flight." };
     }
 
     /// <summary>The report is uploaded: the debrief gets the lines, and the record is done with.</summary>

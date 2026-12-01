@@ -430,7 +430,7 @@ public static class FsaLiveFlights
 
     /// <summary>"Robin Kipp, BVI3480, Boston to Hong Kong, A350-900, cruise, 46 nautical miles north of Irkutsk
     /// (UIII), Russia, 1,897 nautical miles to go" — one line of the Live flights list.</summary>
-    public static string ListLine(Placed p, bool mine, Func<string, string> typeName, (double lat, double lon)? me = null)
+    public static string ListLine(Placed p, bool mine, Func<string, string> typeName, (double lat, double lon)? me = null, string? schedule = null)
     {
         var f = p.Flight;
         var parts = new List<string> { mine ? "You" : (string.IsNullOrWhiteSpace(f.Pilot) ? "Unnamed pilot" : f.Pilot) };
@@ -441,6 +441,7 @@ public static class FsaLiveFlights
         parts.Add(p.Where);
         if (p.ToGoNm is double t && t >= 5) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{t:N0} nautical miles to go"));
         if (!mine && me is { } m) parts.Add(FromYou(p.Flight, m.lat, m.lon));
+        if (mine && schedule is { Length: > 0 }) parts.Add(schedule);   // the pilot's own flight against the SimBrief plan
         return string.Join(", ", parts);
     }
 

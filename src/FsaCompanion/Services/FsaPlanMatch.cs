@@ -29,7 +29,7 @@ public static class FsaPlanMatch
     /// What a booked flight and the plan disagree on, one sentence each; empty when they agree. Passengers more
     /// than 5 apart, or cargo more than 500 kg apart, change the fuel a plan carries, so they count.
     /// </summary>
-    public static List<string> Differences(SimBriefPlan plan, FsaBookedFlight b, string bookedIcao, double packagesKg = 0)
+    public static List<string> Differences(SimBriefPlan plan, FsaBookedFlight b, string bookedIcao)
     {
         var d = new List<string>();
         if (!Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr))
@@ -41,14 +41,25 @@ public static class FsaPlanMatch
             d.Add($"The SimBrief plan is for a {plan.AircraftIcao}; the booked aircraft is a {bookedIcao}.");
         if (Math.Abs(plan.Passengers - b.Passengers) > 5)
             d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}.");
-        // the plan's freight against the booking's cargo; with packages loaded, the cargo and the packages together
-        // also match (a plan made with them, as Plan in SimBrief makes it, is the right plan)
-        if (Math.Abs(plan.CargoKg - b.CargoKg) > 500 && (packagesKg <= 0 || Math.Abs(plan.CargoKg - b.CargoKg - packagesKg) > 500))
-            d.Add(packagesKg > 0
-                ? FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight; the booking has {FsaWeight.Text(b.CargoKg)} of cargo and {FsaWeight.Text(packagesKg)} of packages, {FsaWeight.Text(b.CargoKg + packagesKg)} together.")
-                : FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight; the booking has {FsaWeight.Text(b.CargoKg)} of cargo."));
+        // the plan's freight against the booking's cargo, which already holds the packages loaded on the aircraft
+        // (measured 2026-12-01, BVI0090: booking cargo 5,475 = the briefing's cargo 75 + packages 5,400)
+        // a plan SimBrief trimmed to the aircraft's maximum zero fuel weight is not a mismatch (LoadNote says so)
+        if (Math.Abs(plan.CargoKg - b.CargoKg) > 500 && !TrimmedToMzfw(plan, b))
+            d.Add(FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight; the booking has {FsaWeight.Text(b.CargoKg)} of cargo, packages included."));
         return d;
     }
+
+    private static bool TrimmedToMzfw(SimBriefPlan plan, FsaBookedFlight b) => plan.LimitedByMzfw && plan.CargoKg < b.CargoKg;
+
+    /// <summary>
+    /// What the Ready list adds under a matching plan: SimBrief carries less freight than booked because it kept the
+    /// aircraft within its maximum zero fuel weight (FS Airlines often fills an aircraft to it, and SimBrief's empty
+    /// weight is a little heavier: BVI0090, a PMDG 737-800, was planned 800 kg heavier). Nothing to fix. Null otherwise.
+    /// </summary>
+    public static string? LoadNote(SimBriefPlan plan, FsaBookedFlight b) =>
+        Same(plan.Origin, b.Dep) && Same(plan.Destination, b.Arr) && Math.Abs(plan.CargoKg - b.CargoKg) > 500 && TrimmedToMzfw(plan, b)
+            ? FormattableString.Invariant($"SimBrief carries {FsaWeight.Text(plan.CargoKg)} of freight, less than the booking's {FsaWeight.Text(b.CargoKg)}, because it kept the aircraft within its maximum zero fuel weight. That is fine: load the aircraft to the briefing's zero fuel weight.")
+            : null;
 
     /// <summary>The route the Add to schedule window starts with: the website's next flight number (not the plan's
     /// callsign, which would name every route the same), the plan's airports, times and route, daily, all aircraft
@@ -127,23 +138,22 @@ public static class FsaPlanMatch
     }
 
     /// <summary>
-    /// A SimBrief dispatch link carrying this booking's load: the passengers, and the cargo with the packages loaded on
-    /// the aircraft added (FS Airlines' own link sends its "Cargo" line, which the briefing lists apart from
-    /// "Packages", in thousands of kilograms: "cargo=3.238&amp;units=KGS", measured 2026-11-27). Only what the link lacks
-    /// or what the packages change is touched: with no packages, a link that already has its cargo keeps it.
+    /// A SimBrief dispatch link carrying this booking's load, filling only what the link lacks. FS Airlines' own link
+    /// already sends it, packages included, and is never changed: "pax=152&amp;cargo=5.815&amp;units=KGS" for a booking with
+    /// 75 kg of cargo, 5,400 kg of packages and 340 kg of cabin crew (measured 2026-12-01, BVI0090). Our own link, made
+    /// when the briefing has none, gets the booking's passengers and cargo (which holds the packages too).
     /// </summary>
-    public static string WithLoad(string dispatchUrl, int passengers, double cargoKg, double packagesKg)
+    public static string WithLoad(string dispatchUrl, int passengers, double cargoKg)
     {
         int q = dispatchUrl.IndexOf('?');
         string head = q < 0 ? dispatchUrl : dispatchUrl[..q];
         var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
         bool Has(string k) => pairs.Any(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase));
-        void Set(string k, string v) { pairs.RemoveAll(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase)); pairs.Add(k + "=" + v); }
-        if (!Has("pax") && passengers > 0) Set("pax", passengers.ToString(CultureInfo.InvariantCulture));
-        if (packagesKg > 0 || (!Has("cargo") && cargoKg > 0))
+        if (!Has("pax") && passengers > 0) pairs.Add("pax=" + passengers.ToString(CultureInfo.InvariantCulture));
+        if (!Has("cargo") && cargoKg > 0)
         {
-            Set("cargo", ((cargoKg + Math.Max(0, packagesKg)) / 1000).ToString("0.###", CultureInfo.InvariantCulture));
-            Set("units", "KGS");
+            pairs.Add("cargo=" + (cargoKg / 1000).ToString("0.###", CultureInfo.InvariantCulture));
+            if (!Has("units")) pairs.Add("units=KGS");
         }
         return head + "?" + string.Join("&", pairs);
     }

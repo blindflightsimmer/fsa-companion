@@ -49,10 +49,17 @@ public class FsaOnTimeTests
     public void A_late_start_made_up_in_the_air_is_on_time_and_says_so()
     {
         var t = Flight();
-        Assert.Equal("Off blocks 12 minutes late.", t.OffBlocks(U(29, 16, 52)));
-        Assert.Null(t.Airborne(U(29, 17, 13)));   // the taxi changed nothing worth saying
+        t.OffBlocks(U(29, 16, 52));          // pushback and the taxi out are busy: nothing said
+        t.Airborne(U(29, 17, 13));
+        // reaching cruise, the first calm moment: 17:35, 640 nm to go at 400 knots, landing 19:11
+        Assert.Equal("Schedule: off blocks 12 minutes late, airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule.",
+            t.CruiseSummary(U(29, 17, 35), 640, 400));
+        Assert.Null(t.CruiseSummary(U(29, 17, 50), 540, 400));   // once
+        Assert.Equal(1, t.SpokenBand);       // the en-route word counts on from there
         t.Landed(U(29, 18, 50));
-        Assert.Equal("On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start.", t.OnBlocks(U(29, 18, 58)));
+        // End flight at 19:06; the aircraft stopped with the brake set at 18:58: that is on blocks
+        Assert.Equal("On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start.",
+            t.OnBlocks(U(29, 19, 6), parkedSince: U(29, 18, 58)));
         var report = t.Report();
         Assert.Equal("On-time arrival: 4 minutes late.", report[0]);
         Assert.Contains("Airborne 17:13, planned 17:00: 13 minutes late. Taxi out 21 minutes, planned 20 minutes.", report);
@@ -120,6 +127,45 @@ public class FsaOnTimeTests
     }
 
     [Fact]
+    public void The_brief_says_where_the_flight_stands_in_a_few_words()
+    {
+        var t = Flight();
+        Assert.Equal("off blocks planned in 10 minutes", t.Brief(U(29, 16, 30), null, null));
+        t.OffBlocks(U(29, 16, 52));
+        Assert.Equal("off blocks 12 minutes late", t.Brief(U(29, 16, 55), null, null));
+        t.Airborne(U(29, 17, 12));
+        Assert.Equal("12 minutes behind schedule", t.Brief(U(29, 18, 0), 386, 400));   // landing 18:58
+        Assert.Equal("on schedule", t.Brief(U(29, 18, 0), 307, 400));                  // landing 18:46
+        t.Landed(U(29, 18, 50));
+        t.OnBlocks(U(29, 18, 58));
+        Assert.Equal("on blocks 4 minutes late, on time", t.Brief(U(29, 19, 0), null, null));
+    }
+
+    [Fact]
+    public void The_timings_list_shows_planned_against_actual_and_expected()
+    {
+        var t = Flight();
+        Assert.Equal("Off blocks: planned 16:40, in 10 minutes", t.TimingLines(U(29, 16, 30), null, null)[0]);
+        t.OffBlocks(U(29, 16, 52));
+        t.Airborne(U(29, 17, 13));
+        var air = t.TimingLines(U(29, 18, 0), 386, 400);   // landing 18:58
+        Assert.Equal(new[]
+        {
+            "Off blocks: planned 16:40, actual 16:52, 12 minutes late",
+            "Airborne: planned 17:00, actual 17:13, 13 minutes late",
+            "Landed: planned 18:46, expected 18:58, 12 minutes late",
+            "On blocks: planned 18:54, expected 19:06, 12 minutes late",
+            "Taxi out: 21 minutes, planned 20 minutes",
+            "Times are UTC, against your SimBrief plan.",
+        }, air);
+        t.Landed(U(29, 18, 50));
+        t.OnBlocks(U(29, 19, 6), parkedSince: U(29, 18, 58));
+        var done = t.TimingLines(U(29, 19, 10), null, null);
+        Assert.Contains("On blocks: planned 18:54, actual 18:58, 4 minutes late. That still counts as on time, within 15 minutes.", done);
+        Assert.Contains("Block time: 2 hours 6 minutes, planned 2 hours 14 minutes", done);
+    }
+
+    [Fact]
     public void It_survives_a_restart_as_json()
     {
         var t = Flight();
@@ -168,24 +214,59 @@ public class PlanLoadTests
         "BVI0948", "EIDW", "EKCH", 142, 142, 0, 0, cargoKg, 1, null, null);
 
     [Fact]
-    public void Freight_matching_the_cargo_and_packages_together_is_a_match()
+    public void The_bookings_cargo_holds_the_packages_and_a_plan_cut_to_its_mzfw_is_said_to_be_fine()
     {
-        var (plan, _) = SimBriefPlans.Parse(Ofp.Replace("\"800\"", "\"4409\""));   // 2,000 kg of freight
-        Assert.Empty(FsaPlanMatch.Differences(plan!, Booking(1200), "", packagesKg: 800));
-        Assert.Empty(FsaPlanMatch.Differences(plan!, Booking(2000), "", packagesKg: 800));
-        var d = FsaPlanMatch.Differences(plan!, Booking(500), "", packagesKg: 300);
-        Assert.Single(d);
-        Assert.Contains("of packages", d[0]);
+        // BVI0090 (2026-12-01): booking cargo 5,475 = cargo 75 + packages 5,400; FS Airlines' link sends 5.815 (plus 340 crew)
+        var (full, _) = SimBriefPlans.Parse(Ofp.Replace("\"800\"", "\"12820\""));   // 5,815 kg of freight
+        Assert.Empty(FsaPlanMatch.Differences(full!, Booking(5475), ""));
+        // SimBrief trimmed it to 4,400 kg to stay at the 737-800's 62,732 kg maximum zero fuel weight
+        var trimmed = SimBriefPlans.Parse(Ofp.Replace("\"800\"", "\"9700\"").Replace("\"cargo\": \"5770\"",
+            "\"cargo\": \"5770\", \"est_zfw\": \"138300\", \"max_zfw\": \"138300\"")).plan!;
+        Assert.True(trimmed.LimitedByMzfw);
+        Assert.Empty(FsaPlanMatch.Differences(trimmed, Booking(5475), ""));   // not a mismatch: nothing to fix
+        Assert.Contains("because it kept the aircraft within its maximum zero fuel weight. That is fine", FsaPlanMatch.LoadNote(trimmed, Booking(5475)));
+        Assert.Null(FsaPlanMatch.LoadNote(full!, Booking(5475)));
+    }
+
+    /// <summary>
+    /// BVI0090 as flown 2026-12-01 (PMDG 737-800, EGLL-GCRR): the real booking, briefing and SimBrief totals through
+    /// every check. SimBrief: 152 passengers, 7.4 t of bags and freight, ZFW 62,732 kg at its 62,732 maximum. Its OFP
+    /// does not split bags from freight, so both usual bag weights are tried.
+    /// </summary>
+    [Theory]
+    [InlineData(15.9)]   // 35 lb a bag: 2,417 kg of bags, 4,983 kg of freight
+    [InlineData(22.7)]   // 50 lb a bag: 3,450 kg of bags, 3,950 kg of freight
+    public void Bvi0090_shows_no_discrepancy(double bagKg)
+    {
+        double bags = 152 * bagKg, freight = 7400 - bags;
+        string json = $$"""
+        {
+          "fetch": { "status": "Success" }, "params": { "units": "kgs" },
+          "origin": { "icao_code": "EGLL" }, "destination": { "icao_code": "GCRR" }, "aircraft": { "icaocode": "B738" },
+          "weights": { "pax_count": "152", "bag_count": "152", "bag_weight": "{{bagKg.ToString(System.Globalization.CultureInfo.InvariantCulture)}}",
+                       "freight_added": "{{Math.Round(freight).ToString(System.Globalization.CultureInfo.InvariantCulture)}}", "cargo": "7400",
+                       "est_zfw": "62732", "max_zfw": "62732" }
+        }
+        """;
+        var plan = SimBriefPlans.Parse(json).plan!;
+        var booking = new FsaBookedFlight("BVI0090", "EGLL", "GCRR", 152, 128, 20, 4, 5475, 166017, null, null);
+        Assert.Empty(FsaPlanMatch.Differences(plan, booking, "B738"));
+        // a note only when SimBrief trimmed it noticeably (over 500 kg); 35 lb bags leave it within the tolerance
+        Assert.Equal(Math.Abs(freight - 5475) > 500, FsaPlanMatch.LoadNote(plan, booking) != null);
+        // the simulator loaded to SimBrief's 62.7 t, against the briefing's 62,732 (DOW 41,413): nothing to say
+        var ready = new FsaReadyInputs("B738", "Boeing 737-800 (B738)", "B738", 0.2, "EGLL", 13400, 9860, 62700, 62732, 76100, 79016)
+        { SimEmptyKg = 41413, ExpectedDowKg = 41413 };
+        Assert.Empty(FsaReadyCheck.Evaluate(ready));
+        // and the old way (before 1.18.0) was the 7,368 kg "cargo": bags and freight together against 5,475
+        Assert.True(Math.Abs(7368 - 5475) > 500);
     }
 
     [Fact]
-    public void The_link_adds_the_packages_to_fs_airlines_cargo_and_fills_what_ours_lacks()
+    public void Fs_airlines_link_is_left_alone_and_ours_gets_the_bookings_load()
     {
-        const string fsa = "http://www.simbrief.com/system/dispatch.php?orig=EIDW&dest=EGKK&pax=161&cargo=3.238&units=KGS";
-        Assert.Equal(fsa, FsaPlanMatch.WithLoad(fsa, 161, 3238, 0));
-        Assert.Equal("http://www.simbrief.com/system/dispatch.php?orig=EIDW&dest=EGKK&pax=161&cargo=3.438&units=KGS",
-            FsaPlanMatch.WithLoad(fsa, 161, 3238, 200));
+        const string fsa = "http://www.simbrief.com/system/dispatch.php?orig=EGLL&dest=GCRR&pax=152&cargo=5.815&units=KGS";
+        Assert.Equal(fsa, FsaPlanMatch.WithLoad(fsa, 152, 5475));
         Assert.Equal("https://www.simbrief.com/system/dispatch.php?orig=EIDW&dest=EGKK&pax=150&cargo=2.5&units=KGS",
-            FsaPlanMatch.WithLoad("https://www.simbrief.com/system/dispatch.php?orig=EIDW&dest=EGKK", 150, 2500, 0));
+            FsaPlanMatch.WithLoad("https://www.simbrief.com/system/dispatch.php?orig=EIDW&dest=EGKK", 150, 2500));
     }
 }

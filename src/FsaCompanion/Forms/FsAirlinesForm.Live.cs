@@ -14,6 +14,7 @@ public sealed partial class FsAirlinesForm
 {
     private readonly TextBox _liveStatus = StatusBox("Live flights status");
     private readonly DisplayListBox _liveList = List("Live flights", 220);
+    private readonly DisplayListBox _timingsList = List("Your timings", 130);
     private readonly DisplayListBox _bookedLiveList = List("Booked, in the hangar", 120);
     private readonly DisplayListBox _recentLiveList = List("Last 5 flights", 140);
     /// <summary>The flight behind each line of the list, by key, so a refresh never moves the pilot's place.</summary>
@@ -35,6 +36,8 @@ public sealed partial class FsAirlinesForm
         row.Controls.Add(details);
         row.Controls.Add(refresh);
         col.Controls.Add(row);
+        col.Controls.Add(Heading("Your timings (against your SimBrief plan)"));
+        col.Controls.Add(_timingsList);
         col.Controls.Add(Heading("Booked, in the hangar (not started yet)"));
         col.Controls.Add(_bookedLiveList);
         col.Controls.Add(Heading("Last 5 flights"));
@@ -83,7 +86,8 @@ public sealed partial class FsAirlinesForm
         var ordered = flights.OrderBy(p => ReferenceEquals(p, mine) ? 0 : 1)
             .ThenBy(p => p.Flight.Pilot, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Flight.Number, StringComparer.OrdinalIgnoreCase).ToList();
         var me = _svc.MySimPosition();
-        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName, me)).ToList();
+        string? schedule = _svc.OnTimeBrief();
+        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName, me, schedule)).ToList();
         // the line the pilot is on is not rewritten while it is still the same flight (the screen reader would read
         // it again every minute); it shows the new position when they move off it or press Enter
         int sel = _liveList.SelectedIndex;
@@ -106,6 +110,15 @@ public sealed partial class FsAirlinesForm
 
     private void RenderBookedAndRecent()
     {
+        var timings = _svc.TimingsLines();
+        // the line the pilot is on keeps its words while it is the same time (the expected times move every minute,
+        // and a rewritten line is read again); it shows the new figure when they move off it
+        int tsel = _timingsList.SelectedIndex;
+        if (_timingsList.Focused && tsel >= 0 && tsel < timings.Count && _timingsList.Items.Count == timings.Count
+            && _timingsList.Items[tsel] is string keptLine && keptLine.Split(':')[0] == timings[tsel].Split(':')[0])
+            timings[tsel] = keptLine;
+        _timingsList.SetLines(timings);
+        _timingsList.AccessibleName = "Your timings";
         var live = _svc.Live;
         var booked = live.Booked is { } b
             ? b.Select(FsaLiveFlights.BookedLine).ToList()

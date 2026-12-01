@@ -18,6 +18,9 @@ public sealed record SimBriefPlan(
     /// <summary>"BVI2DW": the airline code and the flight number together, or empty.</summary>
     public string Callsign => (Airline + FlightNumber).Trim();
 
+    /// <summary>SimBrief trimmed the cargo to keep the aircraft within its maximum zero fuel weight.</summary>
+    public bool LimitedByMzfw { get; init; }
+
     /// <summary>The passengers' bags in the plan, kilograms (SimBrief counts them in its cargo; FS Airlines does not).</summary>
     public double BaggageKg { get; init; }
 
@@ -98,7 +101,11 @@ public static class SimBriefPlans
                 (int)Num(general, "route_distance"), (int)Num(general, "initial_altitude"),
                 Time(p, "time_generated"));
             if (plan.Origin.Length == 0 || plan.Destination.Length == 0) return (null, "The SimBrief plan has no departure or destination");
-            return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags) }, null);
+            // SimBrief trims the cargo when the load would pass the aircraft's maximum zero fuel weight (its remark
+            // "PAYLOAD/CARGO LIMITED BY MZFW"): the plan's ZFW then sits on the maximum
+            double estZfw = Num(weights, "est_zfw"), maxZfw = Num(weights, "max_zfw");
+            bool atMzfw = maxZfw > 0 && estZfw >= maxZfw - (lbs ? 100 : 50);
+            return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw }, null);
         }
     }
 

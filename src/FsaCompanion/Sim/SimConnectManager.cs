@@ -44,6 +44,8 @@ public sealed class SimConnectManager : IDisposable
         public double PitchDeg;
         // the schedule's clock (FsaFlightClock): the simulator's own time, which runs with the sim rate and stops in a pause
         public double SimAbsoluteSeconds;
+        // the ready check's: the aircraft's own empty weight, to tell a load that is off from an aircraft that weighs differently
+        public double EmptyWeightLbs;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -137,7 +139,7 @@ public sealed class SimConnectManager : IDisposable
                 ("TOTAL WEIGHT", "pounds"), ("GEAR HANDLE POSITION", "Bool"), ("PRESSURE ALTITUDE", "feet"),
                 ("VERTICAL SPEED", "feet per minute"), ("PLANE BANK DEGREES", "degrees"), ("PLANE HEADING DEGREES TRUE", "degrees"),
                 ("FLAPS HANDLE PERCENT", "percent"), ("G FORCE", "GForce"), ("PLANE PITCH DEGREES", "degrees"),
-                ("ABSOLUTE TIME", "seconds"),
+                ("ABSOLUTE TIME", "seconds"), ("EMPTY WEIGHT", "pounds"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);

@@ -314,8 +314,9 @@ public sealed partial class FsAirlinesForm
             if (_readyPlan == null) lines.Add("Your SimBrief plan could not be read.");
             else
             {
-                var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "", _onBoardFor == b.AircraftId ? _onBoardKg : 0);
-                if (diffs.Count == 0) lines.Add("Your SimBrief plan matches the booking.");
+                var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "");
+                if (diffs.Count == 0)
+                    lines.Add("Your SimBrief plan matches the booking." + (FsaPlanMatch.LoadNote(_readyPlan, b) is { } note ? " " + note : ""));
                 else
                 {
                     lines.AddRange(diffs);

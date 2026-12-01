@@ -49,11 +49,14 @@ public sealed class FsaFlightClock
 }
 
 /// <summary>
-/// Pure: how the flight is keeping to its SimBrief plan. The milestones come from the FS Airlines client's own
-/// phases (Taxi from Boarding = off blocks, Take-off, the touchdown, On blocks), timed by <see cref="Clock"/>. Says
-/// how each milestone went against the plan, says en route when the expected landing drifts 15 minutes (or another
-/// 15) behind or ahead, and gives the debrief its "On time" section. Arrival within 15 minutes of the plan counts as
-/// on time, the airline industry's usual measure. Serialised as is, so a restart mid-flight keeps it.
+/// Pure: how the flight is keeping to its SimBrief plan, timed by <see cref="Clock"/>. Off blocks and airborne are
+/// the client's own Taxi and Take-off states (it switches them the moment the aircraft moves and leaves the ground);
+/// landed is its touchdown; on blocks is when the aircraft last stopped with the parking brake set before End
+/// flight, because the client's "On Block" is End flight itself, often minutes after parking. Speaks only at calm
+/// moments, never at pushback or on the taxi out: one summary on reaching cruise, a word in cruise when the expected
+/// landing drifts 15 minutes (or another 15) behind or ahead, and the verdict at End flight. Arrival within 15
+/// minutes of the plan counts as on time, the airline industry's usual measure. Serialised as is, so a restart
+/// mid-flight keeps it.
 /// </summary>
 public sealed class FsaOnTime
 {
@@ -71,6 +74,8 @@ public sealed class FsaOnTime
     /// <summary>The delay band last spoken en route: 1 = 15 minutes behind, -1 = 15 ahead, 0 = on schedule.</summary>
     public int SpokenBand { get; set; }
     public int? CandidateBand { get; set; }
+    /// <summary>The summary on reaching cruise has been said.</summary>
+    public bool CruiseSummarySaid { get; set; }
 
     public static FsaOnTime For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 
@@ -93,34 +98,24 @@ public sealed class FsaOnTime
 
     // ---------------- milestones: each returns what to say, or null ----------------
 
-    public string? OffBlocks(DateTime now)
-    {
-        if (Out != null || Off != null) return null;
-        Out = now;
-        if (Plan == null) return null;
-        int late = Minutes(now - Plan.OutUtc);
-        return $"Off blocks {Delay(late)}.";
-    }
+    /// <summary>The aircraft moved off its stand (the client's Taxi state). Recorded, not said: pushback is busy.</summary>
+    public void OffBlocks(DateTime now) { if (Out == null && Off == null) Out = now; }
 
-    public string? Airborne(DateTime now)
-    {
-        if (Off != null) return null;
-        Off = now;
-        if (Plan == null) return null;
-        int late = Minutes(now - Plan.OffUtc);
-        // after off blocks it is said only when the taxi changed the picture by 5 minutes or more
-        if (Out is { } o && Math.Abs(late - Minutes(o - Plan.OutUtc)) < 5) return null;
-        return $"Airborne {Delay(late)}.";
-    }
+    /// <summary>Airborne (the client's Take-off state). Recorded, not said.</summary>
+    public void Airborne(DateTime now) { if (Off == null) Off = now; }
 
     public void Landed(DateTime now) { if (On == null && Off != null) On = now; }
 
-    public string? OnBlocks(DateTime now)
+    /// <summary>
+    /// End flight (the client's On Block): on blocks is <paramref name="parkedSince"/>, when the aircraft last stopped
+    /// with the parking brake set, else now. Returns the verdict to say.
+    /// </summary>
+    public string? OnBlocks(DateTime now, DateTime? parkedSince = null)
     {
         if (In != null || (Off == null && On == null)) return null;
-        In = now;
+        In = parkedSince is { } p && p <= now && (On == null || p >= On) ? p : now;
         if (Plan == null) return null;
-        int late = Minutes(now - Plan.InUtc);
+        int late = Minutes(In.Value - Plan.InUtc);
         string s = $"On blocks {Delay(late)}. {ArrivalVerdict(late)}";
         if (Out is { } o && Minutes(o - Plan.OutUtc) - late >= 5)
             s += $" You made up {Span(Minutes(o - Plan.OutUtc) - late)} after a late start.";
@@ -128,10 +123,33 @@ public sealed class FsaOnTime
     }
 
     /// <summary>
-    /// En route, about once a minute: the expected landing (distance to go at the present ground speed) against the
+    /// Once, on reaching cruise, the first calm moment after the departure: how the departure went and, with a
+    /// distance and ground speed, the expected arrival. The en-route updates count on from what this said.
+    /// </summary>
+    public string? CruiseSummary(DateTime now, double? distanceNm, double? groundSpeedKts)
+    {
+        if (Plan == null || Off == null || On != null || CruiseSummarySaid) return null;
+        CruiseSummarySaid = true;
+        var parts = new List<string>();
+        if (Out is { } o) parts.Add($"off blocks {Delay(Minutes(o - Plan.OutUtc))}");
+        parts.Add($"airborne {Delay(Minutes(Off.Value - Plan.OffUtc))}");
+        string s = "Schedule: " + string.Join(", ", parts) + ".";
+        if (distanceNm is double d && groundSpeedKts is double gs && gs >= 100)
+        {
+            var expectedOn = now.AddHours(d / gs);
+            int late = Minutes(expectedOn - Plan.OnUtc);
+            SpokenBand = BandOf(late, 0);
+            s += $" Expected on blocks {Clock24(expectedOn + (Plan.InUtc - Plan.OnUtc))} UTC, {Standing(late)}" + (Math.Abs(late) > 2 ? " schedule." : ".");
+        }
+        return s;
+    }
+
+    /// <summary>
+    /// In cruise, about once a minute: the expected landing (distance to go at the present ground speed) against the
     /// plan's. Speaks when it moves into another 15-minute band and stays there for two checks running; back within
     /// 10 minutes is "back on schedule". Silent below 100 knots, inside 30 miles (the approach slows the aircraft), on
-    /// a diversion (the caller passes no distance) and before take-off.
+    /// a diversion (the caller passes no distance), before take-off, and outside cruise (the caller only asks in
+    /// cruise: the climb and the descent are busy).
     /// </summary>
     public string? Progress(DateTime now, double? distanceNm, double? groundSpeedKts)
     {
@@ -187,6 +205,62 @@ public sealed class FsaOnTime
         return toGo >= 0
             ? $"Schedule: planned off blocks {Clock24(Plan.OutUtc)} UTC, in {Span(toGo)}."
             : $"Schedule: planned off blocks {Clock24(Plan.OutUtc)} UTC, {Span(-toGo)} ago.";
+    }
+
+    /// <summary>
+    /// A few words for a list or a sentence: "12 minutes behind schedule", "on schedule", "off blocks 5 minutes late",
+    /// "on blocks 3 minutes early, on time". Null without a plan.
+    /// </summary>
+    public string? Brief(DateTime now, double? distanceNm, double? groundSpeedKts)
+    {
+        if (Plan == null) return null;
+        if (In is { } i)
+        {
+            int late = Minutes(i - Plan.InUtc);
+            return $"on blocks {Delay(late)}" + (Math.Abs(late) > 2 ? (late <= OnTimeMinutes ? ", on time" : ", a late arrival") : "");
+        }
+        if (On is { } on) return $"landed {Delay(Minutes(on - Plan.OnUtc))}";
+        if (Off != null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100)
+        {
+            int late = Minutes(now.AddHours(d / gs) - Plan.OnUtc);
+            return Math.Abs(late) <= 2 ? "on schedule" : $"{Span(late)} {(late > 0 ? "behind" : "ahead of")} schedule";
+        }
+        if (Off is { } off) return $"airborne {Delay(Minutes(off - Plan.OffUtc))}";
+        if (Out is { } o) return $"off blocks {Delay(Minutes(o - Plan.OutUtc))}";
+        int toGo = Minutes(Plan.OutUtc - now);
+        return toGo >= 0 ? $"off blocks planned in {Span(toGo)}" : $"{Span(-toGo)} past the planned off blocks";
+    }
+
+    /// <summary>
+    /// The Live flights tab's Timings list: each time against the plan, one line each. "Off blocks: planned 16:40,
+    /// actual 16:52, 12 minutes late"; a time still to come says when it is planned, and once airborne the landing and
+    /// on-block lines say when they are expected (distance to go at the present ground speed).
+    /// </summary>
+    public List<string> TimingLines(DateTime now, double? distanceNm, double? groundSpeedKts)
+    {
+        var l = new List<string>();
+        if (Plan is not { } p) return l;
+        string Actual(DateTime t, DateTime planned) => $", actual {Clock24(t)}, {Delay(Minutes(t - planned))}";
+        string Due(DateTime planned)
+        {
+            int toGo = Minutes(planned - now);
+            return toGo >= 0 ? $", in {Span(toGo)}" : $", {Span(-toGo)} ago";
+        }
+        DateTime? expectedOn = Off != null && On == null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100
+            ? now.AddHours(d / gs) : null;
+        string Expected(DateTime e, DateTime planned) => $", expected {Clock24(e)}, {Delay(Minutes(e - planned))}";
+
+        l.Add($"Off blocks: planned {Clock24(p.OutUtc)}" + (Out is { } o ? Actual(o, p.OutUtc) : Off != null ? "" : Due(p.OutUtc)));
+        l.Add($"Airborne: planned {Clock24(p.OffUtc)}" + (Off is { } off ? Actual(off, p.OffUtc) : Out != null ? Due(p.OffUtc) : ""));
+        l.Add($"Landed: planned {Clock24(p.OnUtc)}" + (On is { } on ? Actual(on, p.OnUtc) : expectedOn is { } e1 ? Expected(e1, p.OnUtc) : ""));
+        var expectedIn = expectedOn is { } e2 ? e2 + (p.InUtc - p.OnUtc) : (DateTime?)null;
+        l.Add($"On blocks: planned {Clock24(p.InUtc)}" + (In is { } i ? Actual(i, p.InUtc) + ". " + ArrivalVerdict(Minutes(i - p.InUtc))
+            : expectedIn is { } e3 ? Expected(e3, p.InUtc) : ""));
+        if (Out is { } o2 && Off is { } off2) l.Add($"Taxi out: {Span(Minutes(off2 - o2))}, planned {Span(Minutes(p.OffUtc - p.OutUtc))}");
+        if (Off is { } off3 && On is { } on3) l.Add($"Flight time: {Span(Minutes(on3 - off3))}, planned {Span(Minutes(p.OnUtc - p.OffUtc))}");
+        if (Out is { } o4 && In is { } in4) l.Add($"Block time: {Span(Minutes(in4 - o4))}, planned {Span(Minutes(p.InUtc - p.OutUtc))}");
+        l.Add("Times are UTC, against your SimBrief plan.");
+        return l;
     }
 
     /// <summary>The debrief's "On time" section: the verdict first, then each milestone against the plan.</summary>

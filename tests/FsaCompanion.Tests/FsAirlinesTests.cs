@@ -534,6 +534,26 @@ public class FsAirlinesReadyCheckTests
     }
 
     [Fact]
+    public void A_zfw_gap_that_is_the_aircrafts_own_empty_weight_says_so()
+    {
+        // FS Airlines: DOW 44,300 + load 20,000 = 64,300. The simulator aircraft weighs 48,300 empty, loaded with the same 20,000.
+        var w = FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 68300, SimTotalKg = 71300, SimEmptyKg = 48300, ExpectedDowKg = 44300 });
+        Assert.Single(w);
+        Assert.Contains("4,000 kg heavier", w[0]);
+        Assert.Contains("The aircraft itself weighs 48,300 kg empty in the simulator; FS Airlines counts 44,300 kg.", w[0]);
+        Assert.Contains("So your load matches the booking, and the 4,000 kg is the aircraft. To show FS Airlines' figure, load a payload of 16,000 kg.", w[0]);
+    }
+
+    [Fact]
+    public void A_zfw_gap_from_the_load_keeps_the_old_advice_or_says_the_payload_to_load()
+    {
+        var sameAircraft = FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 69000, SimTotalKg = 72000, SimEmptyKg = 44300, ExpectedDowKg = 44300 });
+        Assert.EndsWith("Adjust the payload.", sameAircraft[0]);
+        var both = FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 74300, SimTotalKg = 77300, SimEmptyKg = 46300, ExpectedDowKg = 44300 });
+        Assert.EndsWith("To show FS Airlines' figure, load a payload of 18,000 kg (now 28,000 kg).", both[0]);
+    }
+
+    [Fact]
     public void Small_zfw_differences_are_fine() =>
         Assert.Empty(FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 65500 }));   // 1,200 kg off: inside the tolerance
 

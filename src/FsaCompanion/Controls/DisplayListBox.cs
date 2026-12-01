@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace FsaCompanion.Forms
@@ -23,6 +24,53 @@ namespace FsaCompanion.Forms
             HorizontalScrollbar = true;
             TabStop = true;
             Font = new Font("Consolas", 10f);
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("&Copy this line", null, (_, _) => Copy(all: false));
+            menu.Items.Add("Copy &all lines", null, (_, _) => Copy(all: true));
+            ContextMenuStrip = menu;
+        }
+
+        /// <summary>Speaks what a copy did (set once by the app; the clipboard gives a screen reader nothing to read).</summary>
+        public static Action<string>? Announce { get; set; }
+
+        /// <summary>Ctrl+A was pressed: the next Ctrl+C copies every line. Any other key forgets it.</summary>
+        private bool _allMarked;
+
+        /// <summary>
+        /// Copying, so a pilot can paste what a list says (to send it to someone): Ctrl+C copies the line the cursor is
+        /// on, Ctrl+A then Ctrl+C copies the whole list, and the context menu (Applications key or Shift+F10) offers both.
+        /// </summary>
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.Control && !e.Alt && e.KeyCode == Keys.A)
+            {
+                e.Handled = e.SuppressKeyPress = true;
+                _allMarked = true;
+                Announce?.Invoke(Items.Count == 1 ? "1 line selected. Press Ctrl+C to copy it." : $"All {Items.Count} lines selected. Press Ctrl+C to copy them.");
+                return;
+            }
+            if (e.Control && !e.Alt && e.KeyCode == Keys.C)
+            {
+                e.Handled = e.SuppressKeyPress = true;
+                Copy(_allMarked || SelectedIndex < 0);
+                _allMarked = false;
+                return;
+            }
+            if (e.KeyCode is not (Keys.ControlKey or Keys.ShiftKey or Keys.Menu)) _allMarked = false;
+            base.OnKeyDown(e);
+        }
+
+        private void Copy(bool all)
+        {
+            var lines = all ? Items.Cast<object>().Select(o => o?.ToString() ?? "").ToList()
+                : SelectedItem is { } one ? new List<string> { one.ToString() ?? "" } : new List<string>();
+            if (lines.Count == 0) { Announce?.Invoke("Nothing to copy."); return; }
+            try
+            {
+                Clipboard.SetText(string.Join(Environment.NewLine, lines));
+                Announce?.Invoke(lines.Count == 1 ? "Copied." : $"Copied {lines.Count} lines.");
+            }
+            catch (System.Runtime.InteropServices.ExternalException) { Announce?.Invoke("Could not copy: another program is using the clipboard. Try again."); }
         }
 
         /// <summary>

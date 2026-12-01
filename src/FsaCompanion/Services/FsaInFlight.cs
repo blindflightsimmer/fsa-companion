@@ -41,7 +41,8 @@ public sealed record FsaInFlightInput(
     string? Stand = null,
     IReadOnlyList<string>? Booking = null,
     string? Weather = null,
-    string? Schedule = null);
+    string? Schedule = null,
+    string? ScheduleBrief = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -81,6 +82,7 @@ public static class FsaInFlight
         string s = lead.Length > 0
             ? $"{lead}{i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}"
             : $"Flying {i.Flight}, {i.Dep} to {i.Arr}: {phase}. {PenaltyCount(i.Penalties.Count)}";
+        if (i.ScheduleBrief is { Length: > 0 } sb) s += " " + char.ToUpperInvariant(sb[0]) + sb[1..] + ".";   // against the SimBrief plan
         if (!SameIcao(i.DestIcao, i.Arr)) s += $" Diverting to {i.DestIcao}.";
         if (i.EndFlightAvailable) s += " End flight is available.";
         return s;
