@@ -18,6 +18,10 @@ public interface IAirportDataProvider
 
     /// <summary>The airport's parking positions (empty when unknown, and for providers without them).</summary>
     List<NavStand> GetStands(string icao) => new();
+
+    /// <summary>Every airport's position by ICAO code (and by ident), read in ONE query: for work over thousands of
+    /// routes, where <see cref="GetAirport"/> is a full table scan each (11 ms on 84,000 airports). Null when not offered.</summary>
+    IReadOnlyDictionary<string, (double lat, double lon)>? AllPositions() => null;
 }
 
 /// <summary>
@@ -58,6 +62,35 @@ public sealed class NavDatabase : IAirportDataProvider
         var pick = simRunning ? found[0] : found.OrderByDescending(f => f.LastWriteTimeUtc).First();
         Log.Info("NavData", $"using {pick.FullName}");
         return new NavDatabase(pick.FullName);
+    }
+
+    private Dictionary<string, (double lat, double lon)>? _positions;
+
+    public IReadOnlyDictionary<string, (double lat, double lon)>? AllPositions()
+    {
+        if (_positions != null) return _positions;
+        if (!DatabaseExists) return null;
+        try
+        {
+            var d = new Dictionary<string, (double, double)>(StringComparer.OrdinalIgnoreCase);
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT ident, icao, laty, lonx FROM airport";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var pos = (D(r["laty"]), D(r["lonx"]));
+                if (r["icao"] is string icao && icao.Length > 0) d.TryAdd(icao, pos);
+                if (r["ident"] is string ident && ident.Length > 0) d.TryAdd(ident, pos);
+            }
+            return _positions = d;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"AllPositions: {ex.Message}");
+            return null;
+        }
     }
 
     public Airport? GetAirport(string icao)

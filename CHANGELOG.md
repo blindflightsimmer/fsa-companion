@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.21.1 - 1 December 2026
+- Fixed: 1.21.0 froze for over a minute when it started, and Windows closed it as not responding. Checking the schedule's times looked up each airport in the navigation database one flight at a time, over 7,000 lookups, while the window waited. It now reads all airports in one go, away from the window, and takes a fraction of a second. If 1.21.0 will not open for you, download 1.21.1 from the releases page and extract it over your FSA Companion folder.
+
 ## 1.21.0 - 1 December 2026
 - New, Where to fly next: Real-world route. The airline's flights from where you are that real airlines fly too, with how often and on which types ("Flown 9 times on 30 November in the real world, mostly A320 family and 737."), and an aircraft of a type that flies it where there is one. No airline is named. The figures come from the OpenSky Network, refreshed every night.
 - New: the Ready list starts with your departure stand and ends with a brief of the flight: the load sheet with the zero fuel weight to load to, the fuel, and your planned off-blocks and on-blocks times.

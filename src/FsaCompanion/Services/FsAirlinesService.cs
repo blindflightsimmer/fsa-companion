@@ -1716,7 +1716,9 @@ public sealed partial class FsAirlinesService : IDisposable
         if (_routes != null && !refresh && DateTime.UtcNow - _routesAt < TimeSpan.FromMinutes(30)) return _routes;
         using var fresh = refresh ? FsaCallGate.Fresh() : null;
         var r = await Api.GetRouteListAsync();
-        if (r.Ok && r.Data != null) { _routes = WithSoundTimes(r.Data); _routesAt = DateTime.UtcNow; }
+        // off the window's thread: thousands of routes (1.21.0 did this on it, one database scan per airport, and froze
+        // the window for over a minute at every start)
+        if (r.Ok && r.Data != null) { var data = r.Data; _routes = await Task.Run(() => WithSoundTimes(data)); _routesAt = DateTime.UtcNow; }
         return _routes;
     }
 
@@ -1728,12 +1730,13 @@ public sealed partial class FsAirlinesService : IDisposable
     /// </summary>
     private List<FsaRoute> WithSoundTimes(List<FsaRoute> routes)
     {
-        var db = _airports();
+        // every airport's position in one query, never one lookup per route (each is a full scan of the database)
+        var pos = _airports()?.AllPositions();
         int fixedCount = 0;
         var result = routes.Select(x =>
         {
-            double? nm = db?.GetAirport(x.Dep) is { } a && db.GetAirport(x.Arr) is { } b
-                ? FsaPenaltyGuard.DistanceNm(a.Latitude, a.Longitude, b.Latitude, b.Longitude) : null;
+            double? nm = pos != null && pos.TryGetValue(x.Dep, out var a) && pos.TryGetValue(x.Arr, out var b)
+                ? FsaPenaltyGuard.DistanceNm(a.lat, a.lon, b.lat, b.lon) : null;
             if (FsaScheduleTimes.Corrected(x.DepTime, x.ArrTime, nm) is not { } t) return x;
             fixedCount++;
             return x with { DepTime = t.dep, ArrTime = t.arr, TimesEstimated = true, ScheduledArrTime = x.ArrTime };
