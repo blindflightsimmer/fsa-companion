@@ -6,6 +6,7 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 - New, Where to fly next: **Show** Real-world routes. Every one of the airline's flights from where you are that real airlines fly, busiest first, each with the closest-type aircraft at your airport, or, when none there can fly it, an offer to move one when you press Fly this one.
 - New: the aircraft list when you book ends with **Move another of the airline's aircraft here**. It lists the airline's free aircraft elsewhere, the closest types first, tells you the cost, and once the aircraft has arrived it is chosen in the list. This works for every booking: the schedule, your SimBrief plan and every suggestion.
 - Moving an aircraft offers only the kinds of transfer the website offers at that moment. When no instant transfer is on offer, the standard one is still there; before, the whole move was refused as "cannot be moved". Quotes and moves go through the website, not the airline's API allowance.
+- A standard transfer now says how long it takes in hours and minutes, and when the aircraft should be there: "arrives in about 18 hours 24 minutes, around 07:35 UTC tomorrow".
 - The aircraft list starts on the closest type to the one wanted: the same type, else the same family (an A321 for an A320neo), and the same for your simulator's aircraft.
 
 ## 1.21.1 - 1 December 2026

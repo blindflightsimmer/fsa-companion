@@ -407,7 +407,7 @@ public sealed partial class FsAirlinesForm
         // the pilot chooses between what the website offers right now (instant is not always on offer)
         var kinds = new List<(bool instant, string text)>();
         if (quote.InstantOffered) kinds.Add((true, FormattableString.Invariant($"Instant transfer: {ac.Registration} is at {at} straight away, for {quote.InstantCost:N0} v$")));
-        if (quote.StandardOffered) kinds.Add((false, FormattableString.Invariant($"Standard transfer: {ac.Registration} arrives in {hours} hours, for {quote.StandardCost:N0} v$")));
+        if (quote.StandardOffered) kinds.Add((false, FormattableString.Invariant($"Standard transfer: {ac.Registration} arrives in {FsaAircraftTransferParser.ArrivalWords(quote.Hours, DateTime.UtcNow)}, for {quote.StandardCost:N0} v$")));
         if (!quote.InstantOffered) kinds.Add((false, "(No instant transfer is offered for this move right now.)"));
         bool instant;
         using (var how = new FsaPickDialog(FormattableString.Invariant($"Move {ac.Registration} from {ac.Location} to {at}, {quote.DistanceNm:N0} nautical miles"), "Transfer",
@@ -425,7 +425,7 @@ public sealed partial class FsAirlinesForm
             return null;
         var (ok, message) = await _svc.TransferAircraftAsync(ac, at, instant);
         if (!ok) { SayResult(message + "."); return null; }
-        if (!instant) { SayResult($"{message}, in about {hours} hours. Book once it has arrived."); return null; }
+        if (!instant) { SayResult($"{message}. It arrives in {FsaAircraftTransferParser.ArrivalWords(quote.Hours, DateTime.UtcNow)}. Book once it has arrived."); return null; }
         SayResult(FormattableString.Invariant($"Moved {ac.Registration} to {AirportLabel(at)}, for {quote.InstantCost:N0} v$."));
         return ac with { Location = at.ToUpperInvariant() };
     }

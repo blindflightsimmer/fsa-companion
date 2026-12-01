@@ -106,6 +106,20 @@ public static class FsaAircraftTransferParser
         { StandardOffered = standardOk, InstantOffered = instantOk };
     }
 
+    /// <summary>
+    /// A standard transfer's wait in words a pilot can plan with: "about 18 hours 24 minutes, around 07:35 UTC tomorrow"
+    /// (the page gives decimal hours, "18.4 Hours"; the clock time is when it should be there, from now).
+    /// </summary>
+    public static string ArrivalWords(double hours, DateTime nowUtc)
+    {
+        if (hours <= 0) return "a few hours";
+        int minutes = (int)Math.Round(hours * 60);
+        var at = nowUtc.AddMinutes(minutes);
+        int days = (at.Date - nowUtc.Date).Days;
+        string day = days == 0 ? "today" : days == 1 ? "tomorrow" : $"on {at.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}";
+        return $"about {FsaOnTime.Span(minutes)}, around {at.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC {day}";
+    }
+
     /// <summary>"18.816v$" or "1,234,567 v$" as a whole number: the website separates thousands with dots.</summary>
     public static long Money(string? text)
     {

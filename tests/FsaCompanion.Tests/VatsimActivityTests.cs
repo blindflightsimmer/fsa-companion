@@ -131,6 +131,11 @@ public class VatsimActivityTests(ITestOutputHelper output)
         var standardOnly = FsaAircraftTransferParser.Quote(page.Replace("<option value='2'>Instant Transfer", ""))!;
         Assert.False(standardOnly.InstantOffered);
         Assert.True(standardOnly.StandardOffered);
+        // a standard transfer's wait in words: the real quote of 2026-12-01 (N7382HB, KMDW to EKCH) was 18.4 hours
+        Assert.Equal("about 18 hours 24 minutes, around 07:35 UTC tomorrow",
+            FsaAircraftTransferParser.ArrivalWords(18.4, new DateTime(2026, 12, 1, 13, 11, 0, DateTimeKind.Utc)));
+        Assert.Equal("about 2 hours 30 minutes, around 15:41 UTC today",
+            FsaAircraftTransferParser.ArrivalWords(2.5, new DateTime(2026, 12, 1, 13, 11, 0, DateTimeKind.Utc)));
         // neither price readable: no quote at all
         Assert.Null(FsaAircraftTransferParser.Quote(page.Replace("75.264v$", "").Replace("18.816v$", "")));
         Assert.Equal(1234567, FsaAircraftTransferParser.Money("1.234.567 v$"));
