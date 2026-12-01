@@ -107,14 +107,14 @@ public class FsaChallengesTests
     public void Distinct_places_report_what_was_visited_and_what_is_left()
     {
         var c = All().Single(x => x.Id == "greek-island-hopper");
-        var flights = new[] { F("EGLL", "LGKR", D(2026, 7, 1)), F("LGKR", "LGRP", D(2026, 7, 3)), F("LGRP", "LGRP", D(2026, 7, 4)) };
+        var flights = new[] { F("EGLL", "LGAV", D(2026, 7, 1)), F("LGAV", "LGRP", D(2026, 7, 3)), F("LGRP", "LGRP", D(2026, 7, 4)) };
         var p = FsaChallenges.Progress(c, flights, D(2026, 7, 10));
         Assert.False(p.Done);
         Assert.Equal((2, 3), (p.Have, p.Need));
         Assert.Equal("Progress: 2 of 3.", p.Lines[0]);
-        Assert.Equal("Visited: LGKR, LGRP.", p.Lines[1]);
-        Assert.StartsWith("Still to visit: LGSR, LGMK", p.Lines[2]);
-        var done = FsaChallenges.Progress(c, flights.Append(F("LGRP", "LGSR", D(2026, 7, 6))), D(2026, 7, 10));
+        Assert.Equal("Visited: LGAV, LGRP.", p.Lines[1]);
+        Assert.StartsWith("Still to visit: LGTS, LGSA", p.Lines[2]);
+        var done = FsaChallenges.Progress(c, flights.Append(F("LGRP", "LGTS", D(2026, 7, 6))), D(2026, 7, 10));
         Assert.True(done.Done);
         Assert.Equal(D(2026, 7, 6), done.CompletedUtc);
         Assert.Equal("Completed 6 July.", done.Lines[0]);

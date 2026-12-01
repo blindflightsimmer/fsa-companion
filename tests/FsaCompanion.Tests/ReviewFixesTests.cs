@@ -59,11 +59,12 @@ public class ReviewFixesTests
     }
 
     [Fact]
-    public void The_greek_islands_have_one_airport_per_island_and_no_mainland()
+    public void Greek_summer_goes_only_to_airports_with_an_ils()
     {
         var c = FsAirlinesService.BuiltInChallenges().Single(x => x.Id == "greek-island-hopper");
-        Assert.DoesNotContain("LGSA", c.Goal.Arrive!);   // Chania: Crete, like Heraklion
-        Assert.DoesNotContain("LGPZ", c.Goal.Arrive!);   // Preveza: the mainland
+        Assert.Equal("Greek Summer", c.Title);
+        Assert.Equal(new[] { "LGAV", "LGTS", "LGRP", "LGSA", "LGKL", "LGPZ" }, c.Goal.Arrive);   // checked against the navdata's ILS
+        Assert.DoesNotContain(FsAirlinesService.BuiltInChallenges(), x => x.Id == "the-rock");   // Gibraltar: no ILS
     }
 
     [Fact]
