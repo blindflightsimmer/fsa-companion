@@ -12,6 +12,7 @@ namespace FsaCompanion.Forms;
 public class FsAirlinesPanel : UserControl
 {
     private readonly CheckBox _events = new() { Text = "Speak FS Airlines flight events (phases, touchdown, report)", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _acarsSound = new() { Text = "Play the ACARS chime when a message arrives (the sound is Sounds\\acars.wav in the FSA Companion folder; replace it with any WAV you prefer)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _schedule = new() { Text = "Say when an ACARS message arrives (its type only, for example \"ACARS: landing data received\"; the messages are in the In flight view's ACARS list)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _guard = new() { Text = "Warn before FS Airlines penalties (taxi speed, 250 knots below 10,000 feet, low altitude, sim rate, parking brake)", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _report = new() { Text = "Speak the flight report after it is uploaded", AutoSize = true, FlatStyle = FlatStyle.System };
@@ -49,6 +50,7 @@ public class FsAirlinesPanel : UserControl
         });
         flow.Controls.Add(_events);
         flow.Controls.Add(_schedule);
+        flow.Controls.Add(_acarsSound);
         flow.Controls.Add(_guard);
         flow.Controls.Add(_report);
         flow.Controls.Add(_labels);
@@ -87,6 +89,7 @@ public class FsAirlinesPanel : UserControl
     {
         _events.Checked = s.FsAirlinesSpeakEvents;
         _schedule.Checked = s.SpeakAcars;
+        _acarsSound.Checked = s.AcarsSound;
         _guard.Checked = s.FsAirlinesPenaltyGuard;
         _report.Checked = s.FsAirlinesSpeakReport;
         _labels.Checked = s.FsAirlinesFixClientLabels;
@@ -130,6 +133,7 @@ public class FsAirlinesPanel : UserControl
     {
         s.FsAirlinesSpeakEvents = _events.Checked;
         s.SpeakAcars = _schedule.Checked;
+        s.AcarsSound = _acarsSound.Checked;
         s.FsAirlinesPenaltyGuard = _guard.Checked;
         s.FsAirlinesSpeakReport = _report.Checked;
         s.FsAirlinesFixClientLabels = _labels.Checked;

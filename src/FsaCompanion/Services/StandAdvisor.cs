@@ -17,8 +17,10 @@ namespace FsaCompanion.Services;
 /// nothing to suggest: the line says where the aircraft is.
 /// </para>
 /// <para>
-/// ARRIVAL: picked and spoken 200 nm from the destination (a diversion's destination when the client shows one),
-/// checked again descending through 10,000 feet — and spoken only if it changed because the stand was taken.
+/// ARRIVAL: picked before the top of descent (200 nm out, or earlier when the plan's top of descent is further out;
+/// the first moment of the descent at the latest), from a diversion's destination when the client shows one, and
+/// checked again descending through 10,000 feet. Each is an ACARS message (the arrival stand allocation, and a
+/// change only when the stand was taken), through the arrival-message callback; with no ACARS log it is spoken.
 /// Where VATSIM UK has assigned the pilot's callsign a stand at the destination, that is the stand. It leads the
 /// In flight list; once parked, the line says which stand the aircraft is on.
 /// </para>
@@ -36,18 +38,26 @@ public sealed class StandAdvisor
     private readonly Func<IAirportDataProvider?> _airports;
     private readonly SimConnectManager _sim;
     private readonly Action<string> _say;
+    private readonly Action<string, string> _arrMsg;
+    private readonly Func<double> _arrivalPickNm;
     private readonly Func<(SimConnectManager.FsaGuardData frame, bool fresh)> _frame;
     private readonly Action _changed;
     private readonly VatsimStandData _vatsim = new();
     private readonly string _stateFile = Path.Combine(AppPaths.DataFolder, "stands.json");
     private SavedStands _saved;
 
+    /// <param name="say">Speaks the departure stand.</param>
+    /// <param name="arrivalMessage">Delivers an arrival stand event (title, text) as an ACARS message.</param>
+    /// <param name="arrivalPickNm">How far out, nautical miles, the arrival stand is picked: before the top of descent.</param>
     public StandAdvisor(Func<IAirportDataProvider?> airports, SimConnectManager sim, Action<string> say,
-        Func<(SimConnectManager.FsaGuardData frame, bool fresh)> frame, Action changed)
+        Func<(SimConnectManager.FsaGuardData frame, bool fresh)> frame, Action changed,
+        Action<string, string>? arrivalMessage = null, Func<double>? arrivalPickNm = null)
     {
         _airports = airports;
         _sim = sim;
         _say = say;
+        _arrMsg = arrivalMessage ?? ((_, text) => say(text));
+        _arrivalPickNm = arrivalPickNm ?? (() => ArrivalPickNm);
         _frame = frame;
         _changed = changed;
         _saved = Load();
@@ -184,7 +194,7 @@ public sealed class StandAdvisor
             _arrPick = null; _arrLine = null; _arrRechecked = false; _arrNone = false; _arrTriedUtc = DateTime.MinValue;
         }
 
-        if (_arrPick == null && !_arrNone && (DateTime.UtcNow - _arrTriedUtc).TotalSeconds >= 60 && (!onGround ? nm <= ArrivalPickNm : nm <= StandPicker.AirportRadiusNm && f.GroundSpeedKts > 3))
+        if (_arrPick == null && !_arrNone && (DateTime.UtcNow - _arrTriedUtc).TotalSeconds >= 60 && (!onGround ? nm <= _arrivalPickNm() : nm <= StandPicker.AirportRadiusNm && f.GroundSpeedKts > 3))
         {
             _arrPickedAbove10k = !onGround && f.IndicatedAltitudeFt > ArrivalRecheckFt;
             _arrTriedUtc = DateTime.UtcNow;
@@ -208,10 +218,10 @@ public sealed class StandAdvisor
         if (si.Gate.Length == 0)
         {
             if (_siApplied == null) { _siApplied = ""; _arrPick = null; _arrLine = $"Arrival stand at {dest}: SayIntentions has not assigned one yet."; _changed(); }
-            if (!_siWaitSaid && !onGround && nm <= ArrivalPickNm)
+            if (!_siWaitSaid && !onGround && nm <= _arrivalPickNm())
             {
                 _siWaitSaid = true;
-                _say($"SayIntentions is running, so your arrival stand at {AirportWords(db, dest)} will come from SayIntentions. It will be said when it assigns one.");
+                _arrMsg("Arrival stand: from SayIntentions", $"SayIntentions is running, so your arrival stand at {AirportWords(db, dest)} will come from SayIntentions. A message follows when it assigns one.");
             }
             return;
         }
@@ -223,15 +233,16 @@ public sealed class StandAdvisor
         {
             _arrPick = null;
             _arrLine = $"Arrival stand at {dest}: SayIntentions assigned {si.Gate}, which is not in the navigation database's stand list.";
-            _say($"SayIntentions assigned {si.Gate} at {where}. That stand is not in the navigation database, so it cannot be described.");
+            _arrMsg("Arrival stand allocation", $"SayIntentions assigned {si.Gate} at {where}. That stand is not in the navigation database, so it cannot be described.");
         }
         else
         {
             _arrPick = new StandPick(stand, null);
             string how = byName ? "" : $" (SayIntentions calls it {si.Gate}; this is the stand at its position)";
             _arrLine = $"Arrival stand at {dest}: {stand.Describe()}, assigned by SayIntentions{how}.";
-            _say((old != null && old.Stand != stand ? "SayIntentions changed your stand. " : "")
-                 + $"SayIntentions has assigned you {stand.Identity} at {where}" + (byName ? "." : $", which it calls {si.Gate}."));
+            bool changed = old != null && old.Stand != stand;
+            _arrMsg(changed ? "Arrival stand changed" : "Arrival stand allocation", (changed ? "SayIntentions changed your stand. " : "")
+                 + $"SayIntentions has assigned you {stand.Identity} at {where}" + (byName ? "." : $", which it calls {si.Gate}.") + $" {stand.Describe()}.");
         }
         _arrNone = stand == null;
         _arrRechecked = true;
@@ -293,7 +304,7 @@ public sealed class StandAdvisor
 
             if (pick == null)
             {
-                if (first || old != null) _say($"No free stand at {where} fits {SizeWords(check)}.{check.VatsimNote}");
+                if (first || old != null) _arrMsg(first ? "Arrival stand allocation" : "Arrival stand changed", $"No free stand at {where} fits {SizeWords(check)}.{check.VatsimNote}");
                 _arrPick = null;
                 _arrNone = true;
                 _arrLine = $"Arrival stand: no free stand at {dest} fits {SizeWords(check)}.{check.VatsimNote}";
@@ -302,18 +313,14 @@ public sealed class StandAdvisor
             {
                 string checkedNote = assigned ? $"assigned by VATSIM UK, checked {time} UTC" : check.Vatsim ? $"free on VATSIM at {time} UTC" : "VATSIM not checked";
                 _arrLine = $"Arrival stand at {dest}: {pick.Stand.Describe()}{UkName(pick)}, {checkedNote}.";
+                string ukText = $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}. {pick.Stand.Describe()}.";
                 if (first)
-                    _say(assigned
-                        ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
-                        : $"Arrival stand at {where}: {Speak(pick, check)}");
+                    _arrMsg("Arrival stand allocation", assigned ? ukText : $"Arrival stand at {where}: {Speak(pick, check)}");
                 else if (old != null && old.Stand != pick.Stand)
-                    _say(assigned
-                        ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
+                    _arrMsg("Arrival stand changed", assigned ? ukText
                         : $"Your arrival stand {old.Stand.Identity} is {ReasonWords(old.Stand, check)}. New arrival stand: {Speak(pick, check)}");
                 else if (old == null)   // none was free at the first look; one is now
-                    _say(assigned
-                        ? $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}."
-                        : $"Arrival stand at {where}: {Speak(pick, check)}");
+                    _arrMsg("Arrival stand allocation", assigned ? ukText : $"Arrival stand at {where}: {Speak(pick, check)}");
                 _arrPick = pick;
                 _arrNone = false;
             }

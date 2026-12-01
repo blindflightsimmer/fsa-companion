@@ -18,6 +18,9 @@ public sealed partial class FsAirlinesForm
     private readonly FlowLayoutPanel _acarsReply = Row();
     private readonly ComboBox _acarsReason = Combo("Delay reason", 360);
     private readonly Button _acarsSend = new() { Text = "Se&nd reason", AutoSize = true };
+    private readonly FlowLayoutPanel _acarsRequest = Row();
+    private readonly TextBox _acarsRequestIcao = new() { Width = 80, MaxLength = 4, CharacterCasing = CharacterCasing.Upper, AccessibleName = "Airport for a weather request, ICAO code" };
+    private readonly Button _acarsRequestButton = new() { Text = "Re&quest weather", AutoSize = true };
     private List<string> _acarsIds = new();
     private string? _acarsShownId;
     private bool _acarsOn, _acarsRendering;
@@ -32,6 +35,12 @@ public sealed partial class FsAirlinesForm
         _acarsReply.Controls.Add(_acarsReason);
         _acarsReply.Controls.Add(_acarsSend);
         col.Controls.Add(_acarsReply);
+        _acarsRequest.Controls.Add(new Label { Text = "Weather request, airport (ICAO):", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        _acarsRequest.Controls.Add(_acarsRequestIcao);
+        _acarsRequest.Controls.Add(_acarsRequestButton);
+        col.Controls.Add(_acarsRequest);
+        _acarsRequestButton.Click += async (_, _) => await RequestAcarsWeatherAsync();
+        _acarsRequestIcao.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await RequestAcarsWeatherAsync(); } };
         _acarsReason.Items.AddRange(FsaAcars.DelayReasons);
         _acarsReason.SelectedIndex = 0;
         _acarsList.SelectedIndexChanged += (_, _) => { if (!_acarsRendering) ShowAcarsMessage(markRead: _acarsList.Focused); };
@@ -44,7 +53,7 @@ public sealed partial class FsAirlinesForm
     private void SetAcarsVisible(bool on)
     {
         _acarsOn = on;
-        _acarsHeading.Visible = _acarsList.Visible = _acarsMessageHeading.Visible = _acarsMessage.Visible = on;
+        _acarsHeading.Visible = _acarsList.Visible = _acarsMessageHeading.Visible = _acarsMessage.Visible = _acarsRequest.Visible = on;
         _acarsReply.Visible = on && SelectedAcars() is { ReplyOptions: not null, Reply: null };
     }
 
@@ -111,6 +120,21 @@ public sealed partial class FsAirlinesForm
         }
         _acarsReply.Visible = _acarsOn && m.ReplyOptions != null && m.Reply == null;
         if (markRead && !m.Read) _svc.MarkAcarsRead(m.Id);
+    }
+
+    /// <summary>A weather request: the airport's report, forecast and ATIS as a message; the result is said, and the
+    /// new message selected so the next Tab reads it.</summary>
+    private async Task RequestAcarsWeatherAsync()
+    {
+        _acarsRequestButton.Enabled = false;
+        try
+        {
+            string said = await _svc.RequestAcarsWeatherAsync(_acarsRequestIcao.Text);
+            RenderAcars();
+            if (said.Contains("received") && _acarsList.Items.Count > 0) { _acarsList.SelectedIndex = 0; ShowAcarsMessage(markRead: false); }
+            SayResult(said);
+        }
+        finally { _acarsRequestButton.Enabled = true; }
     }
 
     private void SendAcarsReason()

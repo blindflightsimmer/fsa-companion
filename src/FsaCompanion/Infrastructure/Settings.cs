@@ -76,6 +76,9 @@ public class UserSettings
     /// in the In flight view's ACARS list either way.</summary>
     public bool SpeakAcars { get; set; } = true;
 
+    /// <summary>Play the ACARS chime when a message arrives that may be worth reading.</summary>
+    public bool AcarsSound { get; set; } = true;
+
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;
 

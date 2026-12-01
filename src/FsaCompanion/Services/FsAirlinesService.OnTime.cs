@@ -59,17 +59,19 @@ public sealed partial class FsAirlinesService
     {
         if (EnsureOnTime() is not { } t) return;
         var now = OnTimeNow();
-        // each milestone is an ACARS report (OOOI: out, off, on, in), announced by its type only; the words are in
-        // the ACARS list. Airborne is not announced: the take-off is the busiest moment of the flight
+        // each milestone is an ACARS report (OOOI: out, off, on, in) with the fuel on board, as an airline's are. Off
+        // blocks and the arrival chime and are announced by type (they carry the schedule's verdict, said nowhere
+        // else); airborne and landed are kept quietly: take-off and landing are the busiest moments of the flight,
+        // and the touchdown rate is spoken already
         switch (phase)
         {
             case "Taxi" when t.Off == null && t.Out == null:
                 string? outSaid = t.OffBlocks(now);
-                Acars(FsaAcars.Report("out", "Off blocks report", Oooi(t, "Off blocks", t.Out, outSaid), DateTime.UtcNow), "off blocks report");
+                Acars(FsaAcars.Report("out", "Off blocks report", Oooi(t, "Off blocks", t.Out, outSaid).Append(AcarsFuelLine()), DateTime.UtcNow), "off blocks report");
                 break;
             case "Take-off" when t.Off == null:
                 t.Airborne(now);
-                Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null), DateTime.UtcNow), null);
+                Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()), DateTime.UtcNow), null);
                 break;
             case "Cruise":
                 var (dist, gs) = OnTimeDistanceAndSpeed(t);
@@ -91,7 +93,7 @@ public sealed partial class FsAirlinesService
                 string? inSaid = t.OnBlocks(now, _onTimeParkedSince);
                 int? lateIn = t.Plan is { } p && t.In is { } inn ? (int)Math.Round((inn - p.InUtc).TotalMinutes) : null;
                 bool askIn = lateIn > FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
-                Acars(FsaAcars.Report("in", "Arrival report", Oooi(t, "On blocks", t.In, inSaid), DateTime.UtcNow), askIn ? null : "arrival report");
+                Acars(FsaAcars.Report("in", "Arrival report", Oooi(t, "On blocks", t.In, inSaid).Append(AcarsFuelLine()), DateTime.UtcNow), askIn ? null : "arrival report");
                 if (askIn && _acars != null)
                 {
                     _acars.DelayAsked = true;
@@ -131,7 +133,8 @@ public sealed partial class FsAirlinesService
         var l = Oooi(t, "Landed", t.On, null);
         if (_touchdownFpm is int fpm) l.Add($"Touchdown: {Math.Abs(fpm)} feet per minute, as FS Airlines recorded it" + (Math.Abs(fpm) > 600 ? ", a hard landing." : "."));
         l.Add(_logPenalties.Count == 0 ? "Penalties so far: none." : "Penalties so far: " + string.Join(", ", _logPenalties) + ".");
-        Acars(FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow), "landing report");
+        l.Add(AcarsFuelLine());
+        Acars(FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow), null);
     }
 
     /// <summary>Every tick while a flight is under way: the clock, the plan when still missing, the en-route check.</summary>

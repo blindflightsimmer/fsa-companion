@@ -26,6 +26,8 @@ public sealed class FsaAcarsLog
     public List<FsaAcarsMessage> Messages { get; set; } = new();
     public bool DelayAsked { get; set; }
     public string? DelayReason { get; set; }
+    /// <summary>The destination's report the arrival weather (or its last update) was made from.</summary>
+    public string? ArrivalMetar { get; set; }
 
     public static FsaAcarsLog For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 
@@ -167,18 +169,101 @@ public static class FsaAcars
     }
 
     /// <summary>A weather report: the latest METAR and the TAF in words, then both as issued.</summary>
-    public static FsaAcarsMessage? Weather(string kind, string title, string airportName, string? metar, string? taf, DateTime utc)
+    public static FsaAcarsMessage? Weather(string kind, string title, string airportName, string? metar, string? taf, DateTime utc,
+        IReadOnlyList<VatsimAtisInfo>? atis = null, string? lead = null)
     {
         var m = FsaMetarWords.Metar(metar);
         var t = FsaMetarWords.Taf(taf);
-        if (m.Count == 0 && t.Count == 0) return null;
+        var a = AtisLines(atis);
+        if (m.Count == 0 && t.Count == 0 && a.Count == 0) return null;
         var l = new List<string> { $"{title} for {airportName}." };
+        if (!string.IsNullOrWhiteSpace(lead)) l.Add(lead);
+        l.AddRange(a);
         if (m.Count > 0) { l.Add(MetarTime(metar) is { } at ? $"Latest report, {at}:" : "Latest report:"); l.AddRange(m); }
         if (t.Count > 0) { l.Add("Forecast:"); l.AddRange(t); }
         if (!string.IsNullOrWhiteSpace(metar)) l.Add("As issued: " + Regex.Replace(metar.Trim(), @"\s+", " "));
         if (!string.IsNullOrWhiteSpace(taf)) l.Add("Forecast as issued: " + Regex.Replace(taf.Trim(), @"\s+", " "));
         return Message(kind, title, l, utc);
     }
+
+    /// <summary>The VATSIM ATIS lines: "VATSIM ATIS, information F, 122.130:" and the text with its abbreviations
+    /// written out. Empty when no controller is broadcasting one.</summary>
+    public static List<string> AtisLines(IReadOnlyList<VatsimAtisInfo>? atis)
+    {
+        var l = new List<string>();
+        foreach (var a in atis ?? Array.Empty<VatsimAtisInfo>())
+        {
+            string kind = a.Kind.Length > 0 ? $" {a.Kind}" : "";
+            string letter = a.Letter.Length > 0 ? $", information {a.Letter}" : "";
+            string freq = a.Frequency.Length > 0 && a.Frequency != "199.998" ? $", {a.Frequency}" : "";
+            l.Add($"VATSIM{kind} ATIS{letter}{freq}:");
+            l.Add(FsaNotams.Words(a.Text, a.Callsign.Length >= 4 ? a.Callsign[..4] : null));
+        }
+        return l;
+    }
+
+    /// <summary>The weather at the alternates, one block each, worded like the arrival weather.</summary>
+    public static FsaAcarsMessage? AlternateWeather(IReadOnlyList<(string name, string? metar, string? taf, int distanceNm)> alternates, DateTime utc)
+    {
+        var l = new List<string>();
+        foreach (var (name, metar, taf, dist) in alternates)
+        {
+            var m = FsaMetarWords.Metar(metar);
+            var t = FsaMetarWords.Taf(taf);
+            if (m.Count == 0 && t.Count == 0) { l.Add($"{name}: no weather report available."); continue; }
+            l.Add(dist > 0 ? $"{name}, {dist} nautical miles from the destination:" : $"{name}:");
+            if (m.Count > 0) { l.Add(MetarTime(metar) is { } at ? $"Latest report, {at}:" : "Latest report:"); l.AddRange(m); }
+            if (t.Count > 0) { l.Add("Forecast:"); l.AddRange(t); }
+            if (!string.IsNullOrWhiteSpace(metar)) l.Add("As issued: " + Regex.Replace(metar.Trim(), @"\s+", " "));
+        }
+        return l.Count == 0 ? null : Message("altn-wx", "Alternate weather", l, utc);
+    }
+
+    /// <summary>The NOTAMs that matter for the airports given, one section each (see <see cref="FsaNotams"/>).</summary>
+    public static FsaAcarsMessage? Notams(string kind, string title, IReadOnlyList<FsaNotam> all,
+        IReadOnlyList<(string icao, string name, string? runway, NotamUse use)> airports, DateTime fromUtc, DateTime toUtc, DateTime utc)
+    {
+        var l = new List<string>();
+        foreach (var (icao, name, runway, use) in airports) l.AddRange(FsaNotams.Lines(all, icao, name, runway, fromUtc, toUtc, use));
+        return l.Count == 0 ? null : Message(kind, title, l, utc);
+    }
+
+    /// <summary>The flight plan's summary: route, cruise level, distance, time, runways, alternates and the fuel.</summary>
+    public static FsaAcarsMessage? FlightPlan(FsaOfpSummary? p, string dep, string arr, Func<string, string> airport, DateTime utc)
+    {
+        if (p == null) return null;
+        var l = new List<string> { $"Flight plan from {airport(dep)} to {airport(arr)}, from SimBrief." };
+        if (p.DepRunway.Length > 0 || p.ArrRunway.Length > 0)
+            l.Add($"Planned runways: departure {(p.DepRunway.Length > 0 ? p.DepRunway : "not set")}, arrival {(p.ArrRunway.Length > 0 ? p.ArrRunway : "not set")}.");
+        if (p.Route.Length > 0) l.Add($"Route: {p.Route}");
+        if (p.CruiseFt > 0)
+        {
+            string steps = Regex.Matches(p.StepClimbs, @"/(\d{4})").Select(x => int.Parse(x.Groups[1].Value, Inv) * 100).Distinct().Where(f => f != p.CruiseFt).Select(Level).ToList() is { Count: > 0 } st
+                ? $", then {string.Join(", then ", st)}" : "";
+            l.Add($"Cruise: {Level(p.CruiseFt)}{steps}{(p.CostIndex.Length > 0 ? $", {p.CostIndex.Replace("CI", "cost index").Trim()}" : "")}.");
+        }
+        if (p.DistanceNm > 0) l.Add($"Distance: {p.DistanceNm.ToString("N0", Inv)} nautical miles" + (p.EnrouteMinutes > 0 ? $", flight time {FsaOnTime.Span(p.EnrouteMinutes)}" : "") + ".");
+        if (p.AvgWindKts != 0) l.Add($"Average wind: {(p.AvgWindKts > 0 ? "tailwind" : "headwind")} {Math.Abs(p.AvgWindKts)} knots.");
+        if (p.Alternates.Count > 0)
+            l.Add("Alternate: " + string.Join("; ", p.Alternates.Select(a => airport(a.Icao) + (a.DistanceNm > 0 ? $", {a.DistanceNm} nautical miles" : ""))) + ".");
+        if (p.BlockKg > 0)
+        {
+            l.Add("Fuel:");
+            void F(string label, double kg) { if (kg > 0) l.Add($"{label}: {FsaWeight.Text(kg)}"); }
+            F("Taxi", p.TaxiKg);
+            F("Trip", p.TripKg);
+            F("Contingency", p.ContingencyKg);
+            F("Alternate", p.AlternateKg);
+            F("Final reserve", p.ReserveKg);
+            F("Extra", p.ExtraKg);
+            F("Block (fuel at the gate)", p.BlockKg);
+            F("Planned takeoff fuel", p.TakeoffKg);
+            F("Planned landing fuel", p.LandingKg);
+        }
+        return Message("flightplan", "Flight plan", l, utc);
+    }
+
+    private static string Level(int ft) => ft >= 10000 ? $"flight level {ft / 100}" : $"{ft.ToString("N0", Inv)} feet";
 
     // ---------------- the flight ----------------
 

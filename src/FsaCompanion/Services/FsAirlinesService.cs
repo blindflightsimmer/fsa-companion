@@ -144,7 +144,8 @@ public sealed partial class FsAirlinesService : IDisposable
         Live.OtherFlightsEnded += OnOtherFlightsEnded;
         Stands = new StandAdvisor(airports, sim, SayAfterListsSettle,
             () => (LastFrame ?? default, LastFrame is { } && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10),
-            () => StateChanged?.Invoke(this, EventArgs.Empty));
+            () => StateChanged?.Invoke(this, EventArgs.Empty),
+            AcarsStand, AcarsArrivalPointNm);
     }
 
     /// <summary>
@@ -253,7 +254,8 @@ public sealed partial class FsAirlinesService : IDisposable
                     _awaitedReports.Remove(a);
                     string line = FsaCompetition.OtherPilotReport(log.Data, report, a.flight.To, now);
                     Log.Info("fsairlines", "other pilot's report: " + line);
-                    if (Enabled && S.SpeakCompetitionNews) Say(line);
+                    // in flight a message (the chime and "airline news"), not a long speech over the flying
+                    if (Enabled && S.SpeakCompetitionNews && !AcarsNews(line)) Say(line);
                 }
                 else if (now - a.endedUtc >= late)
                 {
@@ -460,7 +462,6 @@ public sealed partial class FsAirlinesService : IDisposable
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
             StepOnTime();
-            AcarsStand();
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"tick: {ex.Message}"); }
         finally { _tickBusy = false; }
@@ -895,6 +896,7 @@ public sealed partial class FsAirlinesService : IDisposable
         if (Enabled && Guard.FlightActive && Booked is { } booked)
         {
             Stands.OnFrame(d, booked, CurrentDestination(booked));
+            CheckAcarsArrival(d, CurrentDestination(booked));
             WatchDestinationWeather(d, booked);
         }
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
@@ -1417,7 +1419,6 @@ public sealed partial class FsAirlinesService : IDisposable
             if (near) _wxNear = true;
             string name = AirportName(db, dest);
             DestinationWeatherLine = FsaDiversionAdvice.ListLine(name, weather);
-            _ = UplinkArrivalAsync(dest, metarText);   // ACARS: the arrival weather and the landing data, once (at 200 nm, or the first check after a late start)
             Log.Info("weather", $"{dest} at {(near ? WeatherRecheckNm : WeatherCheckNm):0} nm: {weather.Summary}{(weather.Poor ? " (poor)" : "")}");
             if (weather.Poor)
             {
@@ -1425,13 +1426,17 @@ public sealed partial class FsAirlinesService : IDisposable
                 if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase) || !Guard.FlightActive) return;
                 _wxSaidPoor = true;
                 Log.Info("weather", $"alternates for {dest}: {(alternates.Count == 0 ? "none" : string.Join("; ", alternates.Select(a => a.Line)))}");
-                Say(FsaDiversionAdvice.Spoken(name, weather, alternates));
+                string warning = FsaDiversionAdvice.Spoken(name, weather, alternates);
+                Say(warning);                 // acted on now: spoken in full
+                AcarsKeepWarning(warning);    // and kept, to read again
             }
             else if (_wxSaidPoor)
             {
                 _wxSaidPoor = false;
-                Say($"The weather at {name} has improved: {weather.Summary}.");
+                string better = $"The weather at {name} has improved: {weather.Summary}.";
+                if (!await AcarsWeatherUpdateAsync(dest, metarText, better)) Say(better);
             }
+            else if (near) await AcarsWeatherUpdateAsync(dest, metarText, null);   // a newer report than the arrival weather: an update
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) { Log.Info("weather", $"destination weather: {ex.Message}"); _wxNextTryUtc = DateTime.UtcNow.AddMinutes(5); }

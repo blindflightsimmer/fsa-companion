@@ -27,12 +27,35 @@ public sealed record SimBriefPlan(
     /// <summary>SimBrief trimmed the cargo to keep the aircraft within its maximum zero fuel weight.</summary>
     public bool LimitedByMzfw { get; init; }
 
+    /// <summary>The route distance still to fly at the planned top of descent, nautical miles; null without one.</summary>
+    public double? TodToGoNm { get; init; }
+
+    /// <summary>The plan's alternates, ICAO codes, first one first.</summary>
+    public List<string> Alternates { get; init; } = new();
+
+    /// <summary>The NOTAMs SimBrief gathered for the departure, destination and alternates (not the FIRs').</summary>
+    public List<FsaNotam> Notams { get; init; } = new();
+
+    /// <summary>The flight plan's summary for the ACARS flight plan message, or null.</summary>
+    public FsaOfpSummary? Summary { get; init; }
+
     /// <summary>The passengers' bags in the plan, kilograms (SimBrief counts them in its cargo; FS Airlines does not).</summary>
     public double BaggageKg { get; init; }
 
     /// <summary>The plan's estimated off-block, take-off, landing and on-block times (see <see cref="FsaPlanTimes"/>), or null.</summary>
     public FsaPlanTimes? Times { get; init; }
 }
+
+/// <summary>One NOTAM from the plan: the airport, its Q-code with SimBrief's words for the subject and status, the
+/// text, when it is in force (null when not given) and its daily times, if any.</summary>
+public sealed record FsaNotam(string Icao, string Id, string QCode, string Subject, string Status, string Text,
+    DateTime? FromUtc, DateTime? UntilUtc, bool UntilEstimated, string Schedule, bool Obstacle);
+
+/// <summary>The flight plan's summary: route, levels, distance, time, runways, alternates and the fuel breakdown (kg).</summary>
+public sealed record FsaOfpSummary(string Route, int CruiseFt, string StepClimbs, string CostIndex, int DistanceNm, int EnrouteMinutes,
+    int AvgWindKts, string DepRunway, string ArrRunway, List<(string Icao, int DistanceNm)> Alternates,
+    double TaxiKg, double TripKg, double ContingencyKg, double AlternateKg, double ReserveKg, double ExtraKg,
+    double TakeoffKg, double LandingKg, double BlockKg);
 
 /// <summary>The conditions a takeoff or landing report was worked out for (SimBrief's tlr "conditions").</summary>
 public sealed record FsaTlrConditions(string Icao, string PlannedRunway, double WeightKg, int? WindDirection, int? WindKts,
@@ -129,8 +152,11 @@ public static class SimBriefPlans
             bool atMzfw = maxZfw > 0 && estZfw >= maxZfw - (lbs ? 100 : 50);
             double ramp = Num(Obj(root, "fuel"), "plan_ramp");
             var tlr = ParseTlr(Obj(root, "tlr"), lbs);
+            var alternates = Airports(root, "alternate");
             return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
-                                RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr }, null);
+                                RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
+                                TodToGoNm = TodToGo(root), Alternates = alternates.Select(a => Str(a, "icao_code").ToUpperInvariant()).Where(a => a.Length == 4).ToList(),
+                                Notams = ParseNotams(root, alternates), Summary = ParseSummary(root, general, times, lbs, alternates) }, null);
         }
     }
 
@@ -161,6 +187,78 @@ public static class SimBriefPlans
         if (long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unix) && unix > 100000)
             return DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime;
         return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.UtcDateTime : null;
+    }
+
+    /// <summary>The airport block or blocks under a name: SimBrief writes one alternate as an object, several as a list.</summary>
+    private static List<JsonElement> Airports(JsonElement root, string name)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(name, out var v)) return new();
+        if (v.ValueKind == JsonValueKind.Object) return new() { v };
+        return v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).ToList() : new();
+    }
+
+    /// <summary>The navlog's route distance after its TOD fix; null without one.</summary>
+    internal static double? TodToGo(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("navlog", out var nav)) return null;
+        var fixes = nav.ValueKind == JsonValueKind.Array ? nav : nav.ValueKind == JsonValueKind.Object && nav.TryGetProperty("fix", out var f) ? f : default;
+        if (fixes.ValueKind != JsonValueKind.Array) return null;
+        double total = 0, atTod = -1;
+        foreach (var fix in fixes.EnumerateArray())
+        {
+            total += Num(fix, "distance");
+            if (atTod < 0 && Str(fix, "ident").Equals("TOD", StringComparison.OrdinalIgnoreCase)) atTod = total;
+        }
+        return atTod < 0 ? null : Math.Max(0, total - atTod);
+    }
+
+    private static bool True(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.String && string.Equals(v.GetString(), "true", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The NOTAMs in the departure, destination and alternate blocks (SimBrief's own subject and status
+    /// words); when the plan has none there, the airports' records in the flat list, with no dates.</summary>
+    internal static List<FsaNotam> ParseNotams(JsonElement root, List<JsonElement> alternates)
+    {
+        var list = new List<FsaNotam>();
+        var blocks = Airports(root, "origin").Concat(Airports(root, "destination")).Concat(alternates).ToList();
+        foreach (var block in blocks)
+        {
+            string icao = Str(block, "icao_code").ToUpperInvariant();
+            if (!block.TryGetProperty("notam", out var ns) || ns.ValueKind != JsonValueKind.Array) continue;
+            foreach (var n in ns.EnumerateArray())
+            {
+                if (n.ValueKind != JsonValueKind.Object) continue;
+                string text = Str(n, "notam_text");
+                if (text.Length == 0) continue;
+                list.Add(new FsaNotam(icao, Str(n, "notam_id"), Str(n, "notam_qcode").ToUpperInvariant(), Str(n, "notam_qcode_subject"), Str(n, "notam_qcode_status"),
+                    text, Time(n, "date_effective"), Time(n, "date_expire"), True(n, "date_expire_is_estimated"), Str(n, "notam_schedule"), True(n, "notam_is_obstacle")));
+            }
+        }
+        if (list.Count > 0) return list;
+        var wanted = blocks.Select(a => Str(a, "icao_code").ToUpperInvariant()).ToHashSet();
+        if (root.TryGetProperty("notams", out var flat) && flat.ValueKind == JsonValueKind.Array)
+            foreach (var n in flat.EnumerateArray())
+            {
+                string icao = Str(n, "icao_id").ToUpperInvariant();
+                if (!wanted.Contains(icao) || Str(n, "notam_report") is not { Length: > 0 } report) continue;
+                list.Add(new FsaNotam(icao, Str(n, "notam_id"), Str(n, "notam_qcode").ToUpperInvariant(), "", "", report, null, null, false, "", false));
+            }
+        return list;
+    }
+
+    private static FsaOfpSummary? ParseSummary(JsonElement root, JsonElement general, JsonElement times, bool lbs, List<JsonElement> alternates)
+    {
+        var fuel = Obj(root, "fuel");
+        double Kg(string n) => Math.Round(lbs ? Num(fuel, n) * 0.45359237 : Num(fuel, n));
+        if (Str(general, "route").Length == 0 && Num(fuel, "plan_ramp") <= 0) return null;
+        int wind = 0;
+        string w = Str(general, "avg_wind_comp");
+        if (w.Length > 0) int.TryParse(w.Replace("M", "-").Replace("P", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out wind);
+        return new FsaOfpSummary(Str(general, "route"), (int)Num(general, "initial_altitude"), Str(general, "stepclimb_string"), Str(general, "cruise_profile"),
+            (int)Num(general, "route_distance"), Duration(Str(times, "est_time_enroute")), wind,
+            Str(Obj(root, "origin"), "plan_rwy").ToUpperInvariant(), Str(Obj(root, "destination"), "plan_rwy").ToUpperInvariant(),
+            alternates.Select(a => (Str(a, "icao_code").ToUpperInvariant(), (int)Num(a, "distance"))).Where(a => a.Item1.Length == 4).ToList(),
+            Kg("taxi"), Kg("enroute_burn"), Kg("contingency"), Kg("alternate_burn"), Kg("reserve"), Kg("extra"), Kg("plan_takeoff"), Kg("plan_landing"), Kg("plan_ramp"));
     }
 
     /// <summary>SimBrief's takeoff and landing report: the conditions it used, the planned runways, and every runway's
