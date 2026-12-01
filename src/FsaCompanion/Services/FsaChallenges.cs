@@ -1,0 +1,416 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FsaCompanion.Services;
+
+/// <summary>What a challenge asks of a flight, and how many such flights complete it. Every field is optional; a
+/// flight qualifies when it meets all that are set.</summary>
+public sealed class FsaChallengeGoal
+{
+    // ---- each flight ----
+    public string[]? Arrive { get; set; }
+    public string[]? Depart { get; set; }
+    /// <summary>Between the two lists, either way round.</summary>
+    public string[][]? Between { get; set; }
+    public string[]? ArriveCountries { get; set; }
+    public string[]? DepartCountries { get; set; }
+    public string[]? ArriveContinents { get; set; }
+    /// <summary>Between the two continents, either way round.</summary>
+    public string[]? BetweenContinents { get; set; }
+    public bool Domestic { get; set; }
+    /// <summary>ICAO type codes or their beginnings: "B74" is any 747.</summary>
+    public string[]? Aircraft { get; set; }
+    public double? MinDistanceNm { get; set; }
+    public double? MaxDistanceNm { get; set; }
+    public double? MinHours { get; set; }
+    public int? MaxLandingFpm { get; set; }
+    public int? MinPassengers { get; set; }
+    /// <summary>Cargo and packages together, kilograms.</summary>
+    public double? MinCargoKg { get; set; }
+    public double? MinPackagesKg { get; set; }
+    /// <summary>Off blocks between these UTC times (HHMM; may wrap past midnight).</summary>
+    public int? DepUtcFrom { get; set; }
+    public int? DepUtcTo { get; set; }
+    public bool CrossesMidnightUtc { get; set; }
+    /// <summary>A rating of 100: no penalties.</summary>
+    public bool Clean { get; set; }
+
+    // ---- how many ----
+    public int Flights { get; set; } = 1;
+    /// <summary>Different arrival airports among the qualifying flights.</summary>
+    public int Distinct { get; set; }
+    public int DistinctCountries { get; set; }
+    public int DistinctContinents { get; set; }
+    public double TotalHours { get; set; }
+    /// <summary>This many qualifying flights on one UTC day.</summary>
+    public int SameDay { get; set; }
+}
+
+/// <summary>A yearly window, month and day ("12-01" to "12-24"); it may run over the new year.</summary>
+public sealed class FsaSeason
+{
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+}
+
+/// <summary>One challenge: a title, a story, the task in words, when it runs, and its goal.</summary>
+public sealed class FsaChallenge
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Story { get; set; } = "";
+    public string Task { get; set; } = "";
+    public string Difficulty { get; set; } = "medium";
+    /// <summary>"season" (with <see cref="Season"/>), "week", "month" or "always".</summary>
+    public string Period { get; set; } = "always";
+    public FsaSeason? Season { get; set; }
+    public FsaChallengeGoal Goal { get; set; } = new();
+}
+
+/// <summary>How far a pilot is with a challenge in its current window.</summary>
+public sealed record FsaChallengeProgress(bool Done, DateTime? CompletedUtc, int Have, int Need, List<string> Lines);
+
+/// <summary>
+/// Pure: the airline challenges. Seasonal ones (Christmas in Lapland, the ski season, the Greek islands in summer),
+/// rolling ones (this week, this month) and lasting ones (European capitals, around the world). Whether a pilot has
+/// done one is worked out from flights alone, the airline's logbook rows, so the same check serves the pilot's own
+/// progress and who in the airline has completed it, with no server of our own.
+/// </summary>
+public static class FsaChallenges
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static List<FsaChallenge> Parse(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var arr = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement
+                : doc.RootElement.TryGetProperty("challenges", out var c) ? c : default;
+            if (arr.ValueKind != JsonValueKind.Array) return new();
+            return arr.EnumerateArray().Select(e => e.Deserialize<FsaChallenge>(Json)).Where(c => c != null && c.Id.Length > 0 && c.Title.Length > 0).Select(c => c!).ToList();
+        }
+        catch (JsonException) { return new(); }
+    }
+
+    /// <summary>The built-in list with a newer list laid over it: the same id replaces, a new one is added.</summary>
+    public static List<FsaChallenge> Merge(IEnumerable<FsaChallenge> builtIn, IEnumerable<FsaChallenge>? newer)
+    {
+        var map = builtIn.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Last());
+        foreach (var c in newer ?? Enumerable.Empty<FsaChallenge>()) map[c.Id] = c;
+        return map.Values.ToList();
+    }
+
+    // ---------------- when ----------------
+
+    /// <summary>The window running at this moment, or null when the challenge is not on now.</summary>
+    public static (DateTime from, DateTime to)? Window(FsaChallenge c, DateTime nowUtc)
+    {
+        switch (c.Period.ToLowerInvariant())
+        {
+            case "always": return (DateTime.MinValue, DateTime.MaxValue);
+            case "week":
+            {
+                int back = ((int)nowUtc.DayOfWeek + 6) % 7;   // Monday
+                var from = nowUtc.Date.AddDays(-back);
+                return (from, from.AddDays(7).AddTicks(-1));
+            }
+            case "month":
+            {
+                var from = new DateTime(nowUtc.Year, nowUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+                return (from, from.AddMonths(1).AddTicks(-1));
+            }
+            case "season":
+                foreach (int y in new[] { nowUtc.Year - 1, nowUtc.Year })
+                    if (SeasonIn(c, y) is { } w && w.from <= nowUtc && nowUtc <= w.to) return w;
+                return null;
+        }
+        return null;
+    }
+
+    /// <summary>The next window that starts after this moment (seasonal challenges only).</summary>
+    public static (DateTime from, DateTime to)? Next(FsaChallenge c, DateTime nowUtc)
+    {
+        if (!c.Period.Equals("season", StringComparison.OrdinalIgnoreCase)) return null;
+        foreach (int y in new[] { nowUtc.Year, nowUtc.Year + 1 })
+            if (SeasonIn(c, y) is { } w && w.from > nowUtc) return w;
+        return null;
+    }
+
+    /// <summary>The season that starts in this year (ending in the next when it runs over the new year).</summary>
+    private static (DateTime from, DateTime to)? SeasonIn(FsaChallenge c, int year)
+    {
+        if (c.Season == null || !MonthDay(c.Season.From, out int fm, out int fd) || !MonthDay(c.Season.To, out int tm, out int td)) return null;
+        var from = Day(year, fm, fd);
+        var to = Day(tm < fm || tm == fm && td < fd ? year + 1 : year, tm, td).AddDays(1).AddTicks(-1);
+        return (from, to);
+    }
+
+    private static DateTime Day(int y, int m, int d) => new(y, m, Math.Min(d, DateTime.DaysInMonth(y, m)), 0, 0, 0, DateTimeKind.Utc);
+
+    private static bool MonthDay(string s, out int m, out int d)
+    {
+        m = d = 0;
+        var p = s.Split('-');
+        return p.Length == 2 && int.TryParse(p[0], out m) && int.TryParse(p[1], out d) && m is >= 1 and <= 12 && d is >= 1 and <= 31;
+    }
+
+    public static bool IsActive(FsaChallenge c, DateTime nowUtc) => Window(c, nowUtc) != null;
+
+    /// <summary>"until 24 December", "this week, until Sunday", "this month", "any time".</summary>
+    public static string WhenWords(FsaChallenge c, DateTime nowUtc)
+    {
+        if (Window(c, nowUtc) is not { } w) return Next(c, nowUtc) is { } n ? $"from {n.from.Day} {n.from.ToString("MMMM", Inv)} to {n.to.Day} {n.to.ToString("MMMM", Inv)}" : "not running";
+        return c.Period.ToLowerInvariant() switch
+        {
+            "always" => "any time",
+            "week" => "this week, until Sunday",
+            "month" => $"this month, until {w.to.Day} {w.to.ToString("MMMM", Inv)}",
+            _ => $"until {w.to.Day} {w.to.ToString("MMMM", Inv)}" + (DaysLeft(w.to, nowUtc) is int d and <= 14 ? $", {d} {(d == 1 ? "day" : "days")} left" : ""),
+        };
+    }
+
+    private static int DaysLeft(DateTime to, DateTime now) => Math.Max(0, (int)Math.Ceiling((to - now).TotalDays));
+
+    // ---------------- does a flight qualify ----------------
+
+    public static bool Qualifies(FsaChallengeGoal g, FsaAirlineFlight f)
+    {
+        string dep = f.Dep.ToUpperInvariant(), arr = f.Arr.ToUpperInvariant();
+        if (g.Arrive is { Length: > 0 } && !g.Arrive.Contains(arr, StringComparer.OrdinalIgnoreCase)) return false;
+        if (g.Depart is { Length: > 0 } && !g.Depart.Contains(dep, StringComparer.OrdinalIgnoreCase)) return false;
+        if (g.Between is { Length: 2 } b && !(In(b[0], dep) && In(b[1], arr) || In(b[1], dep) && In(b[0], arr))) return false;
+        string? depC = IcaoCountries.CountryOf(dep), arrC = IcaoCountries.CountryOf(arr);
+        if (g.ArriveCountries is { Length: > 0 } && !g.ArriveCountries.Any(c => SameCountry(c, arrC))) return false;
+        if (g.DepartCountries is { Length: > 0 } && !g.DepartCountries.Any(c => SameCountry(c, depC))) return false;
+        if (g.Domestic && (depC == null || depC != arrC)) return false;
+        string depK = ContinentOf(dep), arrK = ContinentOf(arr);
+        if (g.ArriveContinents is { Length: > 0 } && !g.ArriveContinents.Contains(arrK, StringComparer.OrdinalIgnoreCase)) return false;
+        if (g.BetweenContinents is { Length: 2 } bc && !(Eq(bc[0], depK) && Eq(bc[1], arrK) || Eq(bc[1], depK) && Eq(bc[0], arrK))) return false;
+        if (g.Aircraft is { Length: > 0 } && !g.Aircraft.Any(a => f.AircraftType.StartsWith(a, StringComparison.OrdinalIgnoreCase))) return false;
+        if (g.MinDistanceNm is double dn && f.Distance < dn) return false;
+        if (g.MaxDistanceNm is double dx && (f.Distance <= 0 || f.Distance > dx)) return false;
+        if (g.MinHours is double h && f.Hours < h) return false;
+        if (g.MaxLandingFpm is int vs && (f.LandingVs == 0 || Math.Abs(f.LandingVs) > vs)) return false;
+        if (g.MinPassengers is int p && f.Passengers < p) return false;
+        if (g.MinCargoKg is double cg && f.CargoKg + f.PackagesKg < cg) return false;
+        if (g.MinPackagesKg is double pk && f.PackagesKg < pk) return false;
+        if (g.DepUtcFrom is int from && g.DepUtcTo is int to)
+        {
+            if (f.DepTime < 0) return false;
+            bool inside = from <= to ? f.DepTime >= from && f.DepTime <= to : f.DepTime >= from || f.DepTime <= to;
+            if (!inside) return false;
+        }
+        if (g.CrossesMidnightUtc && (f.DepTime < 0 || f.ArrTime < 0 || f.ArrTime >= f.DepTime)) return false;
+        if (g.Clean && f.Rating < 100) return false;
+        return true;
+    }
+
+    private static bool In(string[] list, string icao) => list.Contains(icao, StringComparer.OrdinalIgnoreCase);
+    private static bool Eq(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private static bool SameCountry(string wanted, string? actual) =>
+        actual != null && (Eq(wanted, actual) || Eq("the " + wanted, actual) || Eq(wanted, "the " + actual));
+
+    // ---------------- progress ----------------
+
+    /// <summary>A pilot's progress in the window running now (or the window given): the qualifying flights in time
+    /// order, the moment the goal was met, and lines saying what is done and what is left.</summary>
+    public static FsaChallengeProgress Progress(FsaChallenge c, IEnumerable<FsaAirlineFlight> pilotFlights, DateTime nowUtc,
+        Func<string, string>? airportName = null, (DateTime from, DateTime to)? window = null)
+    {
+        var w = window ?? Window(c, nowUtc) ?? (DateTime.MinValue, DateTime.MinValue);
+        var g = c.Goal;
+        var q = pilotFlights.Where(f => f.When is { } t && t >= w.from && t <= w.to && Qualifies(g, f)).OrderBy(f => f.When).ToList();
+        airportName ??= i => i;
+
+        // walk the flights in order: the first moment every threshold is met is when it was completed
+        DateTime? done = null;
+        var seen = new List<FsaAirlineFlight>();
+        foreach (var f in q)
+        {
+            seen.Add(f);
+            if (done == null && Met(g, seen)) done = f.When;
+        }
+        var (have, need) = Measure(g, q);
+        var lines = new List<string>();
+        if (done is { } at) lines.Add($"Completed {at.Day} {at.ToString("MMMM", Inv)}.");
+        else lines.Add(need > 1 ? $"Progress: {Math.Min(have, need)} of {need}." : "Not done yet.");
+        if (g.Distinct > 0)
+        {
+            var visited = q.Select(f => f.Arr.ToUpperInvariant()).Distinct().ToList();
+            if (visited.Count > 0) lines.Add("Visited: " + string.Join(", ", visited.Select(airportName)) + ".");
+            if (g.Arrive is { Length: > 0 } && done == null)
+            {
+                var left = g.Arrive.Select(a => a.ToUpperInvariant()).Except(visited).ToList();
+                if (left.Count > 0) lines.Add("Still to visit: " + string.Join(", ", left.Take(12).Select(airportName)) + (left.Count > 12 ? $", and {left.Count - 12} more" : "") + ".");
+            }
+        }
+        if (g.DistinctCountries > 0)
+        {
+            var countries = q.Select(f => IcaoCountries.CountryOf(f.Arr)).Where(x => x != null).Distinct().ToList();
+            if (countries.Count > 0) lines.Add("Countries: " + string.Join(", ", countries) + ".");
+        }
+        if (g.DistinctContinents > 0)
+        {
+            var conts = q.Select(f => ContinentOf(f.Arr)).Where(x => x.Length > 0).Distinct().ToList();
+            if (conts.Count > 0) lines.Add("Continents: " + string.Join(", ", conts) + ".");
+        }
+        if (g.TotalHours > 0) lines.Add($"Hours flown: {q.Sum(f => f.Hours):0.#} of {g.TotalHours:0.#}.");
+        return new FsaChallengeProgress(done != null, done, have, need, lines);
+    }
+
+    /// <summary>Every threshold met by these qualifying flights.</summary>
+    private static bool Met(FsaChallengeGoal g, List<FsaAirlineFlight> q)
+    {
+        if (q.Count < Math.Max(1, g.Flights)) return false;
+        if (g.Distinct > 0 && q.Select(f => f.Arr.ToUpperInvariant()).Distinct().Count() < g.Distinct) return false;
+        if (g.DistinctCountries > 0 && q.Select(f => IcaoCountries.CountryOf(f.Arr)).Where(x => x != null).Distinct().Count() < g.DistinctCountries) return false;
+        if (g.DistinctContinents > 0 && q.Select(f => ContinentOf(f.Arr)).Where(x => x.Length > 0).Distinct().Count() < g.DistinctContinents) return false;
+        if (g.TotalHours > 0 && q.Sum(f => f.Hours) < g.TotalHours) return false;
+        if (g.SameDay > 0 && !q.GroupBy(f => f.When!.Value.Date).Any(d => d.Count() >= g.SameDay)) return false;
+        return true;
+    }
+
+    /// <summary>The headline count: what the goal mostly counts, done and needed.</summary>
+    private static (int have, int need) Measure(FsaChallengeGoal g, List<FsaAirlineFlight> q)
+    {
+        if (g.Distinct > 0) return (q.Select(f => f.Arr.ToUpperInvariant()).Distinct().Count(), g.Distinct);
+        if (g.DistinctCountries > 0) return (q.Select(f => IcaoCountries.CountryOf(f.Arr)).Where(x => x != null).Distinct().Count(), g.DistinctCountries);
+        if (g.DistinctContinents > 0) return (q.Select(f => ContinentOf(f.Arr)).Where(x => x.Length > 0).Distinct().Count(), g.DistinctContinents);
+        if (g.TotalHours > 0) return ((int)Math.Floor(q.Sum(f => f.Hours)), (int)Math.Ceiling(g.TotalHours));
+        if (g.SameDay > 0) return (q.Count == 0 ? 0 : q.GroupBy(f => f.When!.Value.Date).Max(d => d.Count()), g.SameDay);
+        return (q.Count, Math.Max(1, g.Flights));
+    }
+
+    /// <summary>Who in the airline has completed it in this window, first first: pilot and when.</summary>
+    public static List<(int pilotId, string pilot, DateTime when)> CompletedBy(FsaChallenge c, IEnumerable<FsaAirlineFlight> airline, DateTime nowUtc,
+        (DateTime from, DateTime to)? window = null)
+    {
+        var list = new List<(int, string, DateTime)>();
+        foreach (var g in airline.GroupBy(f => f.PilotId))
+            if (Progress(c, g, nowUtc, null, window) is { Done: true, CompletedUtc: { } at })
+                list.Add((g.Key, g.First().Pilot, at));
+        return list.OrderBy(x => x.Item3).ToList();
+    }
+
+    /// <summary>The challenges this flight completed for its pilot (it was the flight that met the goal).</summary>
+    public static List<FsaChallenge> CompletedByFlight(IEnumerable<FsaChallenge> challenges, IReadOnlyList<FsaAirlineFlight> pilotFlights, FsaAirlineFlight flight, DateTime nowUtc)
+    {
+        var list = new List<FsaChallenge>();
+        if (flight.When is not { } when) return list;
+        foreach (var c in challenges)
+        {
+            if (Window(c, when) is not { } w) continue;
+            var p = Progress(c, pilotFlights, nowUtc, null, w);
+            if (p.Done && p.CompletedUtc == when) list.Add(c);
+        }
+        return list;
+    }
+
+    // ---------------- where ----------------
+
+    /// <summary>The continent of an airport from its ICAO code: Europe, Asia, Africa, North America, South America
+    /// or Oceania; "" when unknown.</summary>
+    public static string ContinentOf(string icao)
+    {
+        if (icao.Length < 2) return "";
+        string c = icao.ToUpperInvariant();
+        string two = c[..2];
+        switch (two)
+        {
+            case "BI": return "Europe";          // Iceland
+            case "BG": return "North America";   // Greenland
+            case "PH": case "PG": case "PK": case "PT": case "PW": case "PM": case "PL": case "PJ": return "Oceania";   // Hawaii and the Pacific
+            case "GC": case "GE": return "Africa";   // the Canaries and Melilla sit on the African plate; geographically Africa
+            case "LL": case "LV": case "OJ": case "OS": case "OL": case "OI": case "OR": case "OB": case "OE": case "OM": case "OO": case "OT": case "OK": case "OA": case "OP":
+                return "Asia";
+            case "UK": case "UM": case "UL": case "UU": case "UW": case "UR": return "Europe";   // Ukraine, Belarus, western Russia
+            case "UB": case "UG": case "UD": case "UA": case "UT": case "UC": return "Asia";
+        }
+        return c[0] switch
+        {
+            'E' or 'L' => "Europe",
+            'K' or 'C' or 'M' or 'T' or 'P' => "North America",
+            'S' => "South America",
+            'D' or 'F' or 'G' or 'H' => "Africa",
+            'O' or 'V' or 'W' or 'Z' or 'R' or 'U' => "Asia",
+            'Y' or 'N' or 'A' => "Oceania",
+            _ => "",
+        };
+    }
+
+    // ---------------- flights for a challenge ----------------
+
+    /// <summary>Whether the challenge is about where to fly (so a schedule route can be found for it).</summary>
+    public static bool IsAboutPlaces(FsaChallengeGoal g) =>
+        g.Arrive is { Length: > 0 } || g.Between is { Length: 2 } || g.ArriveCountries is { Length: > 0 } || g.ArriveContinents is { Length: > 0 }
+        || g.BetweenContinents is { Length: 2 } || g.Depart is { Length: > 0 } || g.DepartCountries is { Length: > 0 } || g.Domestic || g.DistinctCountries > 0
+        || g.DistinctContinents > 0;
+
+    /// <summary>A schedule route fits the parts of the goal a route can show: where it goes, its distance, its
+    /// time, and the aircraft types it allows. (How the flight is flown, landed or loaded is up to the pilot.)</summary>
+    public static bool RouteFits(FsaChallengeGoal g, FsaRoute r, double distanceNm)
+    {
+        var placeGoal = new FsaChallengeGoal
+        {
+            Arrive = g.Arrive, Depart = g.Depart, Between = g.Between, ArriveCountries = g.ArriveCountries, DepartCountries = g.DepartCountries,
+            ArriveContinents = g.ArriveContinents, BetweenContinents = g.BetweenContinents, Domestic = g.Domestic,
+            MinDistanceNm = g.MinDistanceNm, MaxDistanceNm = g.MaxDistanceNm,
+            MinHours = g.MinHours is double h && r.DurationMinutes > 0 ? h : null,
+        };
+        var pseudo = new FsaAirlineFlight(0, 0, "", r.Number, r.Dep, r.Arr, null, "", r.DurationMinutes / 60.0, distanceNm, 0, 0, 0, 0, 0, 100, 0);
+        if (!Qualifies(placeGoal, pseudo)) return false;
+        if (g.Aircraft is { Length: > 0 } && r.AircraftTypes.Trim().Length > 0
+            && !g.Aircraft.Any(a => r.AircraftTypes.Split(new[] { ',', ' ', ';', '/' }, StringSplitOptions.RemoveEmptyEntries).Any(t => t.StartsWith(a, StringComparison.OrdinalIgnoreCase))))
+            return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Flights in the airline's schedule that count towards the challenge, best first: from where the pilot is, then
+    /// with one connection from there, then from elsewhere (the pilot is offered the move first), nearest first. For
+    /// a challenge counting different places, places already visited are left out. At most <paramref name="max"/>.
+    /// </summary>
+    public static List<FsaChallengeOption> Options(FsaChallenge c, IReadOnlyList<FsaRoute> routes, string? location,
+        Func<string, (double lat, double lon)?> position, IReadOnlyCollection<string> visited, Func<string, string> name, int max = 15)
+    {
+        var g = c.Goal;
+        double Dist(FsaRoute r) => position(r.Dep) is { } a && position(r.Arr) is { } b ? FsaFuelCheck.Nm(a.lat, a.lon, b.lat, b.lon) : 0;
+        bool countsPlaces = g.Distinct > 0 || g.DistinctCountries > 0 || g.DistinctContinents > 0;
+        bool New(FsaRoute r) => !countsPlaces || !visited.Contains(r.Arr.ToUpperInvariant());
+        var fits = routes.Where(r => RouteFits(g, r, Dist(r)) && New(r)).ToList();
+        var list = new List<FsaChallengeOption>();
+        string here = (location ?? "").ToUpperInvariant();
+        foreach (var r in fits.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase)))
+            list.Add(new FsaChallengeOption(r, null, $"{r.Number}: {name(r.Dep)} to {name(r.Arr)}, from where you are."));
+        if (here.Length == 4 && IsAboutPlaces(g))
+        {
+            var starts = fits.Select(r => r.Dep.ToUpperInvariant()).ToHashSet();
+            foreach (var first in routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && starts.Contains(r.Arr.ToUpperInvariant())))
+            {
+                var then = fits.FirstOrDefault(r => r.Dep.Equals(first.Arr, StringComparison.OrdinalIgnoreCase));
+                if (then != null && list.All(o => o.Route.Id != first.Id))
+                    list.Add(new FsaChallengeOption(first, then, $"{first.Number}: {name(first.Dep)} to {name(first.Arr)}, then {then.Number} on to {name(then.Arr)}."));
+            }
+        }
+        var origin = here.Length == 4 ? position(here) : null;
+        foreach (var r in fits.Where(r => !r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase))
+                     .OrderBy(r => origin is { } o && position(r.Dep) is { } d ? FsaFuelCheck.Nm(o.lat, o.lon, d.lat, d.lon) : double.MaxValue))
+        {
+            if (list.Count >= max) break;
+            list.Add(new FsaChallengeOption(r, null, $"{r.Number}: {name(r.Dep)} to {name(r.Arr)}, leaving from {name(r.Dep)} (you are moved there first)."));
+        }
+        return list.Take(max).ToList();
+    }
+}
+
+/// <summary>A flight towards a challenge: the route to book, the onward one when it needs a connection, and a line.</summary>
+public sealed record FsaChallengeOption(FsaRoute Route, FsaRoute? Then, string Line);

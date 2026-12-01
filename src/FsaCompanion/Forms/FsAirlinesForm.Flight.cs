@@ -676,6 +676,10 @@ public sealed partial class FsAirlinesForm
             var all = airline.Data.Any(f => f.Id == mine.Id) ? airline.Data : airline.Data.Append(mine).ToList();
             var now = DateTime.UtcNow;
             var news = FsaCompetition.FlightNews(all, history, mine, now, icao => FsAirlinesService.AirportName(_svc.Airports, icao));
+            // challenges this flight completed lead the news
+            var myFlights = history.Any(f => f.Id == mine.Id) ? history : history.Append(mine).ToList();
+            var completed = FsaChallenges.CompletedByFlight(await _svc.ChallengesAsync(), myFlights, mine, now);
+            news.InsertRange(0, completed.Select(c => $"Challenge complete: {c.Title}. {c.Task}"));
             var state = CompetitionState.Load();
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(all, _svc.Pilot.PilotId, now);
             state.Save();

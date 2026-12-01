@@ -8,6 +8,9 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 - New, ACARS: en-route weather warnings. Only a SIGMET your route still to fly passes through, at your planned altitude there, while it is in force: never the hundreds elsewhere. The flight plan message says whether any affects your route.
 - Every ACARS message is now announced, the airborne and landing reports and airline news included. During the take-off and the landing the announcement waits and comes as soon as you are clear, so nothing is dropped and nothing talks over the busiest moments.
 - On reaching cruise, the schedule report and the first fuel check come with one announcement.
+- New: challenges, 68 of them. Seasonal ones every year (Christmas Run to Lapland, Aurora Hunter, Ski Shuttle, Cherry Blossom Season, Greek Island Hopper, Oktoberfest, The Count's Castle and more), weekly and monthly ones (Busy Week, Passport Stamps, Butter Month, Red-Eye, Spotless Ten), and lasting ones (Queen of the Skies, The Speedbird Route, Tricky Approaches, The Nordic Five, European Capitals, Around the World, Feather, Century). Choose Challenges in How do you want to book on the Flight tab: what you still have to do, your progress, who in the airline has completed each, and flights in the schedule that count towards it, to book or charter.
+- The Airline tab lists who has completed each challenge running now. Another pilot completing one is said with their report ("Gus Pacleb has completed the Christmas Run challenge."), and your own leads the debrief. New challenges can be added on GitHub without a new version.
+- New setting, General tab: Weights, as your FS Airlines account (as before), or always kilograms, or always pounds.
 
 ## 1.23.0 - 1 December 2026
 - New: ACARS messages in the Flight tab while you fly, under the In flight list, newest first. Each message is a list you read one line at a time.

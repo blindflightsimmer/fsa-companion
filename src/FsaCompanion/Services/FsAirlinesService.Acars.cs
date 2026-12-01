@@ -419,8 +419,9 @@ public sealed partial class FsAirlinesService
     }
 
     /// <summary>Another pilot's report during a flight: a message rather than a long speech. False when no flight.</summary>
-    private bool AcarsNews(string line) =>
-        Guard.FlightActive && Acars(FsaAcars.Report("news", "Airline news", SplitSentences(line), DateTime.UtcNow), "company message, airline news", repeat: true);
+    private bool AcarsNews(string line, string? challenge = null) =>
+        Guard.FlightActive && Acars(FsaAcars.Report("news", challenge != null ? "Airline news: challenge completed" : "Airline news", SplitSentences(line), DateTime.UtcNow),
+            challenge != null ? $"company message. {challenge.TrimEnd('.')}" : "company message, airline news", repeat: true);
 
     /// <summary>The fuel on board from the simulator, for the reports; empty without a fresh frame.</summary>
     private string AcarsFuelLine() =>

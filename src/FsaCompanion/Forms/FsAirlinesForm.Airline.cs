@@ -43,6 +43,8 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(_standingsList);
         col.Controls.Add(Heading("Latest flights"));
         col.Controls.Add(_airlineRecentList);
+        col.Controls.Add(Heading("Challenges completed (running now)"));
+        col.Controls.Add(_airlineChallengesList);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadAirlineAsync(refresh: true); };
         col.Controls.Add(refresh);
@@ -90,6 +92,7 @@ public sealed partial class FsAirlinesForm
         _standingsList.AccessibleName = $"Standings, {view.Standings.Count} pilots";
         _airlineRecentList.SetLines(view.Recent);
         _airlineStatus.Text = $"{view.Flights} flight{(view.Flights == 1 ? "" : "s")} {periodName}.";
+        await RenderAirlineChallengesAsync();
         await LoadBankAsync(from, to, periodName, refresh);
     }
 

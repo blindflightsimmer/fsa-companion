@@ -13,8 +13,19 @@ public static class FsaWeight
 {
     public const double PoundsPerKg = 2.2046226218;
 
-    /// <summary>Set from the signed-in pilot's account (<see cref="FsAirlinesService.EnsureLoginAsync"/>).</summary>
-    public static bool Pounds { get; set; }
+    /// <summary>The pilot's account is set to pounds: set from the signed-in pilot (<see cref="FsAirlinesService.EnsureLoginAsync"/>).</summary>
+    public static bool AccountPounds { get; set; }
+
+    /// <summary>The pilot's choice in Settings: "account" (the unit the FS Airlines account uses), "kg" or "lbs".</summary>
+    public static string Preference { get; set; } = "account";
+
+    /// <summary>Weights are shown in pounds: the pilot chose pounds, or chose the account's unit and it is pounds.
+    /// Setting it sets the account's unit (kept for the callers and tests that set it directly).</summary>
+    public static bool Pounds
+    {
+        get => Preference switch { "lbs" => true, "kg" => false, _ => AccountPounds };
+        set => AccountPounds = value;
+    }
 
     public static bool IsPounds(string? weightUnit)
     {

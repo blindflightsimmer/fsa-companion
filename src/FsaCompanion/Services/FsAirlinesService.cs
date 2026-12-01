@@ -254,8 +254,14 @@ public sealed partial class FsAirlinesService : IDisposable
                     _awaitedReports.Remove(a);
                     string line = FsaCompetition.OtherPilotReport(log.Data, report, a.flight.To, now);
                     Log.Info("fsairlines", "other pilot's report: " + line);
-                    // in flight a message (the chime and "airline news"), not a long speech over the flying
-                    if (Enabled && S.SpeakCompetitionNews && !AcarsNews(line)) Say(line);
+                    string? challenge = await ChallengeNewsAsync(log.Data, report);
+                    if (challenge != null) Log.Info("challenges", challenge);
+                    // in flight a message (the chime and "airline news"), not a long speech over the flying; a
+                    // completed challenge is said in its own words either way
+                    if (Enabled && S.SpeakCompetitionNews)
+                    {
+                        if (!AcarsNews(challenge == null ? line : $"{line} {challenge}", challenge)) Say(challenge == null ? line : $"{line} {challenge}");
+                    }
                 }
                 else if (now - a.endedUtc >= late)
                 {
@@ -1563,7 +1569,7 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         if (allowKept && KeptLogin() is { } kept)
         {
-            Pilot = kept; PilotIsKept = true; FsaWeight.Pounds = FsaWeight.IsPounds(kept.WeightUnit);
+            Pilot = kept; PilotIsKept = true; FsaWeight.AccountPounds = FsaWeight.IsPounds(kept.WeightUnit);
             Log.Info("fsairlines", "pilotLogin: SUCCESS (kept)");
             StateChanged?.Invoke(this, EventArgs.Empty);
             return new("SUCCESS", kept);
@@ -1572,7 +1578,7 @@ public sealed partial class FsAirlinesService : IDisposable
         // a pilot of another airline (or one whose application to this airline is not accepted yet) is not this airline's pilot
         if (r.Ok && r.Data!.VaId > 0 && r.Data.VaId != Credentials().vaId)
             return Refused(new("NOT MEMBER", null, NotMember));
-        if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.Pounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); _refused = null; }
+        if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.AccountPounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); _refused = null; }
         else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN" or "NOT VA MEMBER") return Refused(r with { Error = SignInRefused });
         StateChanged?.Invoke(this, EventArgs.Empty);
         return r;

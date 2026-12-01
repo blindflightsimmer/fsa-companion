@@ -15,6 +15,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
 - [Stand suggestions](#stand-suggestions)
+- [Challenges](#challenges)
 - [ACARS messages](#acars-messages)
 - [Destination weather](#destination-weather)
 - [On time](#on-time)
@@ -109,6 +110,7 @@ While the FSAirlines client runs, FSA Companion says *"FS Airlines client connec
 - any penalty the client shows, for example *"FS Airlines penalty: Hard landing."*;
 - *"End flight is available in the FS Airlines client."* once you can end the flight;
 - *"FS Airlines report uploaded."*, then the report itself: the rating and every penalty or event;
+- another pilot's report as their flight comes in, and, when it completed a challenge, for example *"Gus Pacleb has completed the Christmas Run challenge."* (see [Challenges](#challenges));
 - a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer on the Flight tab;
 - an ACARS message arriving: a short chime and its type only, for example *"ACARS: final load sheet, takeoff data and departure weather received."* or *"ACARS: landing report."* The message itself is in the ACARS list on the Flight tab: see [ACARS messages](#acars-messages).
 
@@ -159,7 +161,7 @@ The Flight tab follows your flight, so it always shows what to do next. It start
 
 #### No flight booked: booking
 
-The first thing below the status is **How do you want to book**. It has four choices: My SimBrief plan, Airline schedule, Charter and Where to fly next.
+The first thing below the status is **How do you want to book**. It has five choices: My SimBrief plan, Airline schedule, Charter, Where to fly next and Challenges.
 
 **Move me to an airport**, next to it, moves you anywhere without a flight or an aircraft in mind: type the airport's ICAO code, hear what the move costs, and answer Yes to move. If FS Airlines refuses the move, you hear why.
 
@@ -209,6 +211,8 @@ An aircraft below 95 percent condition says so in the aircraft lists, for exampl
 Before anything is paid for a scheduled flight, FSA Companion checks there is an aircraft free at the departure that the route allows. The order is always: your own move agreed (with its cost), then, if no aircraft is free there, an aircraft moved there (with its own price question), and only then your move and the booking, so nothing is paid for that is not used. A training flight with no training aircraft waiting says so and asks you to pick one with an aircraft waiting, or a manager to move one there, because pilots in training cannot move aircraft.
 
 **Charter** books a flight of your own. The Aircraft list fills in by itself with the airline's aircraft at your airport. If one of them is the same type as the aircraft loaded in the simulator, it is already selected. Otherwise nothing is selected and you choose one. **Refresh charter aircraft list** reads the list again and keeps your choice. Type the destination's ICAO code; the airport's name appears as you type when you have a navigation database. You can also limit the passengers or cargo. You hear a summary, including the aircraft's registration and type, and the charter is booked only when you say Yes. **Move an aircraft here** moves one of the airline's aircraft to your airport (with the transfer choice and its price, as above) and selects it in the list; pressing Book charter with nothing to charter offers the same.
+
+**Challenges** lists the airline's challenges and finds flights for them: see [Challenges](#challenges).
 
 It starts on My SimBrief plan when your SimBrief username is set, otherwise on Airline schedule. F5 refreshes it.
 
@@ -323,6 +327,7 @@ The Airline tab shows the airline's big hitters, from every pilot's flights. Cho
 - **The bank**: for airline managers, what the airline's bank did over the period, from its Finances page: how much it gained or lost, money in and out, then each kind (flight revenue, aircraft sold, A-checks, seat changes and so on). Pilots who cannot open the airline's finances do not see this part.
 - **Standings**: every pilot, by time in the air.
 - **Latest flights**: the airline's most recent flights, with the pilot, route, time, rating, what the flight earned the airline and landing rate.
+- **Challenges completed (running now)**: each challenge running now that someone in the airline has completed, with who and when, first first, for example *"Christmas Run (until 24 December): Gus Pacleb (3 December), Robin Kipp (9 December)."* The last line counts the challenges nobody has completed yet. See [Challenges](#challenges).
 
 ### The friendly competition
 
@@ -434,6 +439,25 @@ FS Airlines often fills an aircraft right up to its maximum zero fuel weight. Si
 
 SimBrief's passenger and empty weights are not FS Airlines', so even a matching plan's zero fuel weight differs a little. What matters is the aircraft in the simulator: the Ready list says when its zero fuel weight is more than 1,500 kilograms (or 5 percent) from the briefing's. Load the aircraft to the briefing's ZFW in its own loading tool, not to SimBrief's. An add-on aircraft often weighs more or less empty than the DOW FS Airlines counts for its type, and then even the booked load gives a different ZFW: the Ready list then says how much of the difference is the aircraft itself, whether your load matches the booking, and the payload that gives FS Airlines' figure.
 
+## Challenges
+
+The airline has challenges: things to fly for fun, alone or against the rest of the airline. Some come with the seasons, every year: a **Christmas Run** to Lapland in December, **Aurora Hunter** in the northern lights season, a **Ski Shuttle** to the mountains in winter, **Cherry Blossom Season** in spring, the **Greek Island Hopper** in summer, **Oktoberfest**, **The Count's Castle** in Transylvania at Halloween, and many more. Some renew every week or month: **Busy Week**, **Passport Stamps** (three countries in a week), **Butter Month**, **Red-Eye**, **Spotless Ten**. Others can be done any time and stay done: **Queen of the Skies** (fly a 747), **The Speedbird Route** (Heathrow to New York), **Tricky Approaches**, **High Places**, **The Nordic Five**, **European Capitals**, **Around the World**, **Feather** (a landing under 50 feet per minute) and **Century** (100 flights).
+
+**Finding them.** On the Flight tab, choose **Challenges** in **How do you want to book**. **Show** picks:
+
+- **Still to do**: the challenges running now that you have not completed (the standard);
+- **Completed by you**: those running now that you have;
+- **Coming up**: seasonal ones starting in the next 60 days, soonest first;
+- **All running now**.
+
+Each line gives the title, how hard it is (easy, medium, hard or epic), how long it runs (*"until 24 December, 5 days left"*, *"this week, until Sunday"*, *"any time"*), the task, and your progress, for example *"2 of 3."* Under the list, **Challenge** has the selected one in full: its story, the task, your progress (which places you have visited and which are left, the countries or continents, the hours flown), and who in the airline has completed it and when.
+
+**Flying one.** Press Enter on a challenge, or **Find flights for this challenge** (Alt+I). **Flights for this challenge** lists flights in the airline's schedule that count towards it: from where you are first, then with one connection from there (*"BVI1: Kastrup to Helsinki, then BVI2 on to Rovaniemi."*), then from other airports, nearest first, where you are offered the move to the departure first. For a challenge about different places, places you have already visited for it are left out. Press Enter or **Book this flight** (Alt+T): the booking goes just as from Where to fly next, with the aircraft choice, an aircraft moved there if need be, and SimBrief. When no scheduled flight goes there, **Charter to it** (Alt+O) opens a charter to the nearest place still to visit. Challenges about how you fly (a soft landing, a clean flight, a night departure) count with any flight.
+
+**How it is counted.** Everything comes from the airline's flight reports, the same ones the friendly competition reads, so nothing is posted anywhere and no extra requests are made: a flight counts when its report is in. When your report completes a challenge, the debrief's news starts with *"Challenge complete: Christmas Run."* When another pilot completes one, you hear it with their report, for example *"Gus Pacleb has completed the Christmas Run challenge."*; during a flight it comes as an ACARS company message. New challenges are not announced: look in the list when you like. Seasonal challenges count flights within their dates, weekly ones Monday to Sunday and monthly ones the calendar month (UTC). Others in the airline are counted from the airline's logbook, its last 2,000 flights.
+
+**New challenges** need no new version of FSA Companion: the list is kept on FSA Companion's GitHub page, and the app reads the latest copy at most twice a day.
+
 ## ACARS messages
 
 Airline pilots get their paperwork and reports by ACARS, a text link between the aircraft and the airline. FSA Companion does the same during your flight. Each message arrives in the **ACARS messages** list on the Flight tab, under the In flight list.
@@ -530,6 +554,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested**: on by default. Without it, stands are suggested from the navigation database alone.
 - **After a report is filed, open the flight debrief**: on by default. See [The flight debrief](#the-flight-debrief).
 - **When I book a scheduled flight from my SimBrief plan, update that flight's route and times in the airline schedule from the plan**: on by default, and it only does anything if your account may edit the schedule. See [Flight](#flight).
+- **Weights**: the unit for every weight FSA Companion shows or says, fuel, cargo, packages, the load sheet, the fuel checks and every ACARS message. **As my FS Airlines account** (the standard) uses the unit your account is set to on the FS Airlines website, the same as the client's own pages. **Kilograms** or **Pounds** always use that unit, whatever the account says.
 - **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 

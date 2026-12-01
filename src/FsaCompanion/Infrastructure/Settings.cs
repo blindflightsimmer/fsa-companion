@@ -76,6 +76,10 @@ public class UserSettings
     /// in the In flight view's ACARS list either way.</summary>
     public bool SpeakAcars { get; set; } = true;
 
+    /// <summary>The unit for every weight FSA Companion shows or says: "account" (the FS Airlines account's unit, the
+    /// same as the client's pages), "kg" or "lbs".</summary>
+    public string WeightUnit { get; set; } = "account";
+
     /// <summary>Play the ACARS chime when a message arrives that may be worth reading.</summary>
     public bool AcarsSound { get; set; } = true;
 
@@ -135,6 +139,7 @@ public static class SettingsManager
         {
             if (File.Exists(AppPaths.SettingsFile))
                 Current = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(AppPaths.SettingsFile)) ?? new UserSettings();
+            FsaCompanion.Services.FsaWeight.Preference = Current.WeightUnit;
         }
         catch (Exception ex)
         {
@@ -150,6 +155,7 @@ public static class SettingsManager
     public static void Replace(UserSettings settings)
     {
         Current = settings;
+        FsaCompanion.Services.FsaWeight.Preference = settings.WeightUnit;
         Save();
     }
 
