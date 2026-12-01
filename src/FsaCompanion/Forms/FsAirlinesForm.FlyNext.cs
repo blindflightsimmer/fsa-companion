@@ -15,9 +15,13 @@ public sealed partial class FsAirlinesForm
     private const int WhereNextKind = 3;
     private readonly FlowLayoutPanel _flyNextPanel = Section();
     private readonly TextBox _flyNextStatus = StatusBox("Where to fly next status");
+    private readonly ComboBox _flyNextShow = Combo("Show", 180);
     private readonly ComboBox _flyNextLength = Combo("How long", 160);
     private readonly DisplayListBox _flyNextList = List("Suggestions", 220);
     private List<FlyNextOption> _flyNext = new();
+    /// <summary>Show: Real-world routes. The list then holds these instead of the suggestions.</summary>
+    private List<RealWorldOption> _realWorldShown = new();
+    private bool RealWorldMode => _flyNextShow.SelectedIndex == 1;
     private bool _flyNextLoaded, _flyNextBusy, _flyNextAgain;
 
     private bool FlyNextShown => _bookKind.SelectedIndex == WhereNextKind;
@@ -28,6 +32,8 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(Heading("Status"));
         col.Controls.Add(_flyNextStatus);
         var row = Row();
+        row.Controls.Add(new Label { Text = "Show:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        row.Controls.Add(_flyNextShow);
         row.Controls.Add(new Label { Text = "How long:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         row.Controls.Add(_flyNextLength);
         col.Controls.Add(row);
@@ -44,6 +50,9 @@ public sealed partial class FsAirlinesForm
         _flyNextLength.Items.AddRange(new object[] { "Any length", "Up to 2 hours", "2 to 5 hours", "Over 5 hours" });
         _flyNextLength.SelectedIndex = 0;
         _flyNextLength.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
+        _flyNextShow.Items.AddRange(new object[] { "All suggestions", "Real-world routes" });
+        _flyNextShow.SelectedIndex = 0;
+        _flyNextShow.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
         _flyNextList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await FlySelectedSuggestionAsync(); } };
     }
 
@@ -100,6 +109,11 @@ public sealed partial class FsAirlinesForm
                 icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
                 icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying, trainee,
                 real == null ? null : (dep, arr) => real.TryGetValue(dep + ">" + arr, out var w) ? w : null);
+            if (RealWorldMode)
+            {
+                await ShowRealWorldListAsync(input, real != null, trainee == true, here);
+                return;
+            }
             var (options, lines) = await Task.Run(() =>
             {
                 var opts = FsaFlyNext.Suggest(input);
@@ -133,6 +147,45 @@ public sealed partial class FsAirlinesForm
         }
     }
 
+    /// <summary>Show: Real-world routes. Every scheduled flight from here that real airlines fly, busiest first, each
+    /// with the closest-type aircraft here or a note that one can be moved (FsaFlyNext.RealWorldList).</summary>
+    private async Task ShowRealWorldListAsync(FlyNextInput input, bool haveFile, bool trainee, string here)
+    {
+        var db = _svc.Airports;
+        _flyNext = new();
+        _flyNextLoaded = true;
+        if (trainee)
+        {
+            _realWorldShown = new();
+            _flyNextList.SetLines(new[] { "Real-world routes come after training: fly the training flights first (Show: All suggestions)." });
+            _flyNextStatus.Text = "In training: training flights first.";
+            return;
+        }
+        if (!haveFile)
+        {
+            _realWorldShown = new();
+            _flyNextList.SetLines(new[] { "The real-world routes could not be downloaded. Try New suggestions in a moment." });
+            _flyNextStatus.Text = "No real-world routes yet.";
+            return;
+        }
+        var (options, lines) = await Task.Run(() =>
+        {
+            var opts = FsaFlyNext.RealWorldList(input);
+            return (opts, opts.Select(o => FsaFlyNext.DescribeRealWorld(o, icao => FsAirlinesService.AirportName(db, icao))).ToList());
+        });
+        if (IsDisposed) return;
+        _realWorldShown = options;
+        if (lines.Count == 0) lines.Add($"No real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()} yet. The figures are refreshed every day; an airport may not have been read yet, or OpenSky may see few flights there.");
+        _flyNextList.SetLines(lines);
+        _flyNextList.AccessibleName = $"Real-world routes, {options.Count}";
+        if (options.Count > 0) _flyNextList.SelectedIndex = 0;
+        int noAircraft = options.Count(o => o.Aircraft == null);
+        _flyNextStatus.Text = options.Count == 0 ? $"No real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()}."
+            : $"{options.Count} real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()}, busiest first" +
+              (noAircraft > 0 ? $"; {noAircraft} with no aircraft of the airline here, which Fly this one offers to move" : "") +
+              ". Pick one and press Fly this one, or Enter.";
+    }
+
     private string LengthWords() => _flyNextLength.SelectedIndex switch
     {
         1 => ", up to 2 hours",
@@ -146,6 +199,15 @@ public sealed partial class FsAirlinesForm
     private async Task FlySelectedSuggestionAsync()
     {
         int i = _flyNextList.SelectedIndex;
+        if (RealWorldMode)
+        {
+            if (i < 0 || i >= _realWorldShown.Count) return;
+            var rw = _realWorldShown[i];
+            // the closest type to what really flies it: the aircraft here, else the type seen most (for a move)
+            if (await FlyRouteAsync(rw.Route, rw.Aircraft, "Real-world route", preferIcao: rw.Aircraft?.Icao ?? FsaRealWorldRoutes.TopType(rw.Real)))
+                Log.Info("flynext", $"booked real-world {rw.Route.Number} {rw.Route.Dep}-{rw.Route.Arr} ({rw.Real.Flights} flights)");
+            return;
+        }
         if (i < 0 || i >= _flyNext.Count) return;
         var o = _flyNext[i];
         if (await FlyRouteAsync(o.Route, o.Aircraft, "Where to fly next", training: o.Route.FlightType == 1))
@@ -157,8 +219,8 @@ public sealed partial class FsAirlinesForm
     /// gives its cost), the booking with this aircraft chosen in the aircraft list (any that can fly it is still
     /// offered), then the offer to plan it in SimBrief. Shared by Where to fly next and the training welcome.
     /// </summary>
-    private Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false) =>
-        FlyRouteCoreAsync(route, aircraft, title, training);
+    private Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false, string? preferIcao = null) =>
+        FlyRouteCoreAsync(route, aircraft, title, training, preferIcao);
 
     /// <summary>
     /// Everything a scheduled flight needs before it is booked, in the order that pays for nothing unused: is an
@@ -167,7 +229,7 @@ public sealed partial class FsAirlinesForm
     /// free (its own price question); only then the pilot's move. False when the pilot said No or something failed
     /// (already said). <paramref name="aircraft"/>: the one suggested, if any; returned: the one to book, if known.
     /// </summary>
-    private async Task<(bool ready, FsaAircraft? aircraft)> PrepareDepartureAsync(FsaRoute route, FsaAircraft? aircraft, string why, bool training = false)
+    private async Task<(bool ready, FsaAircraft? aircraft)> PrepareDepartureAsync(FsaRoute route, FsaAircraft? aircraft, string why, bool training = false, string? preferIcao = null)
     {
         bool Fits(FsaAircraft a) => a.FreeForBooking && FsaFlyNext.Allowed(route, a)
                                     && (!training || FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition);
@@ -187,7 +249,7 @@ public sealed partial class FsAirlinesForm
         if (answer is MoveAnswer.No or MoveAnswer.Failed) return (false, null);
         if (!aircraftThere)
         {
-            var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is free at {route.Dep} for {route.Number}.");
+            var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is free at {route.Dep} for {route.Number}.", preferIcao: preferIcao);
             if (arrived == null)
             {
                 if (!handled) SayResult($"No aircraft is free at {route.Dep} for {route.Number} right now.");
@@ -200,15 +262,15 @@ public sealed partial class FsAirlinesForm
         return (true, aircraft);
     }
 
-    private async Task<bool> FlyRouteCoreAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training)
+    private async Task<bool> FlyRouteCoreAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training, string? preferIcao)
     {
         try
         {
             if (!BookingOpen()) return false;
-            var (ready, there) = await PrepareDepartureAsync(route, aircraft, $"{route.Number} leaves from {route.Dep}.", training);
+            var (ready, there) = await PrepareDepartureAsync(route, aircraft, $"{route.Number} leaves from {route.Dep}.", training, preferIcao ?? aircraft?.Icao);
             if (!ready) return false;
             aircraft = there ?? aircraft;
-            if (!await BookRouteAsync(route, aircraft?.Icao, aircraft?.Id, trainingAircraftOnly: training)) return false;
+            if (!await BookRouteAsync(route, aircraft?.Icao ?? preferIcao, aircraft?.Id, trainingAircraftOnly: training)) return false;
             if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 await PlanInSimBriefAsync();

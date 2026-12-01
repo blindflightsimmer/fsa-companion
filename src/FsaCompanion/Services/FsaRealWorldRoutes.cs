@@ -66,6 +66,27 @@ public static class FsaRealWorldRoutes
         };
     }
 
+    /// <summary>
+    /// How close an aircraft type is to the ones wanted, lower is closer: 0 the same type as the first wanted, 1 the same
+    /// family as it (an A321 for an A320neo), then the same for each later wanted type, and the rest last. For
+    /// ordering the aircraft lists so the pilot starts on the nearest match.
+    /// </summary>
+    public static int Closeness(string icao, params string?[] wanted)
+    {
+        int rank = 0;
+        foreach (var w in wanted)
+        {
+            if (string.IsNullOrWhiteSpace(w)) continue;
+            if (string.Equals(icao.Trim(), w.Trim(), StringComparison.OrdinalIgnoreCase)) return rank;
+            if (Family(icao) == Family(w)) return rank + 1;
+            rank += 2;
+        }
+        return int.MaxValue;
+    }
+
+    /// <summary>The type seen most on the route, or null.</summary>
+    public static string? TopType(FsaRealWorldRoute r) => r.Types.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key).FirstOrDefault();
+
     /// <summary>The airline's aircraft type flies this route in the real world (same family as one seen on it).</summary>
     public static bool FlownBy(FsaRealWorldRoute r, string fleetIcao) =>
         r.Types.Keys.Any(t => Family(t) == Family(fleetIcao));
@@ -88,7 +109,7 @@ public static class FsaRealWorldRoutes
     {
         string when = DateTime.TryParse(r.Day, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
             ? " on " + d.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) : "";
-        string times = r.Flights == 1 ? "once" : $"{r.Flights} times";
+        string times = r.Flights switch { 1 => "once", 2 => "twice", _ => $"{r.Flights} times" };
         string types = TypesText(r);
         return $"Flown {times}{when} in the real world{(types.Length > 0 ? ", " + types : "")}.";
     }

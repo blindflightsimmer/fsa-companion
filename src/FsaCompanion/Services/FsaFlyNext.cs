@@ -35,6 +35,10 @@ public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
 public sealed record FlyNextOption(FsaRoute Route, FsaAircraft Aircraft, List<FlyNextReason> Reasons, bool NeedsMove,
     double EstimatedEarned, int Minutes, double DistanceNm);
 
+/// <summary>One line of Where to fly next's Real-world routes list: a scheduled flight from here that real airlines fly,
+/// and the airline's free aircraft here of the closest type, or null when none here can fly it (one can be moved).</summary>
+public sealed record RealWorldOption(FsaRoute Route, FsaAircraft? Aircraft, FsaRealWorldRoute Real, int Minutes, double DistanceNm);
+
 /// <summary>What the suggestions are worked out from: the airline's data FSA Companion already keeps.</summary>
 public sealed record FlyNextInput(
     string PilotLocation,
@@ -104,6 +108,48 @@ public static class FsaFlyNext
 
     /// <summary>Block time from distance: 440 knots over the distance plus 25 minutes of taxi, climb and descent.</summary>
     public static int MinutesFor(double distanceNm) => distanceNm <= 0 ? 0 : (int)Math.Round(distanceNm / 440 * 60 + 25);
+
+    /// <summary>
+    /// Where to fly next's Real-world routes list: EVERY scheduled flight from the pilot's airport, operating today and
+    /// free to book, that real airlines fly (<see cref="FlyNextInput.RealWorld"/>), busiest first, within the length
+    /// asked. Each with the airline's free aircraft here of the closest type to what really flies it (exact type, then
+    /// family, then any that can fly it), best condition first; none when none here can, so Fly this one offers a move.
+    /// </summary>
+    public static List<RealWorldOption> RealWorldList(FlyNextInput x)
+    {
+        var list = new List<RealWorldOption>();
+        if (x.RealWorld == null) return list;
+        string here = x.PilotLocation.Trim().ToUpperInvariant();
+        char today = (char)('0' + ((int)x.NowUtc.DayOfWeek == 0 ? 7 : (int)x.NowUtc.DayOfWeek));
+        var booked = new HashSet<string>(x.BookedNow ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        var herePos = x.Position?.Invoke(here);
+        var parked = x.Fleet.Where(a => a.FreeForBooking && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var r in x.Routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && r.State == 0
+                                              && (r.Days.Length == 0 || r.Days.Contains(today)) && !booked.Contains(r.Number)))
+        {
+            if (x.RealWorld(r.Dep, r.Arr) is not { } w) continue;
+            double nm = herePos is { } p1 && x.Position?.Invoke(r.Arr) is { } p2 ? FlightDebrief.Metres(p1.lat, p1.lon, p2.lat, p2.lon) / 1852 : 0;
+            int minutes = nm > 0 ? MinutesFor(nm) : r.DurationMinutes;
+            if (x.MinMinutes > 0 && (minutes == 0 || minutes < x.MinMinutes)) continue;
+            if (x.MaxMinutes > 0 && (minutes == 0 || minutes > x.MaxMinutes)) continue;
+            string?[] wanted = w.Types.OrderByDescending(kv => kv.Value).Select(kv => (string?)kv.Key).ToArray();
+            var ac = parked.Where(a => Allowed(r, a) && FsaAircraftRange.CanFly(a.Icao, nm))
+                .OrderBy(a => FsaRealWorldRoutes.Closeness(a.Icao, wanted)).ThenByDescending(a => a.Condition).FirstOrDefault();
+            list.Add(new RealWorldOption(r, ac, w, minutes, nm));
+        }
+        return list.OrderByDescending(o => o.Real.Flights).ThenBy(o => o.Route.Number, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>"BVI0949 to Heathrow, about 1 hour 35 minutes. Flown 10 times on 30 November in the real world, mostly
+    /// A320 family. Aircraft here: G-ABCD, A320neo, one of the types that flies it."</summary>
+    public static string DescribeRealWorld(RealWorldOption o, Func<string, string> airportName)
+    {
+        string length = o.Minutes > 0 ? $", about {FsaOnTime.Span(o.Minutes)}" : "";
+        string aircraft = o.Aircraft is { } a
+            ? $" Aircraft here: {a.Registration}, {FsaLiveTracker.ShortTypeName(a.Icao)}{(FsaRealWorldRoutes.FlownBy(o.Real, a.Icao) ? ", one of the types that flies it" : "")}."
+            : " None of the airline's aircraft here can fly it: Fly this one offers to move one here.";
+        return $"{o.Route.Number} to {airportName(o.Route.Arr)}{length}. {FsaRealWorldRoutes.Describe(o.Real)}{aircraft}";
+    }
 
     public static List<FlyNextOption> Suggest(FlyNextInput x)
     {

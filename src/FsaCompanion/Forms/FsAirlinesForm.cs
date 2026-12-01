@@ -1373,11 +1373,29 @@ public sealed partial class FsAirlinesForm : Form
         }
         if (_svc.HasLogin) await _svc.TypesAsync();
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
-        using var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft",
-            aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}, fuel {FsaWeight.Text(a.FuelKg)}")).ToList(),
-            "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao));
-        if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) { if (lead.Length > 0) SayResult(lead + "Not booked."); return false; }
-        var ac = aircraft[pick.ChosenIndex];
+        FsaAircraft ac;
+        while (true)
+        {
+            // the last choice moves another of the airline's aircraft here (its cost asked first), then the list comes
+            // back with that aircraft chosen; not for training flights (pilots in training cannot move aircraft)
+            var items = aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}, fuel {FsaWeight.Text(a.FuelKg)}")).ToList();
+            if (!trainingAircraftOnly) items.Add($"Move another of the airline's aircraft to {route.Dep} (you hear the cost first)");
+            int chosen;
+            using (var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft", items, "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao)))
+            {
+                if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) { if (lead.Length > 0) SayResult(lead + "Not booked."); return false; }
+                chosen = pick.ChosenIndex;
+            }
+            if (chosen < aircraft.Count) { ac = aircraft[chosen]; break; }
+            var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"Move an aircraft to {route.Dep} for {route.Number}.",
+                preferIcao: preferIcao ?? aircraft.FirstOrDefault()?.Icao, ask: false);
+            if (arrived == null) { if (!handled) SayResult($"None of the airline's other free aircraft can fly {route.Number}."); continue; }
+            using (FsaCallGate.Fresh()) acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
+            if (acs.Ok && acs.Data is { Count: > 0 } fresh)
+                aircraft = fresh.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
+            if (aircraft.All(a => a.Id != arrived.Id)) aircraft = aircraft.Append(arrived).ToList();   // FS Airlines may take a moment to list it
+            preferAircraftId = arrived.Id;
+        }
         var r = await _svc.PilotCallAsync(p => _svc.Api.BookFlightAsync(p, route.Id, ac.Id));
         if (r.Ok)
         {
@@ -1392,15 +1410,18 @@ public sealed partial class FsAirlinesForm : Form
         return false;
     }
 
-    /// <summary>Where the aircraft list starts: the aircraft asked for, else the first of the preferred type, else
-    /// the simulator's type, else the top.</summary>
+    /// <summary>Where the aircraft list starts: the aircraft asked for, else the closest to the preferred type (the
+    /// same type, then the same family: an A321 for an A320neo), else the closest to the simulator's, else the top.</summary>
     private int PreferredAircraftIndex(List<FsaAircraft> aircraft, int? id, string? icao)
     {
         if (id is int want && aircraft.FindIndex(a => a.Id == want) is var i and >= 0) return i;
-        foreach (var type in new[] { icao, _svc.SimAircraftIcao })
-            if (!string.IsNullOrWhiteSpace(type) && aircraft.FindIndex(a => string.Equals(a.Icao, type, StringComparison.OrdinalIgnoreCase)) is var j and >= 0)
-                return j;
-        return 0;
+        int best = 0, bestRank = int.MaxValue;
+        for (int k = 0; k < aircraft.Count; k++)
+        {
+            int rank = FsaRealWorldRoutes.Closeness(aircraft[k].Icao, icao, _svc.SimAircraftIcao);
+            if (rank < bestRank) { best = k; bestRank = rank; }
+        }
+        return best;
     }
 
     /// <param name="speak">True when the pilot pressed Refresh: the result is spoken. A load that comes with the

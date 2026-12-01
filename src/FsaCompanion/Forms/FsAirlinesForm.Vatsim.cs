@@ -364,8 +364,10 @@ public sealed partial class FsAirlinesForm
     /// aircraft list). Handled is true once the pilot was asked (nothing more to say); Arrived is the aircraft when it is
     /// now at <paramref name="at"/>, so the booking can go on with it.
     /// </summary>
+    /// <param name="preferIcao">The type wanted: the closest types are listed first (same type, then family), then the nearest.</param>
+    /// <param name="ask">False when the pilot already chose to move one (the aircraft list's last choice): no Yes/No first.</param>
     private async Task<(bool handled, FsaAircraft? arrived)> OfferAircraftMoveAsync(string at, FsaRoute? route, string? to, string lead,
-        Func<FsaAircraft, bool>? only = null)
+        Func<FsaAircraft, bool>? only = null, string? preferIcao = null, bool ask = true)
     {
         var fleet = await _svc.FleetListAsync();
         if (fleet == null) { SayResult($"{lead} The airline's aircraft list could not be read, so no aircraft could be offered to move. Try again in a moment."); return (true, null); }
@@ -374,9 +376,9 @@ public sealed partial class FsAirlinesForm
         double trip = here != null && to != null && db!.GetAirport(to) is { } dest ? FlightDebrief.Metres(here.Latitude, here.Longitude, dest.Latitude, dest.Longitude) / 1852 : 0;
         var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)) && (only == null || only(a)))
             .Select(a => (a, nm: here != null && db!.GetAirport(a.Location) is { } p ? FlightDebrief.Metres(p.Latitude, p.Longitude, here.Latitude, here.Longitude) / 1852 : double.MaxValue))
-            .OrderBy(x => x.nm).Take(30).ToList();
+            .OrderBy(x => FsaRealWorldRoutes.Closeness(x.a.Icao, preferIcao, _svc.SimAircraftIcao)).ThenBy(x => x.nm).Take(30).ToList();
         if (candidates.Count == 0) return (false, null);
-        if (MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}? You will hear the cost before anything is paid.", "FS Airlines",
+        if (ask && MessageBox.Show(this, $"{lead} Move one of the airline's aircraft to {at}? You will hear the cost before anything is paid.", "FS Airlines",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return (true, null);
         FsaAircraft ac;
