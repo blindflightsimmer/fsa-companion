@@ -456,7 +456,9 @@ Each line gives the title, how hard it is (easy, medium, hard or epic), how long
 
 **How it is counted.** Everything comes from the airline's flight reports, the same ones the friendly competition reads, so nothing is posted anywhere and no extra requests are made: a flight counts when its report is in. When your report completes a challenge, the debrief's news starts with *"Challenge complete: Christmas Run."* When another pilot completes one, you hear it with their report, for example *"Gus Pacleb has completed the Christmas Run challenge."*; during a flight it comes as an ACARS company message. New challenges are not announced: look in the list when you like. Seasonal challenges count flights within their dates, weekly ones Monday to Sunday and monthly ones the calendar month (UTC). Others in the airline are counted from the airline's logbook, its last 2,000 flights.
 
-**Every airport** a challenge sends you to has an ILS with a glideslope and a runway of at least 6,000 feet, so each one can be flown by ear and fits an airliner.
+**Every airport** a challenge sends you to has a proper ILS (a CAT I, II or III ILS with a glide slope, never a localizer alone or an offset IGS), so each one can be flown by ear. A few have short runways, under 6,000 feet, such as London City and Vagar: the challenge says so, and so does each flight there, because only small aircraft such as the 737-600, A318, A319, A220 or E-jets fit.
+
+**The great long hauls** are each a single nonstop flight: **Project Sunrise** (Sydney to London or New York), **The Longest Flight in the World** (Singapore to New York), **The Kangaroo Route** (Perth to London), **Kia Ora, New York** (Auckland to New York), **Desert to Down Under** (Doha or Dubai to Auckland), **Texas to Melbourne**, **Over the Pole** (Hong Kong to New York), **Africa to America** (Johannesburg to Atlanta), **Barbados by Concorde** (Heathrow to Barbados) and **Seventeen Hours** (any flight that long).
 
 **New challenges** need no new version of FSA Companion: the list is kept on FSA Companion's GitHub page, and the app reads the latest copy at most twice a day.
 

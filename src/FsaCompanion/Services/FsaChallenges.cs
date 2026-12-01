@@ -66,6 +66,15 @@ public sealed class FsaChallenge
     public string Period { get; set; } = "always";
     public FsaSeason? Season { get; set; }
     public FsaChallengeGoal Goal { get; set; } = new();
+    /// <summary>Airports in the goal with short runways (under 6,000 feet): only small aircraft fit.</summary>
+    public string[]? SmallOnly { get; set; }
+
+    /// <summary>The note for the short-runway airports, or null with none.</summary>
+    public string? SmallOnlyNote(Func<string, string> name) => SmallOnly is { Length: > 0 } s
+        ? $"Short runway{(s.Length == 1 ? "" : "s")}, only for small aircraft such as the 737-600, A318, A319, A220 or E-jets: {string.Join(", ", s.Select(name))}."
+        : null;
+
+    public bool IsSmallOnly(string icao) => SmallOnly?.Contains(icao, StringComparer.OrdinalIgnoreCase) == true;
 }
 
 /// <summary>How far a pilot is with a challenge in its current window.</summary>
@@ -441,8 +450,9 @@ public static class FsaChallenges
         var fits = routes.Where(r => RouteFits(g, r, Dist(r)) && New(r)).ToList();
         var list = new List<FsaChallengeOption>();
         string here = (location ?? "").ToUpperInvariant();
+        string Small(FsaRoute r) => c.IsSmallOnly(r.Arr) ? " Short runway: small aircraft only." : "";
         foreach (var r in fits.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase)))
-            list.Add(new FsaChallengeOption(r, null, $"{r.Number}: {name(r.Dep)} to {name(r.Arr)}, from where you are."));
+            list.Add(new FsaChallengeOption(r, null, $"{r.Number}: {name(r.Dep)} to {name(r.Arr)}, from where you are.{Small(r)}"));
         if (here.Length == 4 && IsAboutPlaces(g))
         {
             var starts = fits.Select(r => r.Dep.ToUpperInvariant()).ToHashSet();
@@ -450,7 +460,7 @@ public static class FsaChallenges
             {
                 var then = fits.FirstOrDefault(r => r.Dep.Equals(first.Arr, StringComparison.OrdinalIgnoreCase));
                 if (then != null && list.All(o => o.Route.Id != first.Id))
-                    list.Add(new FsaChallengeOption(first, then, $"{first.Number}: {name(first.Dep)} to {name(first.Arr)}, then {then.Number} on to {name(then.Arr)}."));
+                    list.Add(new FsaChallengeOption(first, then, $"{first.Number}: {name(first.Dep)} to {name(first.Arr)}, then {then.Number} on to {name(then.Arr)}.{Small(then)}"));
             }
         }
         var origin = here.Length == 4 ? position(here) : null;
@@ -458,7 +468,7 @@ public static class FsaChallenges
                      .OrderBy(r => origin is { } o && position(r.Dep) is { } d ? FsaFuelCheck.Nm(o.lat, o.lon, d.lat, d.lon) : double.MaxValue))
         {
             if (list.Count >= max) break;
-            list.Add(new FsaChallengeOption(r, null, $"{r.Number}: {name(r.Dep)} to {name(r.Arr)}, leaving from {name(r.Dep)} (you are moved there first)."));
+            list.Add(new FsaChallengeOption(r, null, $"{r.Number}: {name(r.Dep)} to {name(r.Arr)}, leaving from {name(r.Dep)} (you are moved there first).{Small(r)}"));
         }
         return list.Take(max).ToList();
     }

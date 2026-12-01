@@ -138,6 +138,7 @@ public sealed partial class FsAirlinesForm
         }
         var now = DateTime.UtcNow;
         var l = new List<string> { $"{c.Title}. {Capital(c.Difficulty)}, {FsaChallenges.WhenWords(c, now)}.", c.Story, $"Task: {c.Task}" };
+        if (c.SmallOnlyNote(AirportLabel) is { } small) l.Add(small);
         if (FsaChallenges.Window(c, now) != null)
         {
             if (_challengeProgress.TryGetValue(c.Id, out var p)) l.AddRange(p.Lines);
