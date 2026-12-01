@@ -1,0 +1,67 @@
+# Every night: the previous day's real-world departures (OpenSky Network) for a share of BVI's airports, published
+# as realworld-routes.json on the realworld-data branch, which FSA Companion downloads for Where to fly next.
+# Needs the repository secrets OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET (an OpenSky API client) and FSA_API_KEY
+# (already set for releases). Without the OpenSky ones it does nothing.
+name: Real-world routes
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Last night's file
+        run: |
+          mkdir -p data
+          if git fetch --depth 1 origin realworld-data 2>/dev/null; then
+            git show FETCH_HEAD:realworld-routes.json > data/previous.json || echo '{}' > data/previous.json
+          else
+            echo '{}' > data/previous.json
+          fi
+
+      - name: Month
+        id: month
+        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Aircraft database (kept a month)
+        uses: actions/cache@v4
+        with:
+          path: aircraftDatabase.csv
+          key: aircraftdb-${{ steps.month.outputs.m }}
+
+      - name: Build
+        id: build
+        env:
+          OPENSKY_CLIENT_ID: ${{ secrets.OPENSKY_CLIENT_ID }}
+          OPENSKY_CLIENT_SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}
+          FSA_API_KEY: ${{ secrets.FSA_API_KEY }}
+          PREVIOUS: data/previous.json
+          OUT: out/realworld-routes.json
+          AIRCRAFT_DB: aircraftDatabase.csv
+        run: |
+          set +e
+          python3 tools/realworld/build_routes.py
+          code=$?
+          if [ $code -eq 2 ]; then echo "publish=no" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ $code -ne 0 ]; then exit $code; fi
+          echo "publish=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: steps.build.outputs.publish == 'yes'
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b realworld-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add realworld-routes.json
+          git commit -q -m "Real-world routes $(date -u +%Y-%m-%d)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" realworld-data
