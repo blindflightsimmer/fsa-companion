@@ -605,6 +605,27 @@ public class FsAirlinesReadyCheckTests
     }
 
     [Fact]
+    public void The_brief_says_what_to_load_the_fuel_the_times_and_the_stand()
+    {
+        var page = FsaBriefingParser.Parse(BookingPage.Replace("<tr><th>Baggage</th>", "<tr><th>Estimated fuel</th><td>9,860 kg</td></tr><tr><th>Baggage</th>"));
+        var plan = SimBriefPlans.Parse("""
+        { "fetch": { "status": "Success" }, "params": { "units": "kgs" },
+          "origin": { "icao_code": "EGLL" }, "destination": { "icao_code": "GCRR" },
+          "fuel": { "plan_ramp": "13400" },
+          "times": { "est_out": "2026-12-01T11:45:00Z", "est_off": "2026-12-01T12:05:00Z", "est_on": "2026-12-01T15:44:00Z", "est_in": "2026-12-01T15:52:00Z" } }
+        """).plan!;
+        var lines = FsaPreflightBrief.Lines(page, plan, Bvi0090(), new DateTime(2026, 12, 1, 11, 30, 0, DateTimeKind.Utc));
+        Assert.Equal(new[]
+        {
+            "Load sheet: 152 passengers, 3,800 kg of bags, 5,475 kg of cargo and packages. Load the aircraft to a zero fuel weight of 62,732 kg.",
+            "Fuel: your SimBrief plan carries 13,400 kg; FS Airlines estimates 9,860 kg.",
+            "Planned off blocks 11:45 UTC, in 15 minutes; on blocks 15:52 UTC (your SimBrief plan).",
+        }, lines);
+        // a plan for other airports gives neither fuel nor times; no briefing, no load sheet
+        Assert.Empty(FsaPreflightBrief.Lines(null, plan with { Origin = "EIDW" }, Bvi0090(), DateTime.UtcNow));
+    }
+
+    [Fact]
     public void Small_zfw_differences_are_fine() =>
         Assert.Empty(FsaReadyCheck.Evaluate(Ok() with { SimZfwKg = 65500 }));   // 1,200 kg off: inside the tolerance
 

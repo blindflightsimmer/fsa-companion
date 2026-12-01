@@ -295,6 +295,8 @@ public sealed partial class FsAirlinesForm
         }
         var lines = new List<string>();
         int toCheck = 0;
+        // where to be comes first: the departure stand leads the list
+        if (_svc.Stands.DepartureLine is { Length: > 0 } stand) lines.Add(stand);
         if (_svc.Pilot is { Location.Length: > 0 } p && !Same(p.Location, b.Dep))
         {
             lines.Add($"FS Airlines has you at {p.Location}; the flight departs {b.Dep}.");
@@ -326,6 +328,8 @@ public sealed partial class FsAirlinesForm
             }
         }
         lines.Add(_svc.ClientRunning ? "The FS Airlines client is open." : "The FS Airlines client is not open yet.");
+        // the brief: what the flight is, after what is wrong with it (load, fuel, times, stand)
+        lines.AddRange(FsaPreflightBrief.Lines(_briefing, _readyPlan, b, DateTime.UtcNow));
         if (IsDisposed || _svc.Booked != b) return;
         _readyList.SetLines(lines);
         _readyList.AccessibleName = toCheck == 0 ? "Ready list, nothing to fix" : $"Ready list, {toCheck} to check";

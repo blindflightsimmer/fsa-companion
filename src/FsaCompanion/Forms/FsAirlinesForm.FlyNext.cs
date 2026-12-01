@@ -94,9 +94,12 @@ public sealed partial class FsAirlinesForm
             // the navigation database is asked about every airport involved: off the window's thread
             // the rank only matters to a pilot who might still be training (no flights, or only training flights)
             bool? trainee = FsaTraining.Progress(history, routes).NeedsTraining ? await _svc.IsTraineeRankAsync() : null;
+            // real-world routes (the nightly file on GitHub; none of FS Airlines' allowance): null when there is none yet
+            var real = await _svc.RealWorldRoutesAsync();
             var input = new FlyNextInput(here, routes, fleet, log ?? new List<FsaAirlineFlight>(), history, DateTime.UtcNow,
                 icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
-                icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying, trainee);
+                icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying, trainee,
+                real == null ? null : (dep, arr) => real.TryGetValue(dep + ">" + arr, out var w) ? w : null);
             var (options, lines) = await Task.Run(() =>
             {
                 var opts = FsaFlyNext.Suggest(input);

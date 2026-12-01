@@ -4,7 +4,7 @@ namespace FsaCompanion.Services;
 
 /// <summary>Why a flight is suggested.</summary>
 public enum FlyNextKind { MoneyMaker, SomewhereNew, LonelyAircraft, HomesickAircraft, Favourite, LongHaulChallenge, LandingChallenge, RaceChallenge,
-    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training }
+    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training, RealWorld }
 
 /// <summary>One reason: its kind, a light first line, then the facts behind it.</summary>
 public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
@@ -24,6 +24,7 @@ public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
         FlyNextKind.FlyTogether => "Fly together",
         FlyNextKind.ChangeOfScenery => "Change of scenery",
         FlyNextKind.Training => "Training flight",
+        FlyNextKind.RealWorld => "Real-world route",
         _ => "",
     };
 
@@ -49,7 +50,8 @@ public sealed record FlyNextInput(
     int MinMinutes = 0,
     IReadOnlyCollection<string>? BookedNow = null,
     IReadOnlyList<(string pilot, string arr)>? FlyingNow = null,
-    bool? TraineeRank = null);
+    bool? TraineeRank = null,
+    Func<string, string, FsaRealWorldRoute?>? RealWorld = null);
 
 /// <summary>
 /// Pure: "Where to fly next" — a short list of scheduled flights worth flying now, each with an aircraft and the
@@ -96,7 +98,7 @@ public sealed record FlyNextInput(
 public static class FsaFlyNext
 {
     public const int MaxOptions = 8, MaxElsewhere = 4, SceneryMax = 2, HubsConsidered = 6, MinRouteFlights = 2, LonelyDays = 7, AwayDays = 3, BaseMinFlights = 3, FavouriteMin = 4,
-        FavouriteOf = 10, LongHaulMinMinutes = 360, HardLandingFpm = 250, LandingMinFlights = 5, RaceMinFlights = 3, MinCondition = 60,
+        RealWorldOffers = 2, FavouriteOf = 10, LongHaulMinMinutes = 360, HardLandingFpm = 250, LandingMinFlights = 5, RaceMinFlights = 3, MinCondition = 60,
         PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5;
     public const double BaseMinShare = 0.4;
 
@@ -216,6 +218,22 @@ public static class FsaFlyNext
                     $"Flights on this route earned the airline about {Money(avg.avg)} on average over {avg.n} flights in the log, about {Money(PerHour(r, a))} for every hour flown.")
                 : new(FlyNextKind.MoneyMaker, "a good earner for the time it takes.",
                     $"About {Money(Estimate(r, a))}, about {Money(PerHour(r, a))} an hour, judged from its distance and what the airline's {FsaLiveTracker.ShortTypeName(a.Icao)} flights earn per mile."));
+
+        // ---- real-world routes: the airline's flights from here that real airlines fly too (FsaRealWorldRoutes), the
+        // busiest first, each with an aircraft of a type seen on it where one is here ----
+        if (x.RealWorld != null)
+        {
+            int real = 0;
+            foreach (var (r, any, w) in fromHere.Select(p => (p.r, p.a, w: x.RealWorld(p.r.Dep, p.r.Arr))).Where(p => p.w != null)
+                         .OrderByDescending(p => p.w!.Flights).Select(p => (p.r, p.a, p.w!)))
+            {
+                var a = AircraftFor(r, ac => FsaRealWorldRoutes.FlownBy(w, ac.Icao)) ?? any;
+                string typeNote = FsaRealWorldRoutes.FlownBy(w, a.Icao)
+                    ? $" The {FsaLiveTracker.ShortTypeName(a.Icao)} here is one of the types that flies it." : "";
+                if (Offer(r, a, new(FlyNextKind.RealWorld, "fly it the way the real airlines do.", FsaRealWorldRoutes.Describe(w) + typeNote))
+                    && ++real >= RealWorldOffers) break;
+            }
+        }
 
         // ---- somewhere new ----
         int fresh = 0;

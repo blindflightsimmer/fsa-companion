@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.21.0 - 1 December 2026
+- New, Where to fly next: Real-world route. The airline's flights from where you are that real airlines fly too, with how often and on which types ("Flown 9 times on 30 November in the real world, mostly A320 family and 737."), and an aircraft of a type that flies it where there is one. No airline is named. The figures come from the OpenSky Network, refreshed every night.
+- New: the Ready list starts with your departure stand and ends with a brief of the flight: the load sheet with the zero fuel weight to load to, the fuel, and your planned off-blocks and on-blocks times.
+
 ## 1.20.0 - 1 December 2026
 - The schedule lists show each flight's flight time instead of the schedule's clock times, which only confused: you fly a booking whenever you like. Where FS Airlines' times are impossible for the distance (about half of BVI's schedule, many with the 50-minute "09:30 to 10:20" default on long flights), the flight time is estimated from the distance and says "about", and the flight length filter uses it. SimBrief gets the estimated arrival instead of an impossible one.
 - New: your on-time record. Every flight with a SimBrief plan is kept on this computer: the debrief says how you are doing ("That is 3 on-time arrivals in a row, and 8 of your last 10."), and My career on the Logbook tab lists your on-time share, average arrival, streak and the flight closest to its plan.

@@ -99,7 +99,8 @@ public class FsaFlyNextTests
         string dump = string.Join(" | ", opts.Select(o => FsaFlyNext.Describe(o)));
         // every kind but Keep your streak (this pilot flew yesterday, so the week is already counted)
         // every kind but Keep your streak (this pilot flew yesterday) and Training (this pilot has flown)
-        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training)))
+        // real-world routes need the nightly file: FsaRealWorldRoutesTests covers them
+        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training or FlyNextKind.RealWorld)))
             Assert.True(k.ContainsKey(kind), $"{kind} missing: {dump}");
         Assert.Equal("EDDF", k[FlyNextKind.ChangeOfScenery].Route.Dep);
         Assert.DoesNotContain(opts, o => o.Aircraft.Registration == "N752BK");

@@ -18,6 +18,9 @@ public sealed record SimBriefPlan(
     /// <summary>"BVI2DW": the airline code and the flight number together, or empty.</summary>
     public string Callsign => (Airline + FlightNumber).Trim();
 
+    /// <summary>The fuel the plan has on board at the gate (SimBrief's plan_ramp), kilograms; 0 when not given.</summary>
+    public double RampFuelKg { get; init; }
+
     /// <summary>SimBrief trimmed the cargo to keep the aircraft within its maximum zero fuel weight.</summary>
     public bool LimitedByMzfw { get; init; }
 
@@ -105,7 +108,9 @@ public static class SimBriefPlans
             // "PAYLOAD/CARGO LIMITED BY MZFW"): the plan's ZFW then sits on the maximum
             double estZfw = Num(weights, "est_zfw"), maxZfw = Num(weights, "max_zfw");
             bool atMzfw = maxZfw > 0 && estZfw >= maxZfw - (lbs ? 100 : 50);
-            return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw }, null);
+            double ramp = Num(Obj(root, "fuel"), "plan_ramp");
+            return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
+                                RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp) }, null);
         }
     }
 
