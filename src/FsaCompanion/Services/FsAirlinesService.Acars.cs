@@ -124,6 +124,9 @@ public sealed partial class FsAirlinesService
     public double AcarsArrivalPointNm()
     {
         if (_lastPhase is "Descent" or "Approach") return double.MaxValue;
+        // never in the climb-out: a flight under 200 nm is inside the arrival point the moment it lifts off, and the
+        // take-off and early climb are the busiest minutes of the flight. From 10,000 feet, or once in cruise
+        if (_lastPhase is "Take-off" or "Climb" && LastFrame is { } f && f.IndicatedAltitudeFt < 10_000) return -1;
         return Math.Max(StandAdvisor.ArrivalPickNm, (_acarsPlan?.TodToGoNm ?? 0) + 30);
     }
 
