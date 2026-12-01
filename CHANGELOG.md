@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.24.2 - 1 December 2026
+- New: Fly this challenge (Enter, or Alt+L, on a challenge) takes you through it step by step: where from (where you are, or an airport you type), where to (a route challenge's routes, the places still to visit with whether a scheduled flight goes there, or an airport you type for a country or continent challenge), then the scheduled flight, or a charter or a new schedule route when there is none. You are moved to your departure, and an aircraft moved there when none is free, each with the cost first; the aircraft list starts on a type the challenge needs.
+- Challenges read your flights again after each flight, so a place you have just flown to counts and is not offered again.
+- Find flights for a challenge with several places gives a suggested order through them, saying where a charter is needed.
+- VATSIM events: each scheduled flight says whether you would land (or leave) during the event, before it starts or after it ends, and the ones that fit come first.
+
 ## 1.24.1 - 1 December 2026
 - New challenges, the real world's great long hauls, each one nonstop flight: Project Sunrise (Sydney to London or New York), The Longest Flight in the World (Singapore to New York), The Kangaroo Route (Perth to London), Kia Ora New York, Desert to Down Under, Texas to Melbourne, Over the Pole, Africa to America, Barbados by Concorde and Seventeen Hours. 83 challenges in all.
 - Every challenge airport has a proper ILS: Lugano and Sion are gone (their approaches are offset IGS approaches that end in a visual turn), and so is Gibraltar.

@@ -259,6 +259,8 @@ public sealed partial class FsAirlinesForm : Form
         _inFlightHeading.Visible = _inFlightList.Visible = on;
         SetAcarsVisible(on);
         if (on) RenderAcars();
+        // back from a flight to the challenges: their progress read again, so the place just flown to counts
+        else if (ChallengesShown && _challengesLoaded && _challengesReadAt < _svc.LastReportFiledUtc) _ = SafelyAsync(() => LoadChallengesAsync());
         _controlsHeading.Text = on ? "Flight actions" : "Controls on this page";
         return focusLost;
     }

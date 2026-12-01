@@ -218,6 +218,30 @@ public static class VatsimTraffic
 /// <summary>Pure: which scheduled flights fly a chosen way, the ones from where the pilot is first.</summary>
 public static class VatsimFlights
 {
+    /// <summary>Time to get going before the flight leaves the gate: briefing, boarding, pushback.</summary>
+    public const int PrepMinutes = 45;
+
+    /// <summary>
+    /// How a flight leaving soon fits an event's hours: rank 0 fits (lands during it when flying in, leaves during
+    /// it when flying out), 1 too early, 2 too late, with the words: "you would land about 19:40 UTC, during the
+    /// event", "about 3 hours before it starts", "after it ends at 18:00 UTC". Null without a flight time.
+    /// </summary>
+    public static (int rank, string words)? EventTiming(DateTime nowUtc, int blockMinutes, DateTime startUtc, DateTime endUtc, bool into)
+    {
+        if (blockMinutes <= 0) return null;
+        var at = into ? nowUtc.AddMinutes(PrepMinutes + blockMinutes) : nowUtc.AddMinutes(PrepMinutes);
+        string verb = into ? "land" : "leave";
+        string clock = at.ToString("HH:mm", CultureInfo.InvariantCulture);
+        if (at < startUtc)
+        {
+            var early = startUtc - at;
+            string gap = early.TotalHours >= 24 ? $"{(int)early.TotalDays} day{((int)early.TotalDays == 1 ? "" : "s")}" : early.TotalHours >= 1 ? $"about {(int)Math.Round(early.TotalHours)} hour{(Math.Round(early.TotalHours) == 1 ? "" : "s")}" : $"{(int)early.TotalMinutes} minutes";
+            return (1, $"you would {verb} about {clock} UTC, {gap} before the event starts");
+        }
+        if (at > endUtc) return (2, $"you would {verb} about {clock} UTC, after the event ends at {endUtc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC");
+        return (0, $"you would {verb} about {clock} UTC, during the event");
+    }
+
     public static List<FsaRoute> Scheduled(IEnumerable<FsaRoute> routes, string? dep, string? arr, string here, DateTime nowUtc)
     {
         string today = ((int)nowUtc.DayOfWeek == 0 ? 7 : (int)nowUtc.DayOfWeek).ToString(CultureInfo.InvariantCulture);

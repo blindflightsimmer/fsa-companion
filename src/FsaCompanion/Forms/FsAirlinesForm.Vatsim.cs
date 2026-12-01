@@ -189,9 +189,10 @@ public sealed partial class FsAirlinesForm
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             leg = legs[pick.ChosenIndex];
         }
-        if (leg.Dep != null && leg.Arr != null) await FlyBetweenAsync(leg.Dep, leg.Arr, e.Name);   // an event route: both ends known
-        else if (into) await FlyIntoAsync(leg.Arr!, e.Name);
-        else await FlyBetweenAsync(leg.Dep, null, e.Name);
+        var hours = (e.StartUtc, e.EndUtc);
+        if (leg.Dep != null && leg.Arr != null) await FlyBetweenAsync(leg.Dep, leg.Arr, e.Name, eventHours: hours, into: true);   // an event route: both ends known
+        else if (into) await FlyIntoAsync(leg.Arr!, e.Name, hours);
+        else await FlyBetweenAsync(leg.Dep, null, e.Name, eventHours: hours, into: false);
     }
 
     private async Task FlySelectedBusyAsync(bool into)
@@ -207,7 +208,7 @@ public sealed partial class FsAirlinesForm
     /// from there to <paramref name="arr"/> (or a charter). The move to another airport is asked for, with its cost,
     /// only once a flight or charter is chosen. Already at <paramref name="arr"/>, only another airport is offered.
     /// </summary>
-    private async Task FlyIntoAsync(string arr, string title)
+    private async Task FlyIntoAsync(string arr, string title, (DateTime start, DateTime end)? eventHours = null, string? preferIcao = null)
     {
         if (!BookingOpen()) return;
         var login = await _svc.FreshPilotAsync();
@@ -220,11 +221,11 @@ public sealed partial class FsAirlinesForm
         using (var pick = new FsaPickDialog(there ? $"You are already at {AirportLabel(arr)}" : $"Fly into {AirportLabel(arr)}: where from?", "Start from", options, "&Next"))
         {
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
-            if (!there && pick.ChosenIndex == 0) { await FlyBetweenAsync(here, arr, title); return; }
+            if (!there && pick.ChosenIndex == 0) { await FlyBetweenAsync(here, arr, title, preferIcao, eventHours, true); return; }
         }
         if (AskAirport(title, $"Fly from which airport? Type its ICAO code. You will fly from there to {arr}.") is not { } from) return;
         if (Same(from, arr)) { SayResult($"That is {arr} itself. Choose another airport to fly from."); return; }
-        await FlyBetweenAsync(from, arr, title);   // the move is offered once a flight or charter is chosen
+        await FlyBetweenAsync(from, arr, title, preferIcao, eventHours, true);   // the move is offered once a flight or charter is chosen
     }
 
     /// <summary>
@@ -232,7 +233,11 @@ public sealed partial class FsAirlinesForm
     /// fly it, those from the pilot's airport first, with a charter or a new schedule route as the alternative; with
     /// none scheduled, the charter or the new route. Then the usual steps (move, aircraft, booking, SimBrief).
     /// </summary>
-    private async Task FlyBetweenAsync(string? dep, string? arr, string title)
+    /// <param name="preferIcao">An aircraft type to start the aircraft choice on (a challenge that needs one).</param>
+    /// <param name="eventHours">A VATSIM event's hours: each flight then says whether you would land (or leave) during
+    /// it, and those that would come first.</param>
+    private async Task FlyBetweenAsync(string? dep, string? arr, string title, string? preferIcao = null,
+        (DateTime start, DateTime end)? eventHours = null, bool into = true)
     {
         try
         {
@@ -249,10 +254,13 @@ public sealed partial class FsAirlinesForm
                 return;
             }
             var flights = VatsimFlights.Scheduled(routes, dep, arr, here, DateTime.UtcNow);
+            if (eventHours is { } ev)   // landing (or leaving) during the event first; the order within each kept
+                flights = flights.Select((r, i) => (r, i, rank: VatsimFlights.EventTiming(DateTime.UtcNow, r.DurationMinutes, ev.start, ev.end, into)?.rank ?? 3))
+                    .OrderBy(x => x.rank).ThenBy(x => x.i).Select(x => x.r).ToList();
             bool canAdd = dep != null && arr != null && _svc.CanAddRoutes != false;
             // one step: a scheduled flight from the list, or the two other ways on as their own buttons
             string where = dep != null && arr != null ? $"{AirportLabel(dep)} to {AirportLabel(arr)}" : dep != null ? $"from {AirportLabel(dep)}" : $"to {AirportLabel(arr!)}";
-            var items = flights.Count > 0 ? flights.Take(40).Select(r => RouteLine(r, here)).ToList()
+            var items = flights.Count > 0 ? flights.Take(40).Select(r => RouteLine(r, here, eventHours, into)).ToList()
                 : new List<string> { $"The airline has no scheduled flight {where}. Book a charter" + (canAdd ? ", or add it to the airline schedule." : ".") };
             var extra = new List<(string, DialogResult)> { ("Book a c&harter instead", DialogResult.Retry) };
             if (canAdd) extra.Add(("&Add it to the airline schedule", DialogResult.Ignore));
@@ -264,8 +272,8 @@ public sealed partial class FsAirlinesForm
                 answer = pick.ShowDialog(this);
                 k = pick.ChosenIndex;
             }
-            if (answer == DialogResult.OK && k >= 0 && k < flights.Count) await FlyRouteAsync(flights[k], null, title);
-            else if (answer == DialogResult.Retry) await CharterBetweenAsync(dep, arr, title);
+            if (answer == DialogResult.OK && k >= 0 && k < flights.Count) await FlyRouteAsync(flights[k], null, title, preferIcao: preferIcao);
+            else if (answer == DialogResult.Retry) await CharterBetweenAsync(dep, arr, title, preferIcao);
             else if (answer == DialogResult.Ignore) await AddBetweenAsync(dep!, arr!, title);
         }
         catch (Exception ex)
@@ -275,17 +283,18 @@ public sealed partial class FsAirlinesForm
         }
     }
 
-    private string RouteLine(FsaRoute r, string here)
+    private string RouteLine(FsaRoute r, string here, (DateTime start, DateTime end)? eventHours = null, bool into = true)
     {
         string length = r.DurationMinutes > 0 ? $", {(r.TimesEstimated ? "about " : "")}{r.DurationMinutes / 60} hours {r.DurationMinutes % 60} minutes" : "";
         string from = string.Equals(r.Dep, here, StringComparison.OrdinalIgnoreCase) ? ", from your airport" : $", after a move to {r.Dep}";
-        return $"{r.Number}, {AirportLabel(r.Dep)} to {AirportLabel(r.Arr)}, departs {r.DepTime:0000} UTC{length}{from}";
+        string timing = eventHours is { } ev && VatsimFlights.EventTiming(DateTime.UtcNow, r.DurationMinutes, ev.start, ev.end, into) is { } t ? $"; leaving within the hour, {t.words}" : "";
+        return $"{r.Number}, {AirportLabel(r.Dep)} to {AirportLabel(r.Arr)}, departs {r.DepTime:0000} UTC{length}{from}{timing}";
     }
 
     /// <summary>A charter: the move to the departure (an event's "into" leaves from where the pilot is), the destination
     /// asked for when the way chosen leaves it open, then the Charter booking with it filled in and the aircraft that
     /// can be chartered there; with none, the offer to move an aircraft there.</summary>
-    private async Task CharterBetweenAsync(string? dep, string? arr, string title)
+    private async Task CharterBetweenAsync(string? dep, string? arr, string title, string? preferIcao = null)
     {
         string at = dep ?? _svc.Pilot?.Location ?? "";
         // the destination first, and an aircraft at the departure, before anything costs money
@@ -312,6 +321,7 @@ public sealed partial class FsAirlinesForm
         if (!ShowBook(CharterKind)) return;
         _charterDest.Text = dest;
         _charterPreselect = arrivedId;
+        if (preferIcao != null) _charterPreferIcao = preferIcao;   // a challenge that needs a type: the list starts on it
         await LoadCharterAircraftAsync();
         if (_charterList.Count == 0)
         {

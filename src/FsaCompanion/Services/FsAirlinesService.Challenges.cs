@@ -14,6 +14,9 @@ public sealed partial class FsAirlinesService
     public const string ChallengesUrl = "https://raw.githubusercontent.com/blindflightsimmer/fsa-companion/main/data/challenges.json";
     private static string ChallengesFile => Path.Combine(AppPaths.DataFolder, "challenges.json");
     private List<FsaChallenge>? _challenges;
+
+    /// <summary>When the last report was filed: the challenge list reads the pilot's flights again after it.</summary>
+    public DateTime LastReportFiledUtc { get; private set; } = DateTime.MinValue;
     private DateTime _challengesAt = DateTime.MinValue;
 
     /// <summary>The built-in challenges (never fails: the file is part of the program).</summary>

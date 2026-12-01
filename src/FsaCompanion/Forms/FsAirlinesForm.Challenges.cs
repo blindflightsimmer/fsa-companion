@@ -23,6 +23,7 @@ public sealed partial class FsAirlinesForm
     private List<FsaChallengeOption> _challengeOptions = new();
     private List<FsaAirlineFlight>? _challengeMine;
     private bool _challengesLoaded;
+    private DateTime _challengesReadAt = DateTime.MinValue;
     // worked out once per load: your progress in each challenge running now, and who in the airline has done each
     private Dictionary<string, FsaChallengeProgress> _challengeProgress = new();
     private readonly Dictionary<string, List<(int pilotId, string pilot, DateTime when)>> _challengeWho = new();
@@ -38,13 +39,15 @@ public sealed partial class FsAirlinesForm
         r1.Controls.Add(new Label { Text = "Show:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         r1.Controls.Add(_challengeShow);
         col.Controls.Add(r1);
-        col.Controls.Add(Heading("Challenges (Enter finds flights for one)"));
+        col.Controls.Add(Heading("Challenges (Enter flies one, step by step)"));
         col.Controls.Add(_challengeList);
         col.Controls.Add(Heading("Challenge"));
         col.Controls.Add(_challengeDetail);
         col.Controls.Add(Heading("Flights for this challenge"));
         col.Controls.Add(_challengeFlights);
         var r2 = Row();
+        var fly = new Button { Text = "F&ly this challenge", AutoSize = true };
+        fly.Click += async (_, _) => await SafelyAsync(FlyChallengeAsync);
         var find = new Button { Text = "F&ind flights for this challenge", AutoSize = true };
         find.Click += async (_, _) => await SafelyAsync(FindChallengeFlightsAsync);
         var book = new Button { Text = "Book &this flight", AutoSize = true };
@@ -53,13 +56,13 @@ public sealed partial class FsAirlinesForm
         charter.Click += async (_, _) => await SafelyAsync(CharterForChallengeAsync);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => await SafelyAsync(() => LoadChallengesAsync(refresh: true));
-        r2.Controls.Add(find); r2.Controls.Add(book); r2.Controls.Add(charter); r2.Controls.Add(refresh);
+        r2.Controls.Add(fly); r2.Controls.Add(find); r2.Controls.Add(book); r2.Controls.Add(charter); r2.Controls.Add(refresh);
         col.Controls.Add(r2);
         _challengeShow.Items.AddRange(new object[] { "Still to do", "Completed by you", "Coming up", "All running now" });
         _challengeShow.SelectedIndex = 0;
         _challengeShow.SelectedIndexChanged += async (_, _) => await SafelyAsync(() => LoadChallengesAsync());
         _challengeList.SelectedIndexChanged += (_, _) => ShowChallengeDetail();
-        _challengeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await SafelyAsync(FindChallengeFlightsAsync); } };
+        _challengeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await SafelyAsync(FlyChallengeAsync); } };
         _challengeFlights.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await SafelyAsync(BookChallengeFlightAsync); } };
     }
 
@@ -75,7 +78,10 @@ public sealed partial class FsAirlinesForm
         _challengeStatus.Text = "Reading the challenges...";
         string? keep = SelectedChallenge()?.Id;   // before the list is replaced: the pilot stays on the same challenge
         var all = await _svc.ChallengesAsync();
+        // a report filed since the flights were read: read them again, so the place just flown to counts
+        refresh |= _challengesReadAt < _svc.LastReportFiledUtc;
         _challengeMine = await _svc.MyFlightsAsync(refresh) ?? _challengeMine ?? new List<FsaAirlineFlight>();
+        _challengesReadAt = DateTime.UtcNow;
         if (_airlineFlights == null || refresh) { _airlineFlights = await _svc.AirlineLogAsync() ?? _airlineFlights; _airlineFlightsAt = DateTime.UtcNow; }
         if (IsDisposed) return;
         _challengesLoaded = true;
@@ -193,6 +199,7 @@ public sealed partial class FsAirlinesForm
         var visited = (_challengeMine ?? new()).Where(f => FsaChallenges.Window(c, now) is { } w && f.When is { } t && t >= w.from && t <= w.to)
             .Select(f => f.Arr.ToUpperInvariant()).ToHashSet();
         _challengeOptions = FsaChallenges.Options(c, routes, _svc.Pilot?.Location, Pos, visited, AirportLabel);
+        string? tour = FsaChallenges.Tour(c, routes, _svc.Pilot?.Location, visited, Pos, AirportLabel);
         if (_challengeOptions.Count == 0)
         {
             string none = FsaChallenges.IsAboutPlaces(c.Goal) && c.Goal.Arrive is { Length: > 0 }
@@ -203,12 +210,100 @@ public sealed partial class FsAirlinesForm
             SayResult(none);
             return;
         }
+        // the suggested order goes in the message box below the list, so the list stays one flight per line
+        if (tour != null) _challengeStatus.Text = tour;
         _challengeFlights.SetLines(_challengeOptions.Select(o => o.Line).ToList());
         _challengeFlights.AccessibleName = $"Flights for {c.Title}, {_challengeOptions.Count}";
         _challengeFlights.SelectedIndex = 0;
-        _challengeStatus.Text = $"{_challengeOptions.Count} flights for {c.Title}. Book this flight is Alt+T.";
-        SayResult($"{_challengeOptions.Count} flight{(_challengeOptions.Count == 1 ? "" : "s")} found for {c.Title}.");
+        if (tour == null) _challengeStatus.Text = $"{_challengeOptions.Count} flights for {c.Title}. Book this flight is Alt+T.";
+        SayResult($"{_challengeOptions.Count} flight{(_challengeOptions.Count == 1 ? "" : "s")} found for {c.Title}." + (tour != null ? " " + tour : ""));
         _challengeFlights.Focus();
+    }
+
+    /// <summary>
+    /// Flies the selected challenge step by step. Where from: where you are, or an airport you type. Where to: for a
+    /// route challenge, its routes (those from where you are first); for a list of places, the ones still to visit,
+    /// each saying whether the airline has a scheduled flight there from your departure; for a country or continent
+    /// challenge, an airport you type that counts. Then the scheduled flights, or a charter, or a new schedule route
+    /// when there is none, with you and an aircraft moved there first if need be (the cost said before anything is
+    /// paid), the booking and SimBrief: the same steps as the VATSIM tab.
+    /// </summary>
+    private async Task FlyChallengeAsync()
+    {
+        if (SelectedChallenge() is not { } c) { SayResult("Choose a challenge first."); return; }
+        var now = DateTime.UtcNow;
+        if (FsaChallenges.Window(c, now) is not { } window) { SayResult($"{c.Title} is not running now: {FsaChallenges.WhenWords(c, now)}."); return; }
+        if (!BookingOpen()) return;
+        var login = await _svc.FreshPilotAsync();
+        if (!login.Ok) { SayResult(login.Explain()); return; }
+        string here = login.Data!.Location;
+        // what still counts: your flights read afresh, so the place you have just flown to is not offered again
+        var mine = await _svc.MyFlightsAsync(refresh: true) ?? _challengeMine ?? new List<FsaAirlineFlight>();
+        _challengeMine = mine;
+        _challengesReadAt = DateTime.UtcNow;
+        if (FsaChallenges.Progress(c, mine, now).Done) { SayResult($"You have already completed {c.Title}."); return; }
+        var visited = mine.Where(f => f.When is { } t && t >= window.from && t <= window.to).Select(f => f.Arr.ToUpperInvariant()).ToHashSet();
+        string title = $"Challenge: {c.Title}";
+        string? type = TypeFor(c.Goal);
+        if (c.Goal.Aircraft is { Length: > 0 })
+            SayResult($"Only {string.Join(", ", c.Goal.Aircraft.Select(AircraftFamily))} counts for {c.Title}: choose one in the aircraft list.");
+        var legs = FsaChallenges.Legs(c, visited, here);
+
+        // a route challenge: choose the route; its departure is then the departure
+        if (c.Goal.Between is { Length: 2 })
+        {
+            if (legs.Count == 0) { SayResult("This challenge names no route to fly."); return; }
+            var labels = legs.Select(l => $"{AirportLabel(l.Dep!)} to {AirportLabel(l.Arr)}" + (Same(l.Dep!, here) ? ", from where you are" : $", after a move to {l.Dep}")).ToList();
+            using var pick = new FsaPickDialog(title, "Which way to fly", labels, "&Next");
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            var leg = legs[pick.ChosenIndex];
+            await FlyBetweenAsync(leg.Dep, leg.Arr, title, type);
+            return;
+        }
+
+        // the departure: where you are, or another airport
+        string? dep = AskDeparture(title, here);
+        if (dep == null) return;
+
+        if (legs.Count > 0)
+        {
+            // the places still to visit, each with whether a scheduled flight goes there from the departure
+            var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
+            var choices = legs.Where(l => !Same(l.Arr, dep) && (l.Dep == null || Same(l.Dep, dep)))
+                .Select(l => (l, flights: VatsimFlights.Scheduled(routes, dep, l.Arr, here, now).Count))
+                .OrderByDescending(x => x.flights > 0).ThenBy(x => AirportLabel(x.l.Arr)).ToList();
+            if (choices.Count == 0) { SayResult($"Nothing still to visit for {c.Title} can be flown from {AirportLabel(dep)}."); return; }
+            var labels = choices.Select(x => $"{AirportLabel(x.l.Arr)}: " + (x.flights == 0 ? "no scheduled flight, a charter or a new schedule route"
+                : x.flights == 1 ? "1 scheduled flight" : $"{x.flights} scheduled flights") + (c.IsSmallOnly(x.l.Arr) ? ". Short runway: small aircraft only" : "")).ToList();
+            using var pick = new FsaPickDialog($"{title}: where to from {AirportLabel(dep)}?", "Where to", labels, "&Next");
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            await FlyBetweenAsync(dep, choices[pick.ChosenIndex].l.Arr, title, type);
+            return;
+        }
+
+        if (FsaChallenges.IsAboutPlaces(c.Goal))
+        {
+            // a country or continent challenge: the pilot names an airport that counts
+            if (AskAirport(title, $"{c.Task} Fly from {dep} to which airport? Type its ICAO code.") is not { } arr) return;
+            if (!FsaChallenges.PlaceQualifies(c.Goal, dep, arr)) { SayResult($"A flight from {dep} to {arr} does not count for {c.Title}. {c.Task}"); return; }
+            if (c.Goal.DistinctCountries > 0 && FsaChallenges.CountryForCount(arr) is { } ct && visited.Any(v => FsaChallenges.CountryForCount(v) == ct))
+            { SayResult($"You have already been to {ct} for {c.Title}. Choose an airport in another country."); return; }
+            await FlyBetweenAsync(dep, arr, title, type);
+            return;
+        }
+
+        // about how the flight is flown (a type, a length, a landing): any flight from the departure, the task said first
+        SayResult(c.Task);
+        await FlyBetweenAsync(dep, null, title, type);
+    }
+
+    /// <summary>Where the challenge flight leaves from: where the pilot is, or an airport they type; null when cancelled.</summary>
+    private string? AskDeparture(string title, string here)
+    {
+        using var pick = new FsaPickDialog($"{title}: where from?", "Start from",
+            new[] { $"Fly from where I am, {AirportLabel(here)}", "Fly from another airport (you are asked to move there once you choose a flight)" }, "&Next");
+        if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return null;
+        return pick.ChosenIndex == 0 ? here : AskAirport(title, "Fly from which airport? Type its ICAO code.");
     }
 
     private async Task BookChallengeFlightAsync()

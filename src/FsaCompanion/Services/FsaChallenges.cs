@@ -402,11 +402,84 @@ public static class FsaChallenges
 
     // ---------------- flights for a challenge ----------------
 
+    /// <summary>
+    /// The flights the challenge can be flown with, still to do: for a route challenge (between two lists) every
+    /// pairing both ways, those from <paramref name="here"/> first; for a list of places, each one not yet visited
+    /// (any departure). Empty for a challenge not about named places (countries, continents, how it is flown).
+    /// </summary>
+    public static List<FsaChallengeLeg> Legs(FsaChallenge c, IReadOnlyCollection<string> visited, string? here)
+    {
+        var g = c.Goal;
+        var legs = new List<FsaChallengeLeg>();
+        if (g.Between is { Length: 2 } b)
+        {
+            foreach (var x in b[0]) foreach (var y in b[1]) { legs.Add(new(x.ToUpperInvariant(), y.ToUpperInvariant())); legs.Add(new(y.ToUpperInvariant(), x.ToUpperInvariant())); }
+            return legs.Distinct().OrderByDescending(l => string.Equals(l.Dep, here, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        if (g.Arrive is { Length: > 0 } a)
+        {
+            bool counts = g.Distinct > 0 || g.DistinctCountries > 0;
+            var countriesDone = visited.Select(CountryForCount).Where(x => x != null).ToHashSet();
+            foreach (var arr in a.Select(x => x.ToUpperInvariant()).Distinct())
+            {
+                if (counts && visited.Contains(arr)) continue;
+                if (g.DistinctCountries > 0 && CountryForCount(arr) is { } ct && countriesDone.Contains(ct)) continue;
+                if (string.Equals(arr, here, StringComparison.OrdinalIgnoreCase)) continue;   // already there: fly to another
+                legs.Add(new(g.Depart is { Length: 1 } d ? d[0].ToUpperInvariant() : null, arr));
+            }
+        }
+        return legs;
+    }
+
+    /// <summary>
+    /// A suggested order for a challenge counting places: from where the pilot is, each time to the nearest place
+    /// still to visit that the schedule reaches directly, else the nearest one as a charter. "Copenhagen to Oslo
+    /// (BVI12), then Oslo to Stockholm (BVI34), then Stockholm to Helsinki (no scheduled flight: a charter)."
+    /// Null when there is nothing to order.
+    /// </summary>
+    public static string? Tour(FsaChallenge c, IReadOnlyList<FsaRoute> routes, string? here, IReadOnlyCollection<string> visited,
+        Func<string, (double lat, double lon)?> position, Func<string, string> name)
+    {
+        var g = c.Goal;
+        if (g.Arrive is not { Length: > 1 } || g.Distinct <= 1 || string.IsNullOrWhiteSpace(here)) return null;
+        var left = g.Arrive.Select(x => x.ToUpperInvariant()).Distinct().Where(x => !visited.Contains(x)).ToList();
+        int need = Math.Max(0, g.Distinct - visited.Count(v => g.Arrive.Contains(v, StringComparer.OrdinalIgnoreCase)));
+        if (need == 0 || left.Count == 0) return null;
+        string at = here.ToUpperInvariant();
+        double Dist(string a, string b) => position(a) is { } p && position(b) is { } q ? FsaFuelCheck.Nm(p.lat, p.lon, q.lat, q.lon) : double.MaxValue;
+        var steps = new List<string>();
+        string home = at;
+        for (int i = 0; i < need && left.Count > 0; i++)
+        {
+            // where the pilot starts counts only as a landing there: kept for the end, when nothing else is left
+            var pool = left.Count > 1 ? left.Where(t => t != home).ToList() : left;
+            var direct = pool.Select(t => (t, r: routes.FirstOrDefault(r => r.Dep.Equals(at, StringComparison.OrdinalIgnoreCase) && r.Arr.Equals(t, StringComparison.OrdinalIgnoreCase) && r.FlightType != 1)))
+                .Where(x => x.r != null).OrderBy(x => Dist(at, x.t)).FirstOrDefault();
+            string next = direct.r != null ? direct.t : pool.OrderBy(t => Dist(at, t)).First();
+            steps.Add(direct.r != null ? $"{name(at)} to {name(next)} ({direct.r.Number})" : $"{name(at)} to {name(next)} (no scheduled flight: a charter)");
+            left.Remove(next);
+            at = next;
+        }
+        return "Suggested order: " + string.Join(", then ", steps) + ".";
+    }
+
     /// <summary>Whether the challenge is about where to fly (so a schedule route can be found for it).</summary>
     public static bool IsAboutPlaces(FsaChallengeGoal g) =>
         g.Arrive is { Length: > 0 } || g.Between is { Length: 2 } || g.ArriveCountries is { Length: > 0 } || g.ArriveContinents is { Length: > 0 }
         || g.BetweenContinents is { Length: 2 } || g.Depart is { Length: > 0 } || g.DepartCountries is { Length: > 0 } || g.Domestic || g.DistinctCountries > 0
         || g.DistinctContinents > 0;
+
+    /// <summary>Whether a flight from one airport to another counts for the parts of the goal about places (where it
+    /// leaves from and goes to, countries, continents); how it is flown is not judged here.</summary>
+    public static bool PlaceQualifies(FsaChallengeGoal g, string dep, string arr)
+    {
+        var places = new FsaChallengeGoal
+        {
+            Arrive = g.Arrive, Depart = g.Depart, Between = g.Between, ArriveCountries = g.ArriveCountries, DepartCountries = g.DepartCountries,
+            ArriveContinents = g.ArriveContinents, BetweenContinents = g.BetweenContinents, Domestic = g.Domestic,
+        };
+        return Qualifies(places, new FsaAirlineFlight(0, 0, "", "", dep, arr, null, "", 0, 0, 0, 0, 0, 0, 0, 100, 0));
+    }
 
     /// <summary>A schedule route fits the parts of the goal a route can show: where it goes, its distance, its
     /// time, and the aircraft types it allows. (How the flight is flown, landed or loaded is up to the pilot.)</summary>
@@ -473,6 +546,9 @@ public static class FsaChallenges
         return list.Take(max).ToList();
     }
 }
+
+/// <summary>One flight a challenge can be flown with: from an airport (null when any departure will do) to one.</summary>
+public sealed record FsaChallengeLeg(string? Dep, string Arr);
 
 /// <summary>A flight towards a challenge: the route to book, the onward one when it needs a connection, and a line.</summary>
 public sealed record FsaChallengeOption(FsaRoute Route, FsaRoute? Then, string Line);

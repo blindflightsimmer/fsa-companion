@@ -265,6 +265,7 @@ public sealed partial class FsAirlinesService
     /// own record is done with.</summary>
     private void FileOnTime()
     {
+        LastReportFiledUtc = DateTime.UtcNow;
         FiledOnTime = _onTime?.Report() ?? new List<string>();
         if (_acars?.DelayReason is { } reason && FiledOnTime.Count > 0) FiledOnTime = FiledOnTime.Append($"Delay reason you gave: {reason}.").ToList();
         if (_onTime is { Plan: { } plan, In: { } inn } t)
