@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.22.1 - 1 December 2026
+- Before you pay for a standard transfer, the price question now says the aircraft cannot be booked until it has arrived, so nothing can be flown with it before then. You hear the same after the move, with when it arrives.
+
 ## 1.22.0 - 1 December 2026
 - New, Where to fly next: **Show** Real-world routes. Every one of the airline's flights from where you are that real airlines fly, busiest first, each with the closest-type aircraft at your airport, or, when none there can fly it, an offer to move one when you press Fly this one.
 - New: the aircraft list when you book ends with **Move another of the airline's aircraft here**. It lists the airline's free aircraft elsewhere, the closest types first, tells you the cost, and once the aircraft has arrived it is chosen in the list. This works for every booking: the schedule, your SimBrief plan and every suggestion.

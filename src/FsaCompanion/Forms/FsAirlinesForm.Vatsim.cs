@@ -419,13 +419,17 @@ public sealed partial class FsAirlinesForm
         }
         // the money question, on its own, No by default: the airline pays for the move
         long cost = instant ? quote.InstantCost : quote.StandardCost;
-        string way = instant ? "an instant transfer" : $"a standard transfer, arriving in {hours} hours";
-        if (MessageBox.Show(this, FormattableString.Invariant($"Move {ac.Registration} to {at} by {way}? The airline pays {cost:N0} v$."), "FS Airlines",
+        string arrives = FsaAircraftTransferParser.ArrivalWords(quote.Hours, DateTime.UtcNow);
+        string way = instant ? "an instant transfer" : $"a standard transfer, arriving in {arrives}";
+        // a standard transfer: said BEFORE the money, the aircraft is in transit and cannot be booked until it arrives,
+        // so no flight can be booked with it before then (and the pilot is not moved for a flight it cannot fly yet)
+        string wait = instant ? "" : $" {ac.Registration} cannot be booked until it has arrived, so nothing can be flown with it before then.";
+        if (MessageBox.Show(this, FormattableString.Invariant($"Move {ac.Registration} to {at} by {way}? The airline pays {cost:N0} v$.{wait}"), "FS Airlines",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return null;
         var (ok, message) = await _svc.TransferAircraftAsync(ac, at, instant);
         if (!ok) { SayResult(message + "."); return null; }
-        if (!instant) { SayResult($"{message}. It arrives in {FsaAircraftTransferParser.ArrivalWords(quote.Hours, DateTime.UtcNow)}. Book once it has arrived."); return null; }
+        if (!instant) { SayResult($"{message}. It arrives in {arrives}, and cannot be booked until then. Book it once it has arrived."); return null; }
         SayResult(FormattableString.Invariant($"Moved {ac.Registration} to {AirportLabel(at)}, for {quote.InstantCost:N0} v$."));
         return ac with { Location = at.ToUpperInvariant() };
     }
