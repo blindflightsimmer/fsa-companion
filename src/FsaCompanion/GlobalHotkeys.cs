@@ -10,7 +10,7 @@ namespace FsaCompanion;
 /// </summary>
 public static class HotkeyChoice
 {
-    public const string DefaultModifiers = "Ctrl+Alt+Shift", DefaultShowKey = "A", DefaultStatusKey = "S";
+    public const string DefaultModifiers = "Ctrl+Alt+Shift", DefaultShowKey = "A", DefaultStatusKey = "S", DefaultAcarsKey = "R";
     private const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4;
 
     public static readonly string[] ModifierNames = { "Ctrl+Alt+Shift", "Ctrl+Alt", "Ctrl+Shift", "Alt+Shift" };
@@ -49,11 +49,13 @@ public static class HotkeyChoice
 
     public static string ShowName(UserSettings s) => Name(s.HotkeyModifiers, Key(s.ShowWindowHotkey, DefaultShowKey));
     public static string StatusName(UserSettings s) => Name(s.HotkeyModifiers, Key(s.StatusHotkey, DefaultStatusKey));
+    public static string AcarsName(UserSettings s) => Name(s.HotkeyModifiers, Key(s.AcarsHotkey, DefaultAcarsKey));
 }
 
 /// <summary>
-/// System-wide hotkeys, so the pilot never has to leave the simulator: one brings FSA Companion forward and one
-/// speaks the one-sentence status (Ctrl+Alt+Shift+A and S unless changed in Settings). A combination another
+/// System-wide hotkeys, so the pilot never has to leave the simulator: one brings FSA Companion forward, one
+/// speaks the one-sentence status and one reads the ACARS messages (Ctrl+Alt+Shift+A, S and R unless changed in
+/// Settings). A combination another
 /// program already owns is reported, never silently missing.
 /// </summary>
 public sealed class GlobalHotkeys : NativeWindow, IDisposable
@@ -63,15 +65,16 @@ public sealed class GlobalHotkeys : NativeWindow, IDisposable
 
     private const int WM_HOTKEY = 0x0312;
     private const uint MOD_NOREPEAT = 0x4000;
-    private const int ShowId = 1, StatusId = 2;
+    private const int ShowId = 1, StatusId = 2, AcarsId = 3;
     private readonly List<int> _registered = new();
 
     public event Action? ShowPressed;
     public event Action? StatusPressed;
+    public event Action? AcarsPressed;
 
     public GlobalHotkeys() => CreateHandle(new CreateParams());
 
-    /// <summary>Registers both keys from the settings; returns the names of any another program already owns.</summary>
+    /// <summary>Registers the keys from the settings; returns the names of any another program already owns.</summary>
     public List<string> Register(UserSettings s)
     {
         Unregister();
@@ -79,7 +82,9 @@ public sealed class GlobalHotkeys : NativeWindow, IDisposable
         uint mods = HotkeyChoice.ModifierFlags(s.HotkeyModifiers) | MOD_NOREPEAT;
         string showKey = HotkeyChoice.Key(s.ShowWindowHotkey, HotkeyChoice.DefaultShowKey);
         string statusKey = HotkeyChoice.Key(s.StatusHotkey, HotkeyChoice.DefaultStatusKey);
-        foreach (var (id, key, name) in new[] { (ShowId, showKey, HotkeyChoice.ShowName(s)), (StatusId, statusKey, HotkeyChoice.StatusName(s)) })
+        string acarsKey = HotkeyChoice.Key(s.AcarsHotkey, HotkeyChoice.DefaultAcarsKey);
+        foreach (var (id, key, name) in new[] { (ShowId, showKey, HotkeyChoice.ShowName(s)), (StatusId, statusKey, HotkeyChoice.StatusName(s)),
+                     (AcarsId, acarsKey, HotkeyChoice.AcarsName(s)) })
         {
             if (RegisterHotKey(Handle, id, mods, (uint)HotkeyChoice.VirtualKey(key))) _registered.Add(id);
             else
@@ -104,6 +109,7 @@ public sealed class GlobalHotkeys : NativeWindow, IDisposable
             int id = m.WParam.ToInt32();
             if (id == ShowId) ShowPressed?.Invoke();
             else if (id == StatusId) StatusPressed?.Invoke();
+            else if (id == AcarsId) AcarsPressed?.Invoke();
             return;
         }
         base.WndProc(ref m);

@@ -18,7 +18,6 @@ public sealed partial class FsAirlinesForm
     private readonly DisplayListBox _busyList = List("Busiest airports on VATSIM now", 170);
     private readonly DisplayListBox _atcList = List("Airports with ATC online on VATSIM now", 170);
     private List<VatsimAtcAirport> _shownAtc = new();
-    private Dictionary<string, VatsimAtcAirport> _atcNow = new(StringComparer.OrdinalIgnoreCase);
     private List<VatsimEvent> _shownEvents = new();
     private List<VatsimBusyAirport> _shownBusy = new();
     private List<VatsimEvent>? _allEvents;
@@ -116,21 +115,20 @@ public sealed partial class FsAirlinesForm
             var busiest = await busy;
             var atc = await _svc.Vatsim.AtcAsync();   // the same feed, already read
             var shownBusy = busiest ?? new();
-            var atcNow = atc ?? new Dictionary<string, VatsimAtcAirport>(StringComparer.OrdinalIgnoreCase);
+            var atcNow = atc;
             // the airport names come from the navigation database: read them away from the window's thread
             var (busyLines, shownAtc, atcLines) = await Task.Run(() =>
             {
-                var bl = shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel) + (atcNow.TryGetValue(b.Icao, out var a) ? $". ATC: {a.Words}" : "")).ToList();
+                var bl = shownBusy.Select(b => VatsimTraffic.Describe(b, AirportLabel) + (atcNow?.At(b.Icao) is { } a ? $". ATC: {a.Words}" : atcNow?.KnowsAbove == true ? ". No ATC" : "")).ToList();
                 var traffic = shownBusy.ToDictionary(b => b.Icao, b => b.Total, StringComparer.OrdinalIgnoreCase);
                 // the most positions first (a fully staffed airport is the best VATSIM has to offer), then the busiest
-                var sa = atcNow.Values.OrderByDescending(a => a.Positions.Count).ThenByDescending(a => traffic.GetValueOrDefault(a.Icao))
+                var sa = (atcNow?.Local.Keys ?? Enumerable.Empty<string>()).Select(k => atcNow!.At(k)!).OrderByDescending(a => a.Positions.Count).ThenByDescending(a => traffic.GetValueOrDefault(a.Icao))
                     .ThenBy(a => a.Icao, StringComparer.Ordinal).ToList();
                 var al = sa.Select(a => $"{AirportLabel(a.Icao)}: {a.Words}" + (traffic.TryGetValue(a.Icao, out int n) ? $", {n} pilots departing or arriving" : "")).ToList();
                 return (bl, sa, al);
             });
             if (IsDisposed) return;
             _shownBusy = shownBusy;
-            _atcNow = atcNow;
             _busyList.SetLines(_shownBusy.Count > 0 ? busyLines
                 : new List<string> { busiest == null ? "VATSIM's live traffic could not be read." : "Nobody is flying on VATSIM right now." });
             _shownAtc = shownAtc;

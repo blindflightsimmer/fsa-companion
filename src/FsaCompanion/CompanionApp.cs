@@ -205,6 +205,7 @@ internal sealed class CompanionApp
         _hotkeys = new GlobalHotkeys();
         _hotkeys.ShowPressed += () => _form.BringForward();
         _hotkeys.StatusPressed += () => _ = AnnounceStatusAsync();
+        _hotkeys.AcarsPressed += () => _announcer.AnnounceImmediate(_service.ReadAcarsAloud(DateTime.UtcNow));
         var taken = _hotkeys.Register(SettingsManager.Current);
         if (announceProblems && taken.Count > 0)
             _announcer.AnnounceWithQueue($"{string.Join(" and ", taken)} {(taken.Count == 1 ? "is" : "are")} already used by another program, so FSA Companion cannot use {(taken.Count == 1 ? "it" : "them")}.");

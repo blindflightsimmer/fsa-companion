@@ -503,6 +503,28 @@ public sealed partial class FsAirlinesService
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private (string? id, DateTime at) _acarsReadCursor;
+
+    /// <summary>
+    /// The ACARS hotkey (Ctrl+Alt+Shift+R by default), from any program: the oldest message not yet read, in full, and
+    /// how many more are new; with none new, the newest, and each press within <see cref="FsaAcars.ReadStepSeconds"/>
+    /// seconds the one before it. What is read is marked read.
+    /// </summary>
+    public string ReadAcarsAloud(DateTime nowUtc)
+    {
+        var msgs = AcarsMessages;
+        bool stepping = _acarsReadCursor.id != null && (nowUtc - _acarsReadCursor.at).TotalSeconds <= FsaAcars.ReadStepSeconds;
+        var (m, said) = FsaAcars.ReadNext(msgs, stepping ? _acarsReadCursor.id : null, _acars == null);
+        _acarsReadCursor = (m?.Id, nowUtc);
+        if (m is { Read: false })
+        {
+            m.Read = true;
+            SaveAcars();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        return said;
+    }
+
     /// <summary>Deletes a message from the list (the Delete key). It stays in the log, hidden, so nothing already sent is
     /// sent again.</summary>
     public void DeleteAcars(string messageId)

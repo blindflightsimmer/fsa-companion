@@ -56,7 +56,7 @@ public class UserSettings
     /// <summary>"ScreenReader" or "SAPI" (Windows speech).</summary>
     public string AnnouncementMode { get; set; } = "ScreenReader";
 
-    /// <summary>The two global hotkeys (show the window, speak the status), from any program; their keys below.</summary>
+    /// <summary>The global hotkeys (show the window, speak the status, read ACARS), from any program; their keys below.</summary>
     public bool GlobalHotkeys { get; set; } = true;
 
     /// <summary>The global hotkeys' modifier keys, one of <see cref="HotkeyChoice.ModifierNames"/>.</summary>
@@ -67,6 +67,9 @@ public class UserSettings
 
     /// <summary>The key that, with <see cref="HotkeyModifiers"/>, speaks the status.</summary>
     public string StatusHotkey { get; set; } = HotkeyChoice.DefaultStatusKey;
+
+    /// <summary>The key that, with <see cref="HotkeyModifiers"/>, reads the ACARS messages.</summary>
+    public string AcarsHotkey { get; set; } = HotkeyChoice.DefaultAcarsKey;
 
 
     /// <summary>Say when an ACARS message arrives, by its type only ("ACARS: landing data received"). The messages are

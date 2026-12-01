@@ -5,9 +5,10 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 ## 1.25.0 - 1 December 2026
 - New: Passport, Airports visited and Aircraft types on the Logbook tab: every country and airport you have flown to with the day you first went there, and your hours on each type, from your whole FS Airlines record.
 - New: the flight debrief has a Your milestones section: a new airport or country and how many that makes, your first flight in a type or your first back in one after two months, hours on a type, career milestones (now including passengers carried) and the anniversary of your first flight with the airline. It is always there when there is something to say, even with the friendly competition news turned off.
-- New: ATC on VATSIM. The VATSIM tab lists every airport with a controller online now (tower, ground, delivery, apron, departure or approach), and the busiest airports say who is controlling. When you book, the confirmation says which of your two airports has ATC online. Where to fly next suggests flights to airports with ATC online. A setting turns it off.
+- New: ATC on VATSIM. The VATSIM tab lists every airport with a controller online now, and the busiest airports say who is controlling. When you book, the confirmation says who covers each of your two airports. Where to fly next suggests flights to airports with ATC online. A centre or approach controller working the airspace over an airport counts, worked out from VATSIM's own map data (downloaded once a week), so an airport is never called "no ATC" while a centre is covering it. A setting turns it off.
 - New: Dust off a type, in Where to fly next: a type you know but have not flown for two months.
 - ACARS: press Delete on a message to remove it from the list.
+- New: Ctrl+Alt+Shift+R reads an ACARS message in full from any program, the oldest unread first; with nothing new it steps back through the messages. The key can be changed in Settings.
 
 ## 1.24.3 - 1 December 2026
 - The VATSIM tab no longer freezes the app while it first reads VATSIM: the live traffic and events are now read in the background, and airport lookups are much faster everywhere.

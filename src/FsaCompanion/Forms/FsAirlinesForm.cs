@@ -1423,7 +1423,7 @@ public sealed partial class FsAirlinesForm : Form
 
     /// <summary>VATSIM's airport controllers now (the setting allowing), waiting at most a few seconds for the live
     /// feed; null when off or not read in time.</summary>
-    private async Task<Dictionary<string, VatsimAtcAirport>?> VatsimAtcAsync()
+    private async Task<VatsimAtcNow?> VatsimAtcAsync()
     {
         if (!Settings.ShowVatsimAtc) return null;
         var read = _svc.Vatsim.AtcAsync();
@@ -1431,9 +1431,8 @@ public sealed partial class FsAirlinesForm : Form
         return read.IsCompletedSuccessfully ? read.Result : null;
     }
 
-    /// <summary>After a booking: which of its two airports have ATC online on VATSIM now, as a notice and never a
-    /// warning (" Tower and ground online on VATSIM at Heathrow (EGLL). No tower, ground or approach online on VATSIM at
-    /// Copenhagen (EKCH) right now."); empty when the setting is off or VATSIM could not be read.</summary>
+    /// <summary>After a booking: who is controlling each of its two airports on VATSIM now, at the airport and over it,
+    /// as a notice and never a warning (VatsimAtc.Line); empty when the setting is off or VATSIM could not be read.</summary>
     private async Task<string> AtcNoteAsync(string dep, string arr)
     {
         if (await VatsimAtcAsync() is not { } atc) return "";

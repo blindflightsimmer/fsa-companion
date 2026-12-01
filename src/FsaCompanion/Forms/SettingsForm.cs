@@ -22,6 +22,7 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _hotkeyMods = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, AccessibleName = "Hotkey modifier keys" };
     private readonly ComboBox _showKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that shows this window" };
     private readonly ComboBox _statusKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that speaks the status" };
+    private readonly ComboBox _acarsKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that reads ACARS messages" };
     private readonly CheckBox _updates = new() { Text = "Check for a new version when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location and who leads the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _liveNotices = new() { Text = "Say when another pilot of the airline starts a flight or lands", AutoSize = true, FlatStyle = FlatStyle.System };
@@ -73,6 +74,8 @@ public sealed class SettingsForm : Form
         _showKey.SelectedItem = HotkeyChoice.Key(_settings.ShowWindowHotkey, HotkeyChoice.DefaultShowKey);
         _statusKey.Items.AddRange(HotkeyChoice.KeyNames);
         _statusKey.SelectedItem = HotkeyChoice.Key(_settings.StatusHotkey, HotkeyChoice.DefaultStatusKey);
+        _acarsKey.Items.AddRange(HotkeyChoice.KeyNames);
+        _acarsKey.SelectedItem = HotkeyChoice.Key(_settings.AcarsHotkey, HotkeyChoice.DefaultAcarsKey);
         _updates.Checked = _settings.CheckForUpdates;
         _welcome.Checked = _settings.SpeakWelcome;
         _competition.Checked = _settings.SpeakCompetitionNews;
@@ -106,6 +109,8 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_showKey);
         flow.Controls.Add(L("Key that speaks the status:"));
         flow.Controls.Add(_statusKey);
+        flow.Controls.Add(L("Key that reads ACARS messages:"));
+        flow.Controls.Add(_acarsKey);
         flow.Controls.Add(_updates);
         flow.Controls.Add(_welcome);
         flow.Controls.Add(_competition);
@@ -153,16 +158,18 @@ public sealed class SettingsForm : Form
             focus?.Focus();
             return;
         }
-        if (_hotkeys.Checked && Equals(_showKey.SelectedItem, _statusKey.SelectedItem))
+        if (_hotkeys.Checked && (Equals(_showKey.SelectedItem, _statusKey.SelectedItem) || Equals(_acarsKey.SelectedItem, _showKey.SelectedItem)
+                                 || Equals(_acarsKey.SelectedItem, _statusKey.SelectedItem)))
         {
-            MessageBox.Show(this, "The two hotkeys need different keys.", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            _statusKey.Focus();
+            MessageBox.Show(this, "The three hotkeys need different keys.", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            (Equals(_showKey.SelectedItem, _statusKey.SelectedItem) ? _statusKey : _acarsKey).Focus();
             return;
         }
         _fsa.ApplyTo(_settings);
         _settings.HotkeyModifiers = HotkeyChoice.Modifiers(_hotkeyMods.SelectedItem as string);
         _settings.ShowWindowHotkey = HotkeyChoice.Key(_showKey.SelectedItem as string, HotkeyChoice.DefaultShowKey);
         _settings.StatusHotkey = HotkeyChoice.Key(_statusKey.SelectedItem as string, HotkeyChoice.DefaultStatusKey);
+        _settings.AcarsHotkey = HotkeyChoice.Key(_acarsKey.SelectedItem as string, HotkeyChoice.DefaultAcarsKey);
         _settings.AnnouncementMode = _speech.SelectedIndex == 1 ? "SAPI" : "ScreenReader";
         _settings.GlobalHotkeys = _hotkeys.Checked;
         _settings.CheckForUpdates = _updates.Checked;

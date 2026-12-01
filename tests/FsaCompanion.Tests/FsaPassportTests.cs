@@ -124,12 +124,79 @@ public class FsaPassportTests
         Assert.False(atc.ContainsKey("EGKK"));                // a supervisor
     }
 
+    // a made-up map: a "London" centre over a square of England, split into a south sector; an approach area round
+    // Heathrow and London City; a region-wide controller made of London and Scottish
+    private const string Vatspy = """
+        [Airports]
+        EGLL|London Heathrow|51.4775|-0.461389|LHR|EGTT|0
+        EGLC|London City|51.505278|0.055278|LCY|EGTT|0
+        EGPH|Edinburgh|55.95|-3.3725|EDI|EGPX|0
+        EKCH|Copenhagen-Kastrup|55.617917|12.655972|CPH|EKDK|0
+        [FIRs]
+        EGTT|London|LON|EGTT
+        EGTT-S|London ACC (South) - London|LON_S|EGTT-S
+        EGPX|Scottish|SCO|EGPX
+        [UIRs]
+        EURW|Europe West|EGTT,EGPX
+        """;
+    private const string Firs = """
+        {"features":[
+          {"properties":{"id":"EGTT"},"geometry":{"type":"Polygon","coordinates":[[[-6,50],[2,50],[2,55],[-6,55],[-6,50]]]}},
+          {"properties":{"id":"EGTT-S"},"geometry":{"type":"Polygon","coordinates":[[[-6,50],[2,50],[2,52],[-6,52],[-6,50]]]}},
+          {"properties":{"id":"EGPX"},"geometry":{"type":"MultiPolygon","coordinates":[[[[-8,55],[0,55],[0,61],[-8,61],[-8,55]]]]}}
+        ]}
+        """;
+    private const string Tracons = """
+        {"features":[
+          {"properties":{"id":"THAMES","prefix":["THAMES","LTC"],"name":"Thames Director"},"geometry":{"type":"Polygon","coordinates":[[[-1,51.2],[0.5,51.2],[0.5,51.8],[-1,51.8],[-1,51.2]]]}}
+        ]}
+        """;
+    private static readonly VatsimMapData Map = VatsimMapData.Parse(Vatspy, Firs, Tracons);
+
+    private static VatsimAtcNow AtcWith(params string[] callsigns)
+    {
+        string feed = "{\"controllers\":[" + string.Join(",", callsigns.Select(c => $"{{\"callsign\":\"{c}\",\"facility\":5}}")) + "]}";
+        using var doc = JsonDocument.Parse(feed);
+        return VatsimAtcNow.Build(doc.RootElement.Clone(), Map, icao => Map.Airports.ContainsKey(icao), null);
+    }
+
     [Fact]
-    public void The_booking_line_notifies_rather_than_warns()
+    public void A_centre_covers_the_airports_under_its_sector()
+    {
+        var atc = AtcWith("LON_S_CTR");
+        Assert.Equal(new[] { "London Control" }, atc.At("EGLL")!.Above);   // the south sector takes in Heathrow (51.5 N)
+        Assert.Null(atc.At("EGPH"));                                          // Edinburgh is not under it
+        Assert.Equal("No controller at EGLL, but London Control is covering it from above on VATSIM.", VatsimAtc.Line(atc, "EGLL", Name));
+        Assert.Equal("No ATC on VATSIM covering EGPH right now.", VatsimAtc.Line(atc, "EGPH", Name));
+    }
+
+    [Fact]
+    public void An_approach_area_covers_its_airports_and_a_tower_keeps_its_own_words()
+    {
+        var atc = AtcWith("EGLL_TWR", "THAMES_APP", "LON_CTR");
+        Assert.Equal("tower, with Thames Director and London Control above", atc.At("EGLL")!.Words);
+        Assert.Equal("Thames Director and London Control from above", atc.At("EGLC")!.Words);
+        Assert.Equal("Tower online on VATSIM at EGLL, with Thames Director and London Control above.", VatsimAtc.Line(atc, "EGLL", Name));
+    }
+
+    [Fact]
+    public void A_region_wide_controller_covers_every_centre_it_is_made_of()
+    {
+        var atc = AtcWith("EURW_FSS");
+        Assert.Equal(new[] { "Europe West" }, atc.At("EGPH")!.Above);
+        Assert.Equal(new[] { "Europe West" }, atc.At("EGLL")!.Above);
+        Assert.Null(atc.At("EKCH"));
+    }
+
+    [Fact]
+    public void Without_the_map_data_a_missing_tower_is_not_called_no_atc()
     {
         using var doc = JsonDocument.Parse(Feed);
-        var atc = VatsimAtc.Parse(doc.RootElement, IsAirport);
+        var atc = VatsimAtcNow.Build(doc.RootElement.Clone(), null, IsAirport, null);
         Assert.Equal("Delivery, ground and tower online on VATSIM at EGLL.", VatsimAtc.Line(atc, "EGLL", Name));
-        Assert.Equal("No tower, ground or approach online on VATSIM at EGKK right now.", VatsimAtc.Line(atc, "EGKK", Name));
+        Assert.Equal("No tower, ground or approach online on VATSIM at EGKK; a centre may still be covering it.", VatsimAtc.Line(atc, "EGKK", Name));
     }
+
+    [Fact]
+    public void Prefixes_run_longest_first() => Assert.Equal(new[] { "NY_CAM", "NY" }, VatsimAtcNow.Prefixes("NY_CAM"));
 }

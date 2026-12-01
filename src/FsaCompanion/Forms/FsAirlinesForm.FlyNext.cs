@@ -113,7 +113,7 @@ public sealed partial class FsAirlinesForm
                 icao => db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
                 icao => FsAirlinesService.AirportName(db, icao), simType, max, min, booked, flying, trainee,
                 real == null ? null : (dep, arr) => real.TryGetValue(dep + ">" + arr, out var w) ? w : null,
-                atc == null ? null : icao => atc.TryGetValue(icao, out var c) ? c.Words : null);
+                atc == null ? null : icao => atc.At(icao)?.Words);
             if (RealWorldMode)
             {
                 await ShowRealWorldListAsync(input, real != null, trainee == true, here);

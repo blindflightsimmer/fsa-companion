@@ -90,6 +90,36 @@ public static class FsaAcars
     public static bool TakeoffOrLanding(bool onGround, double groundSpeedKts, double aglFt, double verticalSpeedFpm) =>
         onGround ? groundSpeedKts > 40 : aglFt < 1500 || aglFt < 2500 && verticalSpeedFpm > 300;
 
+    /// <summary>Presses of the ACARS hotkey this close together step back through the messages.</summary>
+    public const int ReadStepSeconds = 30;
+
+    /// <summary>
+    /// Pure: what the ACARS hotkey reads. The oldest unread message first (so a pilot catching up hears them in the
+    /// order they came), ending with how many more are new; with none unread, the newest, or the one older than
+    /// <paramref name="afterId"/> when stepping back. Returns the message read (null when none) and the words.
+    /// </summary>
+    public static (FsaAcarsMessage? message, string said) ReadNext(IReadOnlyList<FsaAcarsMessage> newestFirst, string? afterId, bool noFlight)
+    {
+        if (newestFirst.Count == 0) return (null, noFlight ? "No ACARS messages: they come once a flight starts." : "No ACARS messages yet.");
+        var unread = newestFirst.Where(m => !m.Read).ToList();
+        FsaAcarsMessage pick;
+        string tail = "";
+        if (unread.Count > 0)
+        {
+            pick = unread[^1];
+            int more = unread.Count - 1;
+            tail = more == 0 ? "" : more == 1 ? " 1 more new message." : $" {more} more new messages.";
+        }
+        else
+        {
+            int at = afterId == null ? -1 : newestFirst.ToList().FindIndex(m => m.Id == afterId);
+            if (afterId != null && at == newestFirst.Count - 1) return (null, "No older ACARS messages.");
+            pick = newestFirst[at + 1];
+        }
+        string body = string.Join(" ", pick.Lines.Select(l => l.TrimEnd()).Select(l => l.Length > 0 && !".!?:".Contains(l[^1]) ? l + "." : l));
+        return (pick, $"{pick.Title}, {pick.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)}. {body}{tail}".TrimEnd());
+    }
+
     public static FsaAcarsMessage Message(string kind, string title, IEnumerable<string> lines, DateTime utc) =>
         new() { Kind = kind, Title = title, Lines = lines.Where(l => !string.IsNullOrWhiteSpace(l)).ToList(), Utc = utc };
 

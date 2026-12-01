@@ -36,7 +36,7 @@ public sealed class VatsimActivity
     /// has landed and parked at the other end. Null: no check.</summary>
     public Func<string, (double lat, double lon)?>? AirportAt { get; set; }
     private (DateTime at, List<VatsimEvent>? events) _events;
-    private (DateTime at, List<VatsimBusyAirport>? busy, Dictionary<string, VatsimAtcAirport>? atc) _feed;
+    private (DateTime at, List<VatsimBusyAirport>? busy, VatsimAtcNow? atc) _feed;
     private Task<bool>? _feedRead;
 
     /// <summary>Whether an ICAO code is an airport (the navigation database): how a three-letter controller callsign
@@ -68,9 +68,10 @@ public sealed class VatsimActivity
         return ok || !refresh ? _feed.busy : null;
     }
 
-    /// <summary>The airports with a controller on VATSIM now (tower, ground, delivery, approach), by ICAO; null when the
-    /// feed could not be read. From the same live feed as <see cref="BusyAirportsAsync"/>, kept the same two minutes.</summary>
-    public async Task<Dictionary<string, VatsimAtcAirport>?> AtcAsync(bool refresh = false)
+    /// <summary>Who is controlling on VATSIM now, at each airport and over it (approach and centre, from VATSIM's map
+    /// data); null when the feed could not be read. From the same live feed as <see cref="BusyAirportsAsync"/>, kept the
+    /// same two minutes.</summary>
+    public async Task<VatsimAtcNow?> AtcAsync(bool refresh = false)
     {
         bool ok = await ReadFeedAsync(refresh);
         return ok || !refresh ? _feed.atc : null;
@@ -84,6 +85,61 @@ public sealed class VatsimActivity
         return _feedRead = ReadFeedCoreAsync();
     }
 
+    // ------------------------------------------------------------------ VATSIM's map data
+
+    /// <summary>Where VATSIM says its current map files are (VATSpy: airports, centres, sector outlines).</summary>
+    public const string MapDataUrl = "https://api.vatsim.net/api/map_data/";
+    /// <summary>The approach areas (SimAware TRACON project), always the latest release.</summary>
+    public const string TraconUrl = "https://github.com/vatsimnetwork/simaware-tracon-project/releases/latest/download/TRACONBoundaries.geojson";
+    private static readonly TimeSpan MapDataTtl = TimeSpan.FromDays(7);
+    private static string MapFolder => Path.Combine(AppPaths.DataFolder, "vatsim-map");
+    private VatsimMapData? _map;
+    private Task<VatsimMapData?>? _mapRead;
+
+    /// <summary>VATSIM's map data: kept on disk and downloaded again once a week (about 5 MB); null when it has never
+    /// been read, in which case only the airports' own controllers are known.</summary>
+    public Task<VatsimMapData?> MapDataAsync()
+    {
+        if (_map != null) return Task.FromResult<VatsimMapData?>(_map);
+        return _mapRead ??= ReadMapDataAsync();
+    }
+
+    private async Task<VatsimMapData?> ReadMapDataAsync()
+    {
+        try
+        {
+            Directory.CreateDirectory(MapFolder);
+            string dat = Path.Combine(MapFolder, "VATSpy.dat"), fir = Path.Combine(MapFolder, "Boundaries.geojson"), tracon = Path.Combine(MapFolder, "TRACONBoundaries.geojson");
+            bool stale = new[] { dat, fir, tracon }.Any(f => !File.Exists(f) || DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > MapDataTtl);
+            if (stale)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(await _http.GetStringAsync(MapDataUrl).ConfigureAwait(false));
+                    string? datUrl = doc.RootElement.TryGetProperty("vatspy_dat_url", out var a) ? a.GetString() : null;
+                    string? firUrl = doc.RootElement.TryGetProperty("fir_boundaries_geojson_url", out var b) ? b.GetString() : null;
+                    foreach (var (url, file) in new[] { (datUrl, dat), (firUrl, fir), (TraconUrl, tracon) })
+                    {
+                        if (url == null) continue;
+                        string text = await _http.GetStringAsync(url).ConfigureAwait(false);
+                        if (text.Length > 1000) AtomicFile.Write(file, text);   // never replace a good copy with an error page
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException)
+                {
+                    Log.Info("vatsim", $"map data: {ex.Message} (using the copy kept, if any)");
+                }
+            }
+            string? Read(string f) => File.Exists(f) ? File.ReadAllText(f) : null;
+            var map = await Task.Run(() => VatsimMapData.Parse(Read(dat), Read(fir), Read(tracon))).ConfigureAwait(false);
+            Log.Info("vatsim", $"map data: {map.Airports.Count} airports, {map.FirBoundaries.Count} centre outlines, {map.TraconByPrefix.Count} approach prefixes");
+            if (map.HasCentres) _map = map;
+            return map.HasCentres ? map : null;
+        }
+        catch (Exception ex) { Log.Info("vatsim", $"map data: {ex.Message}"); return null; }
+        finally { if (_map == null) _mapRead = null; }   // try again next time
+    }
+
     private async Task<bool> ReadFeedCoreAsync()
     {
         try
@@ -92,11 +148,12 @@ public sealed class VatsimActivity
             // database: all of it away from the window's thread, or the tab freezes for seconds while it reads
             var airportAt = AirportAt;
             var isAirport = IsAirport;
+            var map = await MapDataAsync();
             var (busy, atc) = await Task.Run(async () =>
             {
                 await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl).ConfigureAwait(false);
                 using var doc = await JsonDocument.ParseAsync(stream).ConfigureAwait(false);
-                return (VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt), VatsimAtc.Parse(doc.RootElement, isAirport));
+                return (VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt), VatsimAtcNow.Build(doc.RootElement, map, isAirport, airportAt));
             });
             _feed = (DateTime.UtcNow, busy, atc);
             return true;
@@ -297,11 +354,23 @@ public static class VatsimFlights
     }
 }
 
-/// <summary>An airport with controllers on VATSIM now, and which positions: "Ground", "Tower"...</summary>
+/// <summary>An airport's controllers on VATSIM now: its own positions ("Ground", "Tower"...) and the approach and
+/// centre controllers whose areas take it in ("SoCal Approach", "London Control").</summary>
 public sealed record VatsimAtcAirport(string Icao, IReadOnlyList<string> Positions)
 {
-    /// <summary>"delivery, ground and tower".</summary>
-    public string Words => VatsimAtc.Join(Positions.Select(p => p.ToLowerInvariant()).ToList());
+    public IReadOnlyList<string> Above { get; init; } = Array.Empty<string>();
+
+    /// <summary>"delivery, ground and tower", "tower, with London Control above", "London Control from above".</summary>
+    public string Words
+    {
+        get
+        {
+            string own = VatsimAtc.Join(Positions.Select(p => p.ToLowerInvariant()).ToList());
+            string above = VatsimAtc.Join(Above.ToList());
+            if (own.Length == 0) return above + " from above";
+            return Above.Count == 0 ? own : $"{own}, with {above} above";
+        }
+    }
 }
 
 /// <summary>
@@ -364,12 +433,22 @@ public static class VatsimAtc
         return null;
     }
 
-    /// <summary>One line for an airport's ATC now: "Tower and ground online on VATSIM at Heathrow (EGLL)." or "No tower,
-    /// ground or approach online on VATSIM at Copenhagen (EKCH) right now." (a centre may still be covering it).</summary>
-    public static string Line(IReadOnlyDictionary<string, VatsimAtcAirport> atc, string icao, Func<string, string> nameOf) =>
-        atc.TryGetValue(icao, out var a)
-            ? $"{Capital(a.Words)} online on VATSIM at {nameOf(icao)}."
-            : $"No tower, ground or approach online on VATSIM at {nameOf(icao)} right now.";
+    /// <summary>One line for an airport's ATC now: "Ground and tower online on VATSIM at Heathrow (EGLL), with London
+    /// Control above.", "No controller at Kastrup (EKCH), but Copenhagen Control is covering it from above on VATSIM.",
+    /// or "No ATC on VATSIM covering Kastrup (EKCH) right now." — and, when the map data could not be read (so a centre
+    /// could not be checked), "No tower, ground or approach online on VATSIM at Kastrup (EKCH); a centre may still be
+    /// covering it."</summary>
+    public static string Line(VatsimAtcNow atc, string icao, Func<string, string> nameOf)
+    {
+        var a = atc.At(icao);
+        if (a == null)
+            return atc.KnowsAbove ? $"No ATC on VATSIM covering {nameOf(icao)} right now."
+                : $"No tower, ground or approach online on VATSIM at {nameOf(icao)}; a centre may still be covering it.";
+        string above = Join(a.Above.ToList());
+        if (a.Positions.Count == 0) return $"No controller at {nameOf(icao)}, but {above} {(a.Above.Count == 1 ? "is" : "are")} covering it from above on VATSIM.";
+        string own = Capital(Join(a.Positions.Select(p => p.ToLowerInvariant()).ToList()));
+        return a.Above.Count == 0 ? $"{own} online on VATSIM at {nameOf(icao)}." : $"{own} online on VATSIM at {nameOf(icao)}, with {above} above.";
+    }
 
     public static string Join(List<string> items) =>
         items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
