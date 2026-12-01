@@ -80,6 +80,9 @@ public class UserSettings
     /// same as the client's pages), "kg" or "lbs".</summary>
     public string WeightUnit { get; set; } = "account";
 
+    /// <summary>Runway lengths and distances: "both" (feet, then metres), "feet" or "metres".</summary>
+    public string DistanceUnit { get; set; } = "both";
+
     /// <summary>Play the ACARS chime when a message arrives that may be worth reading.</summary>
     public bool AcarsSound { get; set; } = true;
 
@@ -143,6 +146,7 @@ public static class SettingsManager
             if (File.Exists(AppPaths.SettingsFile))
                 Current = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(AppPaths.SettingsFile)) ?? new UserSettings();
             FsaCompanion.Services.FsaWeight.Preference = Current.WeightUnit;
+            FsaCompanion.Services.FsaDistance.Preference = Current.DistanceUnit;
         }
         catch (Exception ex)
         {
@@ -159,6 +163,7 @@ public static class SettingsManager
     {
         Current = settings;
         FsaCompanion.Services.FsaWeight.Preference = settings.WeightUnit;
+        FsaCompanion.Services.FsaDistance.Preference = settings.DistanceUnit;
         Save();
     }
 

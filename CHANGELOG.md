@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.25.1 - 1 December 2026
+- Takeoff and landing data: the other runways come the likeliest first (most into the wind now, a tailwind runway last), the engine-failure distances have a line of their own, and the planned wind says which side the crosswind is from.
+- New setting: runway lengths and distances in feet and metres, feet only, or metres only.
+
 ## 1.25.0 - 1 December 2026
 - New: Passport, Airports visited and Aircraft types on the Logbook tab: every country and airport you have flown to with the day you first went there, and your hours on each type, from your whole FS Airlines record.
 - New: the flight debrief has a Your milestones section: a new airport or country and how many that makes, your first flight in a type or your first back in one after two months, hours on a type, career milestones (now including passengers carried) and the anniversary of your first flight with the airline. It is always there when there is something to say, even with the friendly competition news turned off.

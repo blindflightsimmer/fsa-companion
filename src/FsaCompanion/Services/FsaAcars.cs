@@ -161,19 +161,21 @@ public static class FsaAcars
         var l = new List<string> { $"Takeoff data for {airport(c.Icao)}, worked out by SimBrief." };
         l.Add($"Runway {planned.Id}{(planned.Id == c.PlannedRunway ? " (planned)" : "")}: flaps {planned.Flaps}, {Thrust(planned.Thrust, planned.AssumedTempC)}.");
         l.Add($"V1 {planned.V1}, VR {planned.Vr}, V2 {planned.V2} knots.");
-        l.Add($"Runway available: {Feet(planned.LengthFt)}." + (planned.ContinueFt > 0 ? $" Needed after an engine failure at V1: about {Feet(planned.ContinueFt)} to continue, {Feet(planned.RejectFt)} to stop." : ""));
-        l.Add(Components(planned.HeadwindKts, planned.CrosswindKts, "Wind on the runway as planned"));
+        l.Add($"Runway available: {Feet(planned.LengthFt)}.");
+        if (planned.ContinueFt > 0) l.Add($"Needed after an engine failure at V1: about {Feet(planned.ContinueFt)} to continue, {Feet(planned.RejectFt)} to stop.");
+        l.Add(Components(planned.HeadwindKts, planned.CrosswindKts, "Wind on the runway as planned", windDir: c.WindDirection, course: planned.TrueCourse));
         if (wind is { } w && planned.TrueCourse is int crs) l.Add(ComponentsNow(w, crs));
         if (planned.Ils.Length > 0) l.Add($"ILS {planned.Ils} for a return.");
         if (c.WeightKg > 0) l.Add($"Takeoff weight used: {FsaWeight.Text(c.WeightKg)}.");
         l.Add(ConditionsLine(c));
-        var others = tlr.Takeoff.Where(r => r != planned).ToList();
+        var others = Likeliest(tlr.Takeoff.Where(r => r != planned), wind, r => r.TrueCourse, r => r.HeadwindKts, r => r.LengthFt).ToList();
         if (others.Count > 0)
         {
-            l.Add("If using another runway:");
+            l.Add("If using another runway, the likeliest first:");
             foreach (var r in others)
                 l.Add($"Runway {r.Id}: flaps {r.Flaps}, {Thrust(r.Thrust, r.AssumedTempC)}, V1 {r.V1}, VR {r.Vr}, V2 {r.V2}; {Feet(r.LengthFt)} available; "
-                      + (wind is { } w2 && r.TrueCourse is int c2 ? ComponentsNow(w2, c2, shortForm: true) : Components(r.HeadwindKts, r.CrosswindKts, "planned wind", shortForm: true)) + ".");
+                      + (wind is { } w2 && r.TrueCourse is int c2 ? ComponentsNow(w2, c2, shortForm: true)
+                          : Components(r.HeadwindKts, r.CrosswindKts, "planned wind", shortForm: true, windDir: c.WindDirection, course: r.TrueCourse)) + ".");
         }
         return Message("takeoff", "Takeoff data", l, utc);
     }
@@ -196,7 +198,7 @@ public static class FsaAcars
             l.Add($"Landing distance {how}: about {Feet(tlr.DryDistanceFt)} on a dry runway, {Feet(tlr.WetDistanceFt)} wet.".Replace("distance :", "distance:"));
             if (tlr.DryFactoredFt > 0) l.Add($"With the required safety margin: {Feet(tlr.DryFactoredFt)} dry, {Feet(tlr.WetFactoredFt)} wet.");
         }
-        l.Add(Components(planned.HeadwindKts, planned.CrosswindKts, "Wind on the runway as planned"));
+        l.Add(Components(planned.HeadwindKts, planned.CrosswindKts, "Wind on the runway as planned", windDir: c.WindDirection, course: planned.TrueCourse));
         if (wind is { } w && planned.TrueCourse is int crs) l.Add(ComponentsNow(w, crs));
         if (planned.Ils.Length > 0) l.Add($"ILS {planned.Ils}.");
         if (c.WeightKg > 0) l.Add($"Landing weight used: {FsaWeight.Text(c.WeightKg)}.");
@@ -205,13 +207,14 @@ public static class FsaAcars
             && (planned.TrueCourse is not int pc || Head(wn, best.TrueCourse!.Value) - Head(wn, pc) >= 3))
             l.Add($"Most into the wind now: runway {best.Id} ({ComponentsNow(wn, best.TrueCourse!.Value, shortForm: true)}).");
         l.Add(ConditionsLine(c));
-        var others = tlr.Landing.Where(r => r != planned).ToList();
+        var others = Likeliest(tlr.Landing.Where(r => r != planned), wind, r => r.TrueCourse, r => r.HeadwindKts, r => r.LdaFt).ToList();
         if (others.Count > 0)
         {
-            l.Add("If using another runway:");
+            l.Add("If using another runway, the likeliest first:");
             foreach (var r in others)
                 l.Add($"Runway {r.Id}: {Feet(r.LdaFt)} available" + (r.Ils.Length > 0 ? $", ILS {r.Ils}" : "") + "; "
-                      + (wind is { } w2 && r.TrueCourse is int c2 ? ComponentsNow(w2, c2, shortForm: true) : Components(r.HeadwindKts, r.CrosswindKts, "planned wind", shortForm: true)) + ".");
+                      + (wind is { } w2 && r.TrueCourse is int c2 ? ComponentsNow(w2, c2, shortForm: true)
+                          : Components(r.HeadwindKts, r.CrosswindKts, "planned wind", shortForm: true, windDir: c.WindDirection, course: r.TrueCourse)) + ".");
         }
         return Message("landing-data", "Landing data", l, utc);
     }
@@ -438,13 +441,20 @@ public static class FsaAcars
         _ => code.ToLowerInvariant(),
     };
 
-    internal static string Feet(int ft) => ft <= 0 ? "unknown" : $"{ft.ToString("N0", Inv)} feet ({Math.Round(ft * 0.3048).ToString("N0", Inv)} metres)";
+    internal static string Feet(int ft) => FsaDistance.Text(ft);
 
-    private static string Components(int head, int cross, string label, bool shortForm = false)
+    private static string Components(int head, int cross, string label, bool shortForm = false, int? windDir = null, int? course = null)
     {
         string h = head >= 0 ? $"headwind {head}" : $"tailwind {-head}";
-        string x = $"crosswind {Math.Abs(cross)}";
-        return shortForm ? $"{label}: {h}, {x} knots" : $"{label}: {h} knots, {x} knots.";
+        // the side comes from the wind SimBrief used against the runway's course (its crosswind figure has no sign)
+        string side = "";
+        if (cross != 0 && windDir is int wd && course is int crs)
+        {
+            double s = Math.Sin((wd - crs) * Math.PI / 180);
+            if (Math.Abs(s) > 0.01) side = s > 0 ? " from the right" : " from the left";
+        }
+        if (shortForm) return $"{label}: {h}, " + (cross == 0 ? "no crosswind" : $"crosswind {Math.Abs(cross)}{side}") + " knots";
+        return $"{label}: {h} knots, " + (cross == 0 ? "no crosswind." : $"crosswind {Math.Abs(cross)} knots{side}.");
     }
 
     private static string ComponentsNow((int dir, int speed, int? gust) w, int trueCourse, bool shortForm = false)
@@ -458,6 +468,16 @@ public static class FsaAcars
         string g = w.gust is int gu ? $", gusting {gu}" : "";
         return shortForm ? $"now {h}, {x}" : $"Wind now (latest report, {w.dir:000} at {w.speed}{g} knots): {h} knots, {x}.";
     }
+
+    /// <summary>
+    /// The other runways, the likeliest first: most into the wind now (the latest report; SimBrief's planned wind
+    /// when there is none or a runway's course is unknown), then the longest. A tailwind runway ends up last, which is
+    /// where ATC is least likely to send you.
+    /// </summary>
+    internal static IEnumerable<T> Likeliest<T>(IEnumerable<T> runways, (int dir, int speed, int? gust)? wind,
+        Func<T, int?> course, Func<T, int> plannedHeadwind, Func<T, int> length) =>
+        runways.OrderByDescending(r => wind is { } w && course(r) is int c ? Head(w, c) : plannedHeadwind(r))
+            .ThenByDescending(length);
 
     private static double Head((int dir, int speed, int? gust) w, int course) => w.speed * Math.Cos((w.dir - course) * Math.PI / 180);
 

@@ -77,13 +77,44 @@ public class FsaAcarsTests
         Assert.Equal("Takeoff data for Dublin, worked out by SimBrief.", m.Lines[0]);
         Assert.StartsWith("Runway 28R (planned): flaps 5, derate 2 with an assumed temperature of 52 degrees (D-TO2)", m.Lines[1]);
         Assert.Equal("V1 148, VR 149, V2 150 knots.", m.Lines[2]);
-        Assert.Contains(m.Lines, l => l.StartsWith("Runway available: 10,200 feet (3,109 metres)."));
+        Assert.Contains("Runway available: 10,200 feet (3,109 metres).", m.Lines);   // its own line, the engine-failure distances on the next
+        Assert.Contains(m.Lines, l => l.StartsWith("Needed after an engine failure at V1: about "));
         // the wind now, from the latest report, worked against the runway: 220 at 12 on 280 is a headwind with a left crosswind
         Assert.Contains("Wind now (latest report, 220 at 12, gusting 24 knots): headwind 6 knots, crosswind 10 from the left.", m.Lines);
-        int other = m.Lines.IndexOf("If using another runway:");
+        int other = m.Lines.IndexOf("If using another runway, the likeliest first:");
         Assert.True(other > 2);
         Assert.StartsWith("Runway 10L: flaps 5, derate 2 with an assumed temperature of 50 degrees (D-TO2), V1 143, VR 144, V2 145", m.Lines[other + 1]);
         Assert.Contains("now tailwind 6", m.Lines[other + 1]);
+    }
+
+    [Fact]
+    public void Other_runways_come_most_into_the_wind_first_then_the_longest()
+    {
+        var runways = new[] { (id: "10L", course: (int?)100, planned: -5, len: 10200), (id: "28L", course: (int?)280, planned: 5, len: 8652),
+            (id: "34", course: (int?)340, planned: 2, len: 6798), (id: "16", course: (int?)160, planned: -2, len: 6798) };
+        // 270 at 15: 28L straight into it, 34 partly, 16 and 10L downwind
+        var now = FsaAcars.Likeliest(runways, (270, 15, null), r => r.course, r => r.planned, r => r.len).Select(r => r.id);
+        Assert.Equal(new[] { "28L", "34", "16", "10L" }, now);
+        // no report: SimBrief's planned headwind decides
+        var planned = FsaAcars.Likeliest(runways, null, r => r.course, r => r.planned, r => r.len).Select(r => r.id);
+        Assert.Equal(new[] { "28L", "34", "16", "10L" }, planned);
+    }
+
+    [Fact]
+    public void The_planned_crosswind_says_its_side()
+    {
+        // SimBrief planned for 135 at 18 on runway 22R (true course about 223): a crosswind from the left
+        var m = FsaAcars.LandingData(Tlr(), null, i => i, Now)!;
+        Assert.Contains(m.Lines, l => l.StartsWith("Wind on the runway as planned: ") && (l.EndsWith("from the left.") || l.EndsWith("from the right.") || l.EndsWith("no crosswind.")));
+    }
+
+    [Fact]
+    public void Distances_follow_the_setting()
+    {
+        Assert.Equal("10,200 feet (3,109 metres)", FsaDistance.Text(10200, "both"));
+        Assert.Equal("10,200 feet", FsaDistance.Text(10200, "feet"));
+        Assert.Equal("3,109 metres", FsaDistance.Text(10200, "metres"));
+        Assert.Equal("unknown", FsaDistance.Text(0));
     }
 
     [Fact]

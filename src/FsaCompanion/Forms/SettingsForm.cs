@@ -32,6 +32,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _vatsimStands = new() { Text = "Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _debrief = new() { Text = "After a report is filed, open the flight debrief: approach, landing, the flight, race the clock and money, with Share my flight", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly ComboBox _weightUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Weights" };
+    private readonly ComboBox _distanceUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Runway lengths and distances" };
     private readonly CheckBox _scheduleRoutes = new() { Text = "When I book a scheduled flight from my SimBrief plan, update that flight's route and times in the airline schedule from the plan (only if your account may edit the schedule)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly TextBox _navPath = new() { Width = 420, AccessibleName = "Navigation database file (blank to find it automatically)" };
     private readonly Button _browse = new() { Text = "&Browse...", AutoSize = true };
@@ -86,6 +87,8 @@ public sealed class SettingsForm : Form
         _scheduleRoutes.Checked = _settings.UpdateScheduleRoutes;
         _weightUnit.Items.AddRange(new object[] { "As my FS Airlines account", "Kilograms", "Pounds" });
         _weightUnit.SelectedIndex = _settings.WeightUnit switch { "kg" => 1, "lbs" => 2, _ => 0 };
+        _distanceUnit.Items.AddRange(new object[] { "Feet and metres", "Feet", "Metres" });
+        _distanceUnit.SelectedIndex = _settings.DistanceUnit switch { "feet" => 1, "metres" => 2, _ => 0 };
         _debrief.Checked = _settings.ShowFlightDebrief;
         _navPath.Text = _settings.NavDatabasePath;
         _navPath.TextChanged += (_, _) => ShowNavStatus();
@@ -122,6 +125,8 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_scheduleRoutes);
         flow.Controls.Add(L("Weights (fuel, cargo, packages, the load sheet and every ACARS message). \"As my FS Airlines account\" uses the same unit as the FS Airlines client's own pages."));
         flow.Controls.Add(_weightUnit);
+        flow.Controls.Add(L("Runway lengths and distances in the takeoff and landing data:"));
+        flow.Controls.Add(_distanceUnit);
         flow.Controls.Add(L("Navigation database (optional). It names airports, suggests a landing runway, lists nearby " +
                             "airports when diverting and powers the wrong-airport warning. FSA Companion finds the one " +
                             "MSFS Blind Assist builds by itself; leave this blank unless yours is elsewhere."));
@@ -181,6 +186,7 @@ public sealed class SettingsForm : Form
         _settings.ShowVatsimAtc = _vatsimAtc.Checked;
         _settings.UpdateScheduleRoutes = _scheduleRoutes.Checked;
         _settings.WeightUnit = _weightUnit.SelectedIndex switch { 1 => "kg", 2 => "lbs", _ => "account" };
+        _settings.DistanceUnit = _distanceUnit.SelectedIndex switch { 1 => "feet", 2 => "metres", _ => "both" };
         _settings.ShowFlightDebrief = _debrief.Checked;
         _settings.NavDatabasePath = _navPath.Text.Trim();
         SettingsManager.Replace(_settings);
