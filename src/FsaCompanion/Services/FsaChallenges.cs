@@ -65,6 +65,9 @@ public sealed class FsaChallenge
     /// <summary>"season" (with <see cref="Season"/>), "week", "month" or "always".</summary>
     public string Period { get; set; } = "always";
     public FsaSeason? Season { get; set; }
+    /// <summary>For an any-time challenge added later: the day (yyyy-MM-dd) flights start to count, so it is a fresh
+    /// goal for everyone. Never earlier than <see cref="FsaChallenges.LastingFrom"/>.</summary>
+    public string? Since { get; set; }
     public FsaChallengeGoal Goal { get; set; } = new();
     /// <summary>Airports in the goal with short runways (under 6,000 feet): only small aircraft fit.</summary>
     public string[]? SmallOnly { get; set; }
@@ -136,12 +139,21 @@ public static class FsaChallenges
 
     // ---------------- when ----------------
 
+    /// <summary>When the any-time challenges began: flights from before do not count, so they are a goal for everyone
+    /// rather than already done by years of flying. A challenge's own <see cref="FsaChallenge.Since"/> can start later.</summary>
+    public static readonly DateTime LastingFrom = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The day an any-time challenge's flights start to count.</summary>
+    public static DateTime LastingStart(FsaChallenge c) =>
+        DateTime.TryParseExact(c.Since, "yyyy-MM-dd", Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) && d > LastingFrom
+            ? DateTime.SpecifyKind(d.Date, DateTimeKind.Utc) : LastingFrom;
+
     /// <summary>The window running at this moment, or null when the challenge is not on now.</summary>
     public static (DateTime from, DateTime to)? Window(FsaChallenge c, DateTime nowUtc)
     {
         switch (c.Period.ToLowerInvariant())
         {
-            case "always": return (DateTime.MinValue, DateTime.MaxValue);
+            case "always": return nowUtc >= LastingStart(c) ? (LastingStart(c), DateTime.MaxValue) : null;
             case "week":
             {
                 int back = ((int)nowUtc.DayOfWeek + 6) % 7;   // Monday
@@ -164,6 +176,8 @@ public static class FsaChallenges
     /// <summary>The next window that starts after this moment (seasonal challenges only).</summary>
     public static (DateTime from, DateTime to)? Next(FsaChallenge c, DateTime nowUtc)
     {
+        if (c.Period.Equals("always", StringComparison.OrdinalIgnoreCase))
+            return LastingStart(c) > nowUtc ? (LastingStart(c), DateTime.MaxValue) : null;
         if (!c.Period.Equals("season", StringComparison.OrdinalIgnoreCase)) return null;
         foreach (int y in new[] { nowUtc.Year, nowUtc.Year + 1 })
             if (SeasonIn(c, y) is { } w && w.from > nowUtc) return w;
@@ -193,7 +207,9 @@ public static class FsaChallenges
     /// <summary>"until 24 December", "this week, until Sunday", "this month", "any time".</summary>
     public static string WhenWords(FsaChallenge c, DateTime nowUtc)
     {
-        if (Window(c, nowUtc) is not { } w) return Next(c, nowUtc) is { } n ? $"from {n.from.Day} {n.from.ToString("MMMM", Inv)} to {n.to.Day} {n.to.ToString("MMMM", Inv)}" : "not running";
+        if (Window(c, nowUtc) is not { } w) return Next(c, nowUtc) is { } n
+            ? n.to == DateTime.MaxValue ? $"from {n.from.Day} {n.from.ToString("MMMM yyyy", Inv)}" : $"from {n.from.Day} {n.from.ToString("MMMM", Inv)} to {n.to.Day} {n.to.ToString("MMMM", Inv)}"
+            : "not running";
         return c.Period.ToLowerInvariant() switch
         {
             "always" => "any time",

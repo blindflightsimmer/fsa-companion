@@ -155,7 +155,7 @@ public sealed partial class FsAirlinesForm
             }
         }
         if (c.Period.Equals("always", StringComparison.OrdinalIgnoreCase))
-            l.Add("This one can be done any time, and stays done. Others in the airline are counted from the airline's logbook: its last 2,000 flights.");
+            l.Add($"This one can be done any time, and stays done. Flights count from {FsaChallenges.LastingStart(c).Day} {FsaChallenges.LastingStart(c).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}.");
         _challengeDetail.SetLines(l);
         _challengeDetail.AccessibleName = $"Challenge: {c.Title}";
         _challengeFlights.SetLines(new[] { FsaChallenges.IsAboutPlaces(c.Goal) || c.Goal.Aircraft != null || c.Goal.MinDistanceNm != null || c.Goal.MaxDistanceNm != null || c.Goal.MinHours != null
@@ -165,13 +165,11 @@ public sealed partial class FsAirlinesForm
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
-    /// <summary>Who has completed it: with dates for a running window; for an any-time challenge just the names,
-    /// because the logbook's first sighting is not when they first did it.</summary>
+    /// <summary>Who has completed it, with the day each did.</summary>
     private static string WhoLine(FsaChallenge c, List<(int pilotId, string pilot, DateTime when)> who, string lead)
     {
         if (who.Count == 0) return "Nobody in the airline has completed it yet.";
-        bool always = c.Period.Equals("always", StringComparison.OrdinalIgnoreCase);
-        return lead + string.Join(", ", who.Select(w => always ? w.pilot : $"{w.pilot} ({w.when.Day} {w.when.ToString("MMMM", CultureInfo.InvariantCulture)})")) + ".";
+        return lead + string.Join(", ", who.Select(w => $"{w.pilot} ({w.when.Day} {w.when.ToString("MMMM", CultureInfo.InvariantCulture)})")) + ".";
     }
 
     /// <summary>A typical type for an aircraft challenge, so the aircraft list starts on one that counts.</summary>

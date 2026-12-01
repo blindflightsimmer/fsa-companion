@@ -23,7 +23,7 @@ public class ReviewFixesTests
         var c = Assert.Single(list);
         Assert.Equal(("ok", "always", "medium", ""), (c.Id, c.Period, c.Difficulty, c.Task));
         Assert.NotNull(c.Goal);
-        Assert.True(FsaChallenges.Progress(c, new[] { F("EGLL", "KJFK") }, DateTime.UtcNow).Done);
+        Assert.True(FsaChallenges.Progress(c, new[] { F("EGLL", "KJFK") with { When = FsaChallenges.LastingFrom.AddDays(1) } }, FsaChallenges.LastingFrom.AddDays(2)).Done);
     }
 
     [Theory]

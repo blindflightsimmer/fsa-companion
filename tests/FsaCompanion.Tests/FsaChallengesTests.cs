@@ -89,7 +89,8 @@ public class FsaChallengesTests
         var c = C("season", new(), "12-01", "12-24");
         Assert.Equal("until 24 December, 5 days left", FsaChallenges.WhenWords(c, D(2026, 12, 20, 12)));
         Assert.Equal("from 1 December to 24 December", FsaChallenges.WhenWords(c, D(2026, 10, 1)));
-        Assert.Equal("any time", FsaChallenges.WhenWords(C("always", new()), D(2026, 10, 1)));
+        Assert.Equal("any time", FsaChallenges.WhenWords(C("always", new()), D(2026, 12, 10)));
+        Assert.Equal("from 1 December 2026", FsaChallenges.WhenWords(C("always", new()), D(2026, 10, 1)));   // before they began
     }
 
     // ---------------- progress ----------------
@@ -121,18 +122,40 @@ public class FsaChallengesTests
     }
 
     [Fact]
+    public void Any_time_challenges_count_only_flights_from_when_they_began()
+    {
+        var jumbo = All().Single(x => x.Id == "queen-of-the-skies");
+        var old = F("KJFK", "EDDB", D(2021, 2, 14), type: "B748");
+        Assert.False(FsaChallenges.Progress(jumbo, new[] { old }, D(2026, 12, 5)).Done);   // years of flying do not complete it
+        Assert.False(FsaChallenges.Progress(jumbo, new[] { F("KJFK", "EDDB", D(2026, 11, 30, 23), type: "B748") }, D(2026, 12, 5)).Done);
+        var now = F("KJFK", "EDDB", D(2026, 12, 1, 6), type: "B748");
+        var p = FsaChallenges.Progress(jumbo, new[] { old, now }, D(2026, 12, 5));
+        Assert.True(p.Done);
+        Assert.Equal(now.When, p.CompletedUtc);
+        Assert.Single(FsaChallenges.CompletedByFlight(new[] { jumbo }, new[] { old, now }, now, D(2026, 12, 5)));   // the flight that did it is told
+        // one added later counts from its own day, never earlier than the first
+        var later = C("always", new() { Arrive = new[] { "EGLL" } }); later.Since = "2027-03-01";
+        Assert.False(FsaChallenges.IsActive(later, D(2027, 2, 1)));
+        Assert.Equal("from 1 March 2027", FsaChallenges.WhenWords(later, D(2027, 2, 1)));
+        Assert.False(FsaChallenges.Progress(later, new[] { F("EKCH", "EGLL", D(2027, 2, 20)) }, D(2027, 3, 5)).Done);
+        Assert.True(FsaChallenges.Progress(later, new[] { F("EKCH", "EGLL", D(2027, 3, 2)) }, D(2027, 3, 5)).Done);
+        var early = C("always", new()); early.Since = "2020-01-01";
+        Assert.Equal(FsaChallenges.LastingFrom, FsaChallenges.Window(early, D(2027, 1, 1))!.Value.from);
+    }
+
+    [Fact]
     public void Countries_continents_hours_and_one_day_thresholds()
     {
         var countries = C("always", new() { DistinctCountries = 3 });
-        Assert.True(FsaChallenges.Progress(countries, new[] { F("EKCH", "EGLL", D(2026, 1, 1)), F("EGLL", "LFPG", D(2026, 1, 2)), F("LFPG", "EDDF", D(2026, 1, 3)) }, D(2026, 2, 1)).Done);
-        Assert.False(FsaChallenges.Progress(countries, new[] { F("EKCH", "EGLL", D(2026, 1, 1)), F("EGLL", "EGKK", D(2026, 1, 2)), F("EGKK", "LFPG", D(2026, 1, 3)) }, D(2026, 2, 1)).Done);
+        Assert.True(FsaChallenges.Progress(countries, new[] { F("EKCH", "EGLL", D(2027, 1, 1)), F("EGLL", "LFPG", D(2027, 1, 2)), F("LFPG", "EDDF", D(2027, 1, 3)) }, D(2027, 2, 1)).Done);
+        Assert.False(FsaChallenges.Progress(countries, new[] { F("EKCH", "EGLL", D(2027, 1, 1)), F("EGLL", "EGKK", D(2027, 1, 2)), F("EGKK", "LFPG", D(2027, 1, 3)) }, D(2027, 2, 1)).Done);
         var conts = C("always", new() { DistinctContinents = 2 });
-        Assert.True(FsaChallenges.Progress(conts, new[] { F("EGLL", "KJFK", D(2026, 1, 1)), F("KJFK", "EGLL", D(2026, 1, 2)) }, D(2026, 2, 1)).Done);
+        Assert.True(FsaChallenges.Progress(conts, new[] { F("EGLL", "KJFK", D(2027, 1, 1)), F("KJFK", "EGLL", D(2027, 1, 2)) }, D(2027, 2, 1)).Done);
         var hours = C("month", new() { TotalHours = 10 });
         Assert.True(FsaChallenges.Progress(hours, new[] { F("A", "B", D(2026, 3, 1), hours: 6), F("B", "A", D(2026, 3, 9), hours: 4.5) }, D(2026, 3, 20)).Done);
         var sameDay = C("always", new() { SameDay = 3 });
-        Assert.False(FsaChallenges.Progress(sameDay, new[] { F("A", "B", D(2026, 3, 1, 6)), F("B", "C", D(2026, 3, 1, 10)), F("C", "D", D(2026, 3, 2, 1)) }, D(2026, 3, 20)).Done);
-        Assert.True(FsaChallenges.Progress(sameDay, new[] { F("A", "B", D(2026, 3, 1, 6)), F("B", "C", D(2026, 3, 1, 10)), F("C", "D", D(2026, 3, 1, 20)) }, D(2026, 3, 20)).Done);
+        Assert.False(FsaChallenges.Progress(sameDay, new[] { F("A", "B", D(2027, 3, 1, 6)), F("B", "C", D(2027, 3, 1, 10)), F("C", "D", D(2027, 3, 2, 1)) }, D(2027, 3, 20)).Done);
+        Assert.True(FsaChallenges.Progress(sameDay, new[] { F("A", "B", D(2027, 3, 1, 6)), F("B", "C", D(2027, 3, 1, 10)), F("C", "D", D(2027, 3, 1, 20)) }, D(2027, 3, 20)).Done);
     }
 
     [Fact]

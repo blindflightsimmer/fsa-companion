@@ -646,7 +646,7 @@ public sealed partial class FsAirlinesForm
         // what the flight did in the friendly competition: right after the policy check, ahead of the report itself
         var news = await CompetitionNewsAsync(last.Id);
         if (IsDisposed) return;
-        report.InsertRange(report.Count > 0 && report[0].StartsWith("Policy check", StringComparison.Ordinal) ? 1 : 0, news);
+        report.InsertRange(report.Count > 0 && report[0].StartsWith("Policy check", StringComparison.Ordinal) ? 1 : 0, _challengeNews.Concat(news));
         await PresentDebrief(last, news);
         _debriefList.SetLines(report);
         _debriefList.AccessibleName = $"Last flight, {last.Dep} to {last.Arr}";
@@ -670,16 +670,18 @@ public sealed partial class FsAirlinesForm
             if (!airline.Ok || airline.Data == null || _svc.Pilot == null) return await YourWeekAsync();
             _airlineFlights = airline.Data;
             _airlineFlightsAt = DateTime.UtcNow;
-            var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
+            // read afresh: a flight earlier today (Four in a Day, Busy Week) must count with this one
+            var history = await _svc.MyFlightsAsync(refresh: true) ?? new List<FsaAirlineFlight>();
             var mine = airline.Data.FirstOrDefault(f => f.Id == reportId) ?? history.FirstOrDefault(f => f.Id == reportId);
             if (mine == null) return await YourWeekAsync();
             var all = airline.Data.Any(f => f.Id == mine.Id) ? airline.Data : airline.Data.Append(mine).ToList();
             var now = DateTime.UtcNow;
             var news = FsaCompetition.FlightNews(all, history, mine, now, icao => FsAirlinesService.AirportName(_svc.Airports, icao));
-            // challenges this flight completed lead the news
+            // challenges this flight completed: told whether or not the competition news is on (PresentDebrief)
             var myFlights = history.Any(f => f.Id == mine.Id) ? history : history.Append(mine).ToList();
             var completed = FsaChallenges.CompletedByFlight(await _svc.ChallengesAsync(), myFlights, mine, now);
-            news.InsertRange(0, completed.Select(c => $"Challenge complete: {c.Title}. {c.Task}"));
+            _challengeNews = completed.Select(c => $"Challenge complete: {c.Title}. {c.Task}").ToList();
+            if (completed.Count > 0) Log.Info("challenges", $"completed by {mine.Number}: {string.Join(", ", completed.Select(c => c.Id))}");
             var state = CompetitionState.Load();
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(all, _svc.Pilot.PilotId, now);
             state.Save();
@@ -695,6 +697,7 @@ public sealed partial class FsAirlinesForm
     }
 
     private List<string> _competitionNews = new();
+    private List<string> _challengeNews = new();
 
     /// <summary>
     /// After a filed report: the flight debrief (FlightDebrief, from FSA Companion's own recording, the runway landed
@@ -724,10 +727,15 @@ public sealed partial class FsAirlinesForm
     {
         var compNews = _competitionNews;
         _competitionNews = new();
+        var challengeNews = _challengeNews;
+        _challengeNews = new();
         try
         {
             if (!Settings.ShowFlightDebrief)
             {
+                // a challenge completed just by flying: always told, whatever the competition setting
+                if (challengeNews.Count > 0 && !PostNotice("Challenge complete", "Challenges completed by this flight", challengeNews))
+                    _announcer.AnnounceWithQueue(string.Join(" ", challengeNews));
                 if (compNews.Count > 0 && Settings.SpeakCompetitionNews && !PostNotice("Friendly competition", "Your flight in the competition", compNews))
                     _announcer.AnnounceWithQueue(string.Join(" ", compNews));
                 return;
@@ -762,8 +770,9 @@ public sealed partial class FsAirlinesForm
                     offerTraining = true;
                 }
             }
+            if (challengeNews.Count > 0) sections.Insert(Math.Min(1, sections.Count), new DebriefSection("Challenge complete", challengeNews));
             if (compNews.Count > 0 && Settings.SpeakCompetitionNews) sections.Add(new DebriefSection("Friendly competition", compNews));
-            string? share = mine != null ? FlightShare.Text(mine, result, result.Highlights.Concat(compNews.Take(2)), icao => FsAirlinesService.AirportName(db, icao)) : null;
+            string? share = mine != null ? FlightShare.Text(mine, result, result.Highlights.Concat(challengeNews).Concat(compNews.Take(2)), icao => FsAirlinesService.AirportName(db, icao)) : null;
             string title = $"Flight debrief, {last.Dep} to {last.Arr}";
             _lastDebrief = (title, sections, share);
             _showDebrief.Visible = true;
@@ -780,7 +789,8 @@ public sealed partial class FsAirlinesForm
                     };
                     return dlg;
                 }))
-                _announcer.AnnounceWithQueue((congrats != null ? congrats + " " : "") + $"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
+                _announcer.AnnounceWithQueue((congrats != null ? congrats + " " : "") + (challengeNews.Count > 0 ? string.Join(" ", challengeNews) + " " : "")
+                    + $"{result.Sections[0].Lines[0]} The full debrief opens when you bring FSA Companion to the front.");
         }
         catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }
     }

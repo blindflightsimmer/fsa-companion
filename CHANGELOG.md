@@ -6,6 +6,9 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 - New: Fly this challenge (Enter, or Alt+L, on a challenge) takes you through it step by step: where from (where you are, or an airport you type), where to (a route challenge's routes, the places still to visit with whether a scheduled flight goes there, or an airport you type for a country or continent challenge), then the scheduled flight, or a charter or a new schedule route when there is none. You are moved to your departure, and an aircraft moved there when none is free, each with the cost first; the aircraft list starts on a type the challenge needs.
 - Challenges read your flights again after each flight, so a place you have just flown to counts and is not offered again.
 - Find flights for a challenge with several places gives a suggested order through them, saying where a charter is needed.
+- The any-time challenges (Queen of the Skies, European Capitals, Century and the rest) count flights from 1 December 2026, so they are a goal for everyone rather than already done by years of flying. Who completed them now shows the day each did.
+- When your flight completes a challenge, you are always told: it leads the debrief, or a window or speech says so with the debrief off, even when the friendly competition news is turned off.
+- Other pilots completing an any-time challenge are now announced too.
 - VATSIM events: each scheduled flight says whether you would land (or leave) during the event, before it starts or after it ends, and the ones that fit come first.
 
 ## 1.24.1 - 1 December 2026

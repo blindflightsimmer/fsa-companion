@@ -1,7 +1,8 @@
 // FSA Companion's airline challenges. Edit this file on GitHub (main branch) and every pilot's app picks up the change
 // within 12 hours, with no new release. Each challenge needs an id (never reuse one), a title, a story, the task in
 // words, a difficulty (easy, medium, hard, epic), a period ("season" with from/to as month-day, "week", "month" or
-// "always") and a goal. See FsaChallengeGoal in src/FsaCompanion/Services/FsaChallenges.cs for every goal field.
+// "always") and a goal. An "always" challenge counts flights from 1 December 2026; one added later should carry
+// "since": "yyyy-MM-dd" (the day it was added) so it is a fresh goal for everyone. See FsaChallengeGoal in src/FsaCompanion/Services/FsaChallenges.cs for every goal field.
 [
   // ---------------- seasons ----------------
   { "id": "christmas-run", "title": "Christmas Run", "difficulty": "medium", "period": "season", "season": { "from": "12-01", "to": "12-24" },
