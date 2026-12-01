@@ -7,7 +7,13 @@ using FsaCompanion.Infrastructure;
 namespace FsaCompanion.Services;
 
 /// <summary>What moving an aircraft to an airport would take, as the website quotes it.</summary>
-public sealed record FsaAircraftTransferQuote(string Icao, string City, int DistanceNm, double Hours, long StandardCost, long InstantCost);
+public sealed record FsaAircraftTransferQuote(string Icao, string City, int DistanceNm, double Hours, long StandardCost, long InstantCost)
+{
+    /// <summary>The page offers a standard transfer, with a price that could be read.</summary>
+    public bool StandardOffered { get; init; } = true;
+    /// <summary>The page offers an instant transfer right now, with a price that could be read.</summary>
+    public bool InstantOffered { get; init; } = true;
+}
 
 /// <summary>
 /// Moving one of the airline's aircraft: the crew centre's Transfer Aircraft page (status=aircraft_transfer&amp;id=N,
@@ -89,8 +95,15 @@ public static class FsaAircraftTransferParser
         int nm = WholeNumber(Cell("Distance"));
         double hours = double.TryParse(Regex.Match(Cell("Transfer time") ?? "", @"[\d.]+").Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double h) ? h : 0;
         long standard = Money(Cell("Standard Cost")), instant = Money(Cell("Instant Transfer"));
-        if (standard <= 0 || instant <= 0) return null;   // a price that could not be read is never offered as free
-        return new FsaAircraftTransferQuote(icao, Cell("City") ?? "", nm, hours, standard, instant);
+        // which kinds the page offers NOW: its "Transfer type" box (0 standard, 2 instant). A kind not offered, or
+        // whose price could not be read, is left out (a price that could not be read is never offered as free); the
+        // quote stands while at least one is left, so no instant transfer today does not stop a standard one
+        var box = Regex.Match(html, @"<select[^>]*name=['""]instant_transfer['""][^>]*>(.*?)</select>", RegexOptions.IgnoreCase | RegexOptions.Singleline).Groups[1].Value;
+        bool Offers(string value) => box.Length == 0 || Regex.IsMatch(box, $@"value=['""]{value}['""]", RegexOptions.IgnoreCase);
+        bool standardOk = standard > 0 && Offers("0"), instantOk = instant > 0 && Offers("2");
+        if (!standardOk && !instantOk) return null;
+        return new FsaAircraftTransferQuote(icao, Cell("City") ?? "", nm, hours, standard, instant)
+        { StandardOffered = standardOk, InstantOffered = instantOk };
     }
 
     /// <summary>"18.816v$" or "1,234,567 v$" as a whole number: the website separates thousands with dots.</summary>

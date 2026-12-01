@@ -404,16 +404,18 @@ public sealed partial class FsAirlinesForm
         var (quote, error) = await _svc.QuoteAircraftTransferAsync(ac.Id, at);
         if (quote == null) { SayResult($"{ac.Registration} cannot be moved: {error}."); return null; }
         string hours = quote.Hours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-        var choices = new List<string>
-        {
-            FormattableString.Invariant($"Instant transfer: {ac.Registration} is at {at} straight away, for {quote.InstantCost:N0} v$"),
-            FormattableString.Invariant($"Standard transfer: {ac.Registration} arrives in {hours} hours, for {quote.StandardCost:N0} v$"),
-        };
+        // the pilot chooses between what the website offers right now (instant is not always on offer)
+        var kinds = new List<(bool instant, string text)>();
+        if (quote.InstantOffered) kinds.Add((true, FormattableString.Invariant($"Instant transfer: {ac.Registration} is at {at} straight away, for {quote.InstantCost:N0} v$")));
+        if (quote.StandardOffered) kinds.Add((false, FormattableString.Invariant($"Standard transfer: {ac.Registration} arrives in {hours} hours, for {quote.StandardCost:N0} v$")));
+        if (!quote.InstantOffered) kinds.Add((false, "(No instant transfer is offered for this move right now.)"));
         bool instant;
-        using (var how = new FsaPickDialog(FormattableString.Invariant($"Move {ac.Registration} from {ac.Location} to {at}, {quote.DistanceNm:N0} nautical miles"), "Transfer", choices, "&Next", initialIndex: 1))
+        using (var how = new FsaPickDialog(FormattableString.Invariant($"Move {ac.Registration} from {ac.Location} to {at}, {quote.DistanceNm:N0} nautical miles"), "Transfer",
+                   kinds.Select(k => k.text).ToList(), "&Next", initialIndex: quote.InstantOffered && quote.StandardOffered ? 1 : 0))
         {
             if (how.ShowDialog(this) != DialogResult.OK || how.ChosenIndex < 0) return null;
-            instant = how.ChosenIndex == 0;
+            if (kinds[how.ChosenIndex].text.StartsWith("(", StringComparison.Ordinal)) return null;   // the note, not a choice
+            instant = kinds[how.ChosenIndex].instant;
         }
         // the money question, on its own, No by default: the airline pays for the move
         long cost = instant ? quote.InstantCost : quote.StandardCost;

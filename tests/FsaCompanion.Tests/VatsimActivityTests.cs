@@ -123,7 +123,16 @@ public class VatsimActivityTests(ITestOutputHelper output)
             "<input type='hidden' name='airport' value='FACT'><p><input type='submit' name='confirm' value='transfer'></p></form>";
         Assert.Equal(new FsaAircraftTransferQuote("FACT", "Cape Town", 2217, 9.8, 18816, 75264), FsaAircraftTransferParser.Quote(page));
         Assert.Null(FsaAircraftTransferParser.Quote("<p>Please choose destination airport</p>"));
-        Assert.Null(FsaAircraftTransferParser.Quote(page.Replace("75.264v$", "")));   // a price that cannot be read is never offered as free
+        // a price that cannot be read is never offered as free: that kind is left out, the other still offered
+        var noInstantPrice = FsaAircraftTransferParser.Quote(page.Replace("75.264v$", ""))!;
+        Assert.False(noInstantPrice.InstantOffered);
+        Assert.True(noInstantPrice.StandardOffered);
+        // the page not offering an instant transfer right now: standard only
+        var standardOnly = FsaAircraftTransferParser.Quote(page.Replace("<option value='2'>Instant Transfer", ""))!;
+        Assert.False(standardOnly.InstantOffered);
+        Assert.True(standardOnly.StandardOffered);
+        // neither price readable: no quote at all
+        Assert.Null(FsaAircraftTransferParser.Quote(page.Replace("75.264v$", "").Replace("18.816v$", "")));
         Assert.Equal(1234567, FsaAircraftTransferParser.Money("1.234.567 v$"));
         Assert.Equal("Transfer aircraft The transfer costs were 75.264v$.",
             FsaAircraftTransferParser.MainText("<div id=\"MainText\"><h2>Transfer aircraft</h2><p>The transfer costs were 75.264v$.</p><div class='linkarea'>x"));
