@@ -1000,8 +1000,8 @@ public sealed partial class FsAirlinesForm : Form
         if (!string.IsNullOrWhiteSpace(Settings.SimBriefUsername))
         {
             var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
-            url = FsaPlanMatch.WithPlanRouteAndTime(url, plan, b.Dep, b.Arr, out bool used);
-            if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan");
+            url = FsaPlanMatch.WithPlanRouteAndTime(url, plan, b.Dep, b.Arr, out bool used, DateTime.UtcNow);
+            if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan (a plan for another date: 30 minutes from now)");
         }
         // our own link (no briefing link) gets the booking's load; FS Airlines' link already has it and is left alone
         url = FsaPlanMatch.WithLoad(url, b.Passengers, b.CargoKg);

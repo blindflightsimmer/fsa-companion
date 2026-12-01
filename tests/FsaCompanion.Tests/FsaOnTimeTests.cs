@@ -89,12 +89,42 @@ public class FsaOnTimeTests
     }
 
     [Fact]
-    public void A_plan_for_other_airports_is_not_taken_and_a_plan_from_yesterday_moves_a_whole_day()
+    public void A_plan_for_other_airports_is_not_taken_and_a_plan_from_yesterday_is_not_moved_to_today()
     {
         var t = FsaOnTime.For("BVI0948", "EIDW", "EKCH");
         Assert.False(t.AttachPlan(new FsaPlanTimes(U(29, 16, 40), U(29, 17, 0), U(29, 18, 46), U(29, 18, 54)), "EGLL", "EDDF", U(29, 16, 0)));
-        Assert.True(t.AttachPlan(new FsaPlanTimes(U(28, 16, 40), U(28, 17, 0), U(28, 18, 46), U(28, 18, 54)), "EIDW", "EKCH", U(29, 16, 30)));
-        Assert.Equal(U(29, 16, 40), t.Plan!.OutUtc);
+        Assert.Null(t.WrongDatePlanOut);
+        Assert.False(t.AttachPlan(new FsaPlanTimes(U(28, 16, 40), U(28, 17, 0), U(28, 18, 46), U(28, 18, 54)), "EIDW", "EKCH", U(29, 16, 30)));
+        Assert.Null(t.Plan);
+        Assert.Equal(U(28, 16, 40), t.WrongDatePlanOut);
+        // a new plan for today is taken, and the note goes
+        Assert.True(t.AttachPlan(new FsaPlanTimes(U(29, 16, 40), U(29, 17, 0), U(29, 18, 46), U(29, 18, 54)), "EIDW", "EKCH", U(29, 16, 33)));
+        Assert.Null(t.WrongDatePlanOut);
+    }
+
+    [Fact]
+    public void A_plan_13_hours_away_is_not_guessed_at_but_the_pilot_is_asked_for_a_new_one()
+    {
+        // Andreus, 2026-12-01: planned 07:00, at 20:00 the same day. 13 hours late or 11 hours early for tomorrow's
+        // cannot be told, so neither is said: the plan is left out and a new one asked for
+        var t = FsaOnTime.For("BVI0948", "EIDW", "EKCH");
+        Assert.False(t.AttachPlan(new FsaPlanTimes(U(29, 7, 0), U(29, 7, 20), U(29, 9, 6), U(29, 9, 14)), "EIDW", "EKCH", U(29, 20, 0)));
+        Assert.Null(t.Plan);
+        Assert.Equal("Your SimBrief plan departs 07:00 UTC on 29 November, 13 hours ago. For timings, generate a new SimBrief plan " +
+                     "for when you are flying. Your FS Airlines booking is not affected.", FsaOnTime.WrongDateLine(t.WrongDatePlanOut!.Value, U(29, 20, 0)));
+    }
+
+    [Fact]
+    public void A_plan_within_12_hours_keeps_its_own_date_either_way()
+    {
+        // planned for tomorrow morning, the evening before: ahead, not moved back to this morning
+        var u = FsaOnTime.For("BVI0948", "EIDW", "EKCH");
+        Assert.True(u.AttachPlan(new FsaPlanTimes(U(30, 7, 0), U(30, 7, 20), U(30, 9, 6), U(30, 9, 14)), "EIDW", "EKCH", U(29, 20, 0)));
+        Assert.Equal("Schedule: planned off blocks 07:00 UTC, in 11 hours.", u.StatusLine(U(29, 20, 0), null, null));
+        // 11 hours after this morning's plan: behind it, not moved to tomorrow
+        var v = FsaOnTime.For("BVI0948", "EIDW", "EKCH");
+        Assert.True(v.AttachPlan(new FsaPlanTimes(U(29, 7, 0), U(29, 7, 20), U(29, 9, 6), U(29, 9, 14)), "EIDW", "EKCH", U(29, 18, 0)));
+        Assert.Equal("Schedule: planned off blocks 07:00 UTC, 11 hours ago.", v.StatusLine(U(29, 18, 0), null, null));
     }
 
     [Fact]

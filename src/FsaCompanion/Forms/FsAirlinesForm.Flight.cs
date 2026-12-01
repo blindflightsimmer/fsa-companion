@@ -317,6 +317,9 @@ public sealed partial class FsAirlinesForm
             else
             {
                 var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "");
+                // a plan for another date is not timed against (FsaOnTime.PlanWindowHours): a new plan fixes it
+                if (_readyPlan.Times is { } planTimes && !FsaOnTime.PlanDateFits(planTimes.OutUtc, DateTime.UtcNow))
+                    diffs = diffs.Append(FsaOnTime.WrongDateLine(planTimes.OutUtc, DateTime.UtcNow)).ToList();
                 if (diffs.Count == 0)
                     lines.Add("Your SimBrief plan matches the booking." + (FsaPlanMatch.LoadNote(_readyPlan, b) is { } note ? " " + note : ""));
                 else

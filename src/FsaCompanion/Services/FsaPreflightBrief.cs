@@ -39,7 +39,7 @@ public static class FsaPreflightBrief
                 : $"Fuel: your SimBrief plan carries {FsaWeight.Text(plan.RampFuelKg)}.");
         else if (estimate is double e2) l.Add($"Fuel: FS Airlines estimates {FsaWeight.Text(e2)}.");
 
-        // the plan's times, on the day nearest now (a plan made yesterday for the same time is today's)
+        // the plan's times, on the date SimBrief planned them for (a plan for another date is a Ready check instead)
         if (planFits && plan!.Times is { } times)
         {
             var t = FsaOnTime.For(booked.Number, booked.Dep, booked.Arr);

@@ -10,7 +10,6 @@ namespace FsaCompanion.Services;
 /// </summary>
 public sealed record FsaPlanTimes(DateTime OutUtc, DateTime OffUtc, DateTime OnUtc, DateTime InUtc)
 {
-    public FsaPlanTimes Shifted(TimeSpan by) => new(OutUtc + by, OffUtc + by, OnUtc + by, InUtc + by);
 }
 
 /// <summary>
@@ -85,18 +84,46 @@ public sealed class FsaOnTime
     public bool IsFor(string flight, string dep, string arr) =>
         Same(Flight, flight) && Same(Dep, dep) && Same(Arr, arr);
 
+    /// <summary>A plan is used only when its off-block time is within this many hours of the flight (now, or the
+    /// actual off blocks): its date is the pilot's own choice and is never moved. Further away, which day was meant
+    /// cannot be told (07:00 seen at 20:00 is 13 hours late or 11 hours early), so the plan is left out and the pilot
+    /// is asked for a new one instead (<see cref="WrongDateLine"/>).</summary>
+    public const double PlanWindowHours = 12;
+
+    /// <summary>Off blocks of the latest SimBrief plan for this flight's airports that was too far from the flight
+    /// to use; null once a plan is taken.</summary>
+    public DateTime? WrongDatePlanOut { get; set; }
+
+    /// <summary>True when a plan off blocks at <paramref name="planOut"/> may be timed against a flight at
+    /// <paramref name="reference"/>.</summary>
+    public static bool PlanDateFits(DateTime planOut, DateTime reference) =>
+        Math.Abs((reference - planOut).TotalHours) <= PlanWindowHours;
+
     /// <summary>
-    /// Takes the plan when it is for this flight's airports. Its date is moved by whole days to the one nearest the
-    /// flight (a plan made yesterday for the same departure time is today's plan), never by hours. True when taken.
+    /// Takes the plan when it is for this flight's airports and its date fits the flight (<see cref="PlanWindowHours"/>);
+    /// a plan for these airports on another date is noted in <see cref="WrongDatePlanOut"/> and not taken. True when taken.
     /// </summary>
     public bool AttachPlan(FsaPlanTimes? times, string planDep, string planArr, DateTime nowUtc)
     {
-        if (times == null || !Same(planDep, Dep) || !Same(planArr, Arr)) return false;
+        if (times == null) return false;
+        if (!Same(planDep, Dep) || !Same(planArr, Arr)) { WrongDatePlanOut = null; return false; }
         DateTime reference = Out ?? Off ?? nowUtc;
-        DateTime planned = Out != null ? times.OutUtc : Off != null ? times.OffUtc : times.OutUtc;
-        double days = (reference - planned).TotalDays;
-        Plan = Math.Abs(days) > 0.5 ? times.Shifted(TimeSpan.FromDays(Math.Round(days))) : times;
+        DateTime planned = Out == null && Off != null ? times.OffUtc : times.OutUtc;
+        if (!PlanDateFits(planned, reference)) { WrongDatePlanOut = times.OutUtc; return false; }
+        Plan = times;
+        WrongDatePlanOut = null;
         return true;
+    }
+
+    /// <summary>"Your SimBrief plan departs 07:00 UTC on 1 December, 13 hours ago. For timings, generate a new
+    /// SimBrief plan for when you are flying. Your FS Airlines booking is not affected."</summary>
+    public static string WrongDateLine(DateTime planOut, DateTime nowUtc)
+    {
+        int mins = (int)Math.Round((planOut - nowUtc).TotalMinutes);
+        string when = mins >= 0 ? $"in {Span(mins)}" : $"{Span(-mins)} ago";
+        string day = planOut.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture);
+        return $"Your SimBrief plan departs {Clock24(planOut)} UTC on {day}, {when}. For timings, generate a new SimBrief plan " +
+               "for when you are flying. Your FS Airlines booking is not affected.";
     }
 
     // ---------------- milestones: each returns what to say, or null ----------------

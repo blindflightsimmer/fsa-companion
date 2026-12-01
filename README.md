@@ -233,7 +233,7 @@ The buttons are:
 
 - **Say flight summary**: speaks the flight in one sentence, with the suggested departure stand;
 - **Weather at both airports**;
-- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in. Passengers and cargo come from the booking, packages included (see [Packages, cargo and your weights](#packages-cargo-and-your-weights));
+- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (when that plan is for another date, more than 12 hours from now, the departure is set to 30 minutes from now instead; see [On time](#on-time)) (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in. Passengers and cargo come from the booking, packages included (see [Packages, cargo and your weights](#packages-cargo-and-your-weights));
 - **Suggest landing runway**: the runway at your destination with the most headwind from its current weather. An ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. This needs a navigation database;
 - **Load packages for this flight**;
 - **Unload my packages**;
@@ -428,6 +428,8 @@ Both can be turned off on the General tab of Settings.
 ## On time
 
 If your SimBrief username is set, FSA Companion keeps your flight against your SimBrief plan's times: off blocks, take-off, landing and on blocks. It uses SimBrief's own estimated times from the departure time you planned, not the airline schedule's times, which are often wrong. The plan is read when you press Fly! in the client, and again every few minutes until you are airborne, so a plan you make after Fly! still counts. It must be for the same two airports as the booking.
+
+It must also be for when you are flying: its departure within 12 hours of now, on the date you chose in SimBrief. Beyond that, FSA Companion cannot tell which day you meant (a 07:00 departure seen at 20:00 could be 13 hours late, or 11 hours early for the next morning), so it does not time the flight against that plan. The Ready list says so instead, for example *"Your SimBrief plan departs 07:00 UTC on 1 December, 13 hours ago. For timings, generate a new SimBrief plan for when you are flying. Your FS Airlines booking is not affected."*, and so does Your timings once you have pressed Fly!. Press **Plan in SimBrief**: it keeps the old plan's route but sets the departure to 30 minutes from now, today, rather than copying the old time. FSA Companion finds the new plan within 3 minutes, until you are airborne.
 
 Times are measured by the simulator's clock once the flight starts, so a raised sim rate does not make you early and a pause does not make you late. All times are UTC.
 

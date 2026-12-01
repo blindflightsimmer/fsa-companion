@@ -133,7 +133,13 @@ public sealed partial class FsAirlinesService
         var mine = t.Plan == null ? new List<string>() : t.Report().Where(x => x.StartsWith(what + " ", StringComparison.Ordinal)).ToList();
         if (mine.Count > 0) { l.AddRange(mine); l.Add("Times are UTC."); }
         else if (at is { } a) l.Add($"{what} at {a.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)} UTC.");
-        if (t.Plan == null) { l.Add("No SimBrief plan for this flight, so there is nothing to compare with."); return l; }
+        if (t.Plan == null)
+        {
+            l.Add(t.WrongDatePlanOut != null
+                ? "Your SimBrief plan was for another date, so there is nothing to compare with."
+                : "No SimBrief plan for this flight, so there is nothing to compare with.");
+            return l;
+        }
         // the verdict's sentences after its first ("On blocks 4 minutes late."), which the lines above already say
         if (said != null) l.AddRange(SplitSentences(said).Skip(1));
         return l;
@@ -201,6 +207,12 @@ public sealed partial class FsAirlinesService
                 SaveOnTime(force: true);
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
+            else if (t.WrongDatePlanOut is { } wrong)
+            {
+                Log.Info("ontime", $"{t.Flight} {t.Dep}-{t.Arr}: the SimBrief plan's off blocks {wrong:yyyy-MM-dd HH:mm} UTC is too far from the flight to time it");
+                SaveOnTime(force: true);
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
             else Log.Info("ontime", $"the latest SimBrief plan ({plan.Origin}-{plan.Destination}) is not for {t.Dep}-{t.Arr}");
         }
         catch (Exception ex) { Log.Warn("ontime", ex.Message); }
@@ -248,9 +260,13 @@ public sealed partial class FsAirlinesService
             {
                 S.SimBriefUsername.Trim().Length == 0
                     ? "No timings: enter your SimBrief username on the FS Airlines tab of Settings."
+                    : _onTime.Off == null && _onTime.WrongDatePlanOut is { } wrong
+                        ? FsaOnTime.WrongDateLine(wrong, _onTime.Clock.Now ?? DateTime.UtcNow) + " FSA Companion looks again every 3 minutes until take-off."
                     : _onTime.Off == null
                         ? $"No SimBrief plan for {_onTime.Dep} to {_onTime.Arr} yet. FSA Companion looks again every 3 minutes until take-off."
-                        : $"No timings for this flight: there was no SimBrief plan for {_onTime.Dep} to {_onTime.Arr} before take-off.",
+                        : _onTime.WrongDatePlanOut != null
+                            ? $"No timings for this flight: the SimBrief plan for {_onTime.Dep} to {_onTime.Arr} was for another date."
+                            : $"No timings for this flight: there was no SimBrief plan for {_onTime.Dep} to {_onTime.Arr} before take-off.",
             };
         if (FiledOnTime.Count > 0) return new[] { "Your last flight:" }.Concat(FiledOnTime).ToList();
         return new List<string> { "No flight under way. Your timings appear here once you press Fly! with a SimBrief plan for the booked flight." };

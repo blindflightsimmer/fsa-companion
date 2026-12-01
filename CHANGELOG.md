@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.25.2 - 1 December 2026
+- Fixed: a SimBrief plan's departure could jump a day. A 07:00 departure read as "behind you" earlier in the day and then as "11 hours ahead" after 19:00, because the plan was moved to whichever day was nearest. The plan now keeps the date you chose in SimBrief.
+- A plan whose departure is more than 12 hours from now is not used for timings, since there is no telling which day was meant. The Ready list and Your timings say so and ask for a new SimBrief plan; your FS Airlines booking is not affected. Plan in SimBrief then keeps the old route but sets the departure to 30 minutes from now, today, instead of copying the old time. A new plan is picked up within 3 minutes, until take-off.
+
 ## 1.25.1 - 1 December 2026
 - Takeoff and landing data: the other runways come the likeliest first (most into the wind now, a tailwind runway last), the engine-failure distances have a line of their own, and the planned wind says which side the crosswind is from.
 - New setting: runway lengths and distances in feet and metres, feet only, or metres only.

@@ -72,15 +72,20 @@ public static class FsaPlanMatch
     /// A SimBrief dispatch link with the pilot's own matching plan filled in: when the plan is for the same two
     /// airports, its route and departure time replace the link's (FS Airlines' link carries the schedule's time and
     /// never a route). Passengers, cargo, aircraft and flight number stay the link's, because those are the booking.
-    /// A plan for other airports, or one with neither a route nor a time, leaves the link unchanged.
+    /// A plan for other airports, or one with neither a route nor a time, leaves the link unchanged. A plan for another
+    /// date (<see cref="FsaOnTime.PlanDateFits"/>) gives its route only: copying its time would make the new plan the
+    /// same wrong day again, so the departure is <see cref="NewPlanDeparture"/> instead, with that date.
     /// </summary>
-    public static string WithPlanRouteAndTime(string dispatchUrl, SimBriefPlan? plan, string dep, string arr, out bool used)
+    public static string WithPlanRouteAndTime(string dispatchUrl, SimBriefPlan? plan, string dep, string arr, out bool used, DateTime? nowUtc = null)
     {
         used = false;
         if (plan == null || !Same(plan.Origin, dep) || !Same(plan.Destination, arr)) return dispatchUrl;
         // a plan SimBrief made with an empty route field reads "DCT": copying it forward would plan every later flight
         // direct too (a pilot's EGLL-EDDF, 2026-11-30), so a direct-only route counts as no route
         bool hasRoute = IsRealRoute(plan.Route), hasTime = plan.DepTimeUtc >= 0 && ValidTime(plan.DepTimeUtc);
+        DateTime? fresh = nowUtc is { } now && plan.Times is { } times && !FsaOnTime.PlanDateFits(times.OutUtc, now)
+            ? NewPlanDeparture(now) : null;
+        if (fresh != null) hasTime = true;
         if (!hasRoute && !hasTime) return dispatchUrl;
 
         int q = dispatchUrl.IndexOf('?');
@@ -88,16 +93,33 @@ public static class FsaPlanMatch
         var replaced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (hasRoute) replaced.Add("route");
         if (hasTime) { replaced.Add("deph"); replaced.Add("depm"); }
+        if (fresh != null) replaced.Add("date");
         var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Where(p => !replaced.Contains(p.Split('=')[0])).ToList();
         if (hasRoute) pairs.Add("route=" + Uri.EscapeDataString(plan.Route.Trim()));
-        if (hasTime)
+        if (fresh is { } f)
+        {
+            pairs.Add("date=" + f.ToString("ddMMMyy", CultureInfo.InvariantCulture).ToUpperInvariant());
+            pairs.Add("deph=" + f.Hour.ToString(CultureInfo.InvariantCulture));
+            pairs.Add("depm=" + f.Minute.ToString(CultureInfo.InvariantCulture));
+        }
+        else if (hasTime)
         {
             pairs.Add("deph=" + (plan.DepTimeUtc / 100).ToString(CultureInfo.InvariantCulture));
             pairs.Add("depm=" + (plan.DepTimeUtc % 100).ToString(CultureInfo.InvariantCulture));
         }
         used = true;
         return head + "?" + string.Join("&", pairs);
+    }
+
+    /// <summary>The departure a new plan gets when the old one is for another date: 30 minutes from now, rounded up
+    /// to the next 5 minutes (time to set up), in UTC.</summary>
+    public static DateTime NewPlanDeparture(DateTime nowUtc)
+    {
+        var t = nowUtc.AddMinutes(30);
+        t = new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, DateTimeKind.Utc);
+        int extra = (5 - t.Minute % 5) % 5;
+        return t.AddMinutes(extra);
     }
 
     /// <summary>

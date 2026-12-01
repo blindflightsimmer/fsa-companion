@@ -238,6 +238,37 @@ public class PlanInSimBriefLinkTests
     }
 
     [Fact]
+    public void A_plan_for_another_date_gives_its_route_but_a_departure_30_minutes_from_now_with_todays_date()
+    {
+        var old = Plan("EIDW", "EGKK", "LIFFY UL975 WAL", 700) with
+        {
+            Times = new FsaPlanTimes(new DateTime(2026, 12, 1, 7, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 7, 20, 0, DateTimeKind.Utc),
+                new DateTime(2026, 12, 1, 8, 20, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 8, 30, 0, DateTimeKind.Utc)),
+        };
+        string url = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, old, "EIDW", "EGKK", out bool used, new DateTime(2026, 12, 1, 20, 2, 0, DateTimeKind.Utc));
+        Assert.True(used);
+        Assert.Contains("route=LIFFY%20UL975%20WAL", url);
+        Assert.Contains("date=01DEC26", url);
+        Assert.Contains("deph=20", url);
+        Assert.Contains("depm=35", url);
+        Assert.DoesNotContain("deph=7", url);
+        Assert.DoesNotContain("deph=9", url);
+
+        // the same plan seen within 12 hours keeps its own time, and no date is sent
+        string same = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, old, "EIDW", "EGKK", out _, new DateTime(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc));
+        Assert.Contains("deph=7", same);
+        Assert.DoesNotContain("date=", same);
+    }
+
+    [Fact]
+    public void A_new_plan_departs_30_minutes_from_now_rounded_up_to_5_minutes_even_past_midnight()
+    {
+        Assert.Equal(new DateTime(2026, 12, 1, 20, 35, 0), FsaPlanMatch.NewPlanDeparture(new DateTime(2026, 12, 1, 20, 2, 0, DateTimeKind.Utc)));
+        Assert.Equal(new DateTime(2026, 12, 1, 20, 30, 0), FsaPlanMatch.NewPlanDeparture(new DateTime(2026, 12, 1, 20, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(new DateTime(2026, 12, 2, 0, 5, 0), FsaPlanMatch.NewPlanDeparture(new DateTime(2026, 12, 1, 23, 33, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
     public void A_plan_for_other_airports_leaves_the_link_alone()
     {
         string url = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, Plan("LIMC", "EIDW", "NELA6A", 2025), "EIDW", "EGKK", out bool used);
