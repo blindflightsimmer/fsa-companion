@@ -194,8 +194,8 @@ public class FsaAcarsPackageTests
         var list = VatsimAtis.Parse(doc.RootElement);
         Assert.Equal(new[] { "EKCH_ATIS", "EGLL_D_ATIS" }, list.Select(a => a.Callsign));
         Assert.Equal("departure", list[1].Kind);
-        var lines = FsaAcars.AtisLines(list.Take(1).ToList());
-        Assert.Equal("VATSIM ATIS, information F, 122.755:", lines[0]);
+        var lines = FsaAcars.AtisLines(list.Take(1).Select(a => a.ToAtis()).ToList());
+        Assert.Equal("VATSIM ATIS, information Foxtrot, 122.755:", lines[0]);
         Assert.Equal("EKCH ATIS information F runway 22L for arrival, runway 22R for departure", lines[1]);
     }
 
@@ -211,9 +211,9 @@ public class FsaAcarsPackageTests
     [Fact]
     public void The_atis_alone_is_enough_for_a_weather_message()
     {
-        var atis = new List<VatsimAtisInfo> { new("EKCH_ATIS", "F", "122.755", "RWY 22L FOR ARR") };
+        var atis = new List<FsaAtis> { new VatsimAtisInfo("EKCH_ATIS", "F", "122.755", "RWY 22L FOR ARR").ToAtis() };
         var m = FsaAcars.Weather("wx-req", "Weather for EKCH", "Copenhagen", null, null, Now, atis)!;
-        Assert.Equal("VATSIM ATIS, information F, 122.755:", m.Lines[1]);
+        Assert.Equal("VATSIM ATIS, information Foxtrot, 122.755:", m.Lines[1]);
     }
 
     [Fact]

@@ -60,10 +60,9 @@ public sealed partial class FsAirlinesService
     {
         if (EnsureOnTime() is not { } t) return;
         var now = OnTimeNow();
-        // each milestone is an ACARS report (OOOI: out, off, on, in) with the fuel on board, as an airline's are. Off
-        // blocks and the arrival chime and are announced by type (they carry the schedule's verdict, said nowhere
-        // else); airborne and landed are kept quietly: take-off and landing are the busiest moments of the flight,
-        // and the touchdown rate is spoken already
+        // each milestone is an ACARS report (OOOI: out, off, on, in) with the fuel on board, as an airline's are, and
+        // each is announced; the airborne and landing ones arrive during the take-off and landing, so their
+        // announcement waits until those are over (see AcarsNotify)
         switch (phase)
         {
             case "Taxi" when t.Off == null && t.Out == null:
@@ -72,7 +71,7 @@ public sealed partial class FsAirlinesService
                 break;
             case "Take-off" when t.Off == null:
                 t.Airborne(now);
-                Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()), DateTime.UtcNow), null);
+                Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()), DateTime.UtcNow), "airborne report");
                 break;
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
             case "On blocks" when t.In == null:
@@ -98,18 +97,28 @@ public sealed partial class FsAirlinesService
         var now = OnTimeNow();
         var (dist, gs) = OnTimeDistanceAndSpeed(t);
         Log.Info("ontime", $"cruise reached at {LastFrame?.PressureAltitudeFt:0} ft (planned {PlannedCruiseFt()?.ToString() ?? "unknown"})");
-        if (t.CruiseSummary(now, dist, gs) is { } summary)
+        // the schedule report, the first fuel check and (running late) the delay question arrive together: one
+        // announcement for all of them
+        var said = new List<string>();
+        bool asked = false;
+        if (t.CruiseSummary(now, dist, gs) is { } summary
+            && Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow), null))
         {
+            said.Add("schedule report");
             int? late = t.LateMinutes(now, dist, gs);
-            bool ask = late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
-            Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow),
-                ask ? null : "schedule report");
-            if (ask && _acars != null)
+            if (late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false } log)
             {
-                _acars.DelayAsked = true;
-                Acars(FsaAcars.DelayRequest(late!.Value, DateTime.UtcNow), "schedule report. The company asks the reason for the delay");
+                log.DelayAsked = true;
+                asked = Acars(FsaAcars.DelayRequest(late!.Value, DateTime.UtcNow), null);
             }
         }
+        if (FuelCheckNow("fuel-cruise", "on reaching cruise") is { } fuel && Acars(fuel.message, null))
+        {
+            if (fuel.warning != null) Say(fuel.warning);   // acted on now: spoken in full
+            else said.Add("fuel check");
+        }
+        if (said.Count > 0)
+            AcarsNotify($"{FsaCompetition.Names(said)} received" + (asked ? ". The company asks the reason for the delay" : ""));
         SaveOnTime(force: true);
     }
 
@@ -143,7 +152,7 @@ public sealed partial class FsAirlinesService
         if (_touchdownFpm is int fpm) l.Add($"Touchdown: {Math.Abs(fpm)} feet per minute, as FS Airlines recorded it" + (Math.Abs(fpm) > 600 ? ", a hard landing." : "."));
         l.Add(_logPenalties.Count == 0 ? "Penalties so far: none." : "Penalties so far: " + string.Join(", ", _logPenalties) + ".");
         l.Add(AcarsFuelLine());
-        Acars(FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow), null);
+        Acars(FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow), "landing report");
     }
 
     /// <summary>Every tick while a flight is under way: the clock, the plan when still missing, the en-route check.</summary>

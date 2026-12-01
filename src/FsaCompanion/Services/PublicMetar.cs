@@ -68,6 +68,30 @@ public static class PublicMetar
         }
     }
 
+    private static (DateTime at, List<FsaSigmet> list)? _sigmets;
+
+    /// <summary>Every SIGMET in force, international and US, from the same service (kept 15 minutes); null when the
+    /// service cannot be reached.</summary>
+    public static async Task<List<FsaSigmet>?> GetSigmetsAsync()
+    {
+        if (_sigmets is { } k && DateTime.UtcNow - k.at < TimeSpan.FromMinutes(15)) return k.list;
+        try
+        {
+            var list = new List<FsaSigmet>();
+            using (var doc = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync("https://aviationweather.gov/api/data/isigmet?format=json")))
+                list.AddRange(FsaSigmets.ParseInternational(doc.RootElement));
+            using (var doc = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync("https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet")))
+                list.AddRange(FsaSigmets.ParseUs(doc.RootElement));
+            _sigmets = (DateTime.UtcNow, list);
+            return list;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Log.Info("weather", $"SIGMETs: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>The TAF for this airport in the service's answer, its lines joined; null when there is none.</summary>
     public static string? ParseTaf(string text, string icao)
     {

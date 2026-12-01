@@ -2,6 +2,13 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.24.0 - 1 December 2026
+- New, ACARS: the ATIS on the network you fly on, SayIntentions or VATSIM, for the departure when the flight starts and for the destination with the arrival package. It is watched every half minute, and a new information letter arrives at once ("ACARS: VATSIM arrival ATIS updated, information Golf"). Flying offline, there is none.
+- New, ACARS: fuel checks against your SimBrief plan on reaching cruise, halfway and at the top of descent, with the expected landing fuel. Below the plan's minimum, or a landing fuel under the alternate fuel and final reserve, is spoken at once.
+- New, ACARS: en-route weather warnings. Only a SIGMET your route still to fly passes through, at your planned altitude there, while it is in force: never the hundreds elsewhere. The flight plan message says whether any affects your route.
+- Every ACARS message is now announced, the airborne and landing reports and airline news included. During the take-off and the landing the announcement waits and comes as soon as you are clear, so nothing is dropped and nothing talks over the busiest moments.
+- On reaching cruise, the schedule report and the first fuel check come with one announcement.
+
 ## 1.23.0 - 1 December 2026
 - New: ACARS messages in the Flight tab while you fly, under the In flight list, newest first. Each message is a list you read one line at a time.
 - How you are told: anything to act on now is still spoken in full (poor weather, a hard landing, penalties, the airline's policy). Anything easy to miss is an ACARS message: a short, quiet chime and its type, for example "ACARS: arrival stand allocation." Messages arriving together chime and are announced once.

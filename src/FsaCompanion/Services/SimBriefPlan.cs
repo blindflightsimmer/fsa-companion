@@ -39,12 +39,19 @@ public sealed record SimBriefPlan(
     /// <summary>The flight plan's summary for the ACARS flight plan message, or null.</summary>
     public FsaOfpSummary? Summary { get; init; }
 
+    /// <summary>The navlog's waypoints in order: position, planned altitude and time from take-off, and the planned
+    /// and minimum fuel on board there (kg). Empty without a navlog.</summary>
+    public List<FsaNavFix> Navlog { get; init; } = new();
+
     /// <summary>The passengers' bags in the plan, kilograms (SimBrief counts them in its cargo; FS Airlines does not).</summary>
     public double BaggageKg { get; init; }
 
     /// <summary>The plan's estimated off-block, take-off, landing and on-block times (see <see cref="FsaPlanTimes"/>), or null.</summary>
     public FsaPlanTimes? Times { get; init; }
 }
+
+/// <summary>One navlog waypoint: position, planned altitude (feet), minutes from take-off, planned and minimum fuel (kg).</summary>
+public sealed record FsaNavFix(string Ident, double Lat, double Lon, int AltitudeFt, string Stage, int ElapsedMinutes, double FuelPlanKg, double FuelMinKg);
 
 /// <summary>One NOTAM from the plan: the airport, its Q-code with SimBrief's words for the subject and status, the
 /// text, when it is in force (null when not given) and its daily times, if any.</summary>
@@ -156,7 +163,8 @@ public static class SimBriefPlans
             return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
                                 TodToGoNm = TodToGo(root), Alternates = alternates.Select(a => Str(a, "icao_code").ToUpperInvariant()).Where(a => a.Length == 4).ToList(),
-                                Notams = ParseNotams(root, alternates), Summary = ParseSummary(root, general, times, lbs, alternates) }, null);
+                                Notams = ParseNotams(root, alternates), Summary = ParseSummary(root, general, times, lbs, alternates),
+                                Navlog = ParseNavlog(root, lbs) }, null);
         }
     }
 
@@ -195,6 +203,24 @@ public static class SimBriefPlans
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(name, out var v)) return new();
         if (v.ValueKind == JsonValueKind.Object) return new() { v };
         return v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).ToList() : new();
+    }
+
+    /// <summary>The navlog's waypoints (see <see cref="Navlog"/>); a waypoint without a position is skipped.</summary>
+    internal static List<FsaNavFix> ParseNavlog(JsonElement root, bool lbs)
+    {
+        var list = new List<FsaNavFix>();
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("navlog", out var nav)) return list;
+        var fixes = nav.ValueKind == JsonValueKind.Array ? nav : nav.ValueKind == JsonValueKind.Object && nav.TryGetProperty("fix", out var f) ? f : default;
+        if (fixes.ValueKind != JsonValueKind.Array) return list;
+        double k = lbs ? 0.45359237 : 1;
+        foreach (var fix in fixes.EnumerateArray())
+        {
+            double lat = Num(fix, "pos_lat"), lon = Num(fix, "pos_long");
+            if (lat == 0 && lon == 0) continue;
+            list.Add(new FsaNavFix(Str(fix, "ident").ToUpperInvariant(), lat, lon, (int)Num(fix, "altitude_feet"), Str(fix, "stage").ToUpperInvariant(),
+                Duration(Str(fix, "time_total")), Math.Round(Num(fix, "fuel_plan_onboard") * k), Math.Round(Num(fix, "fuel_min_onboard") * k)));
+        }
+        return list;
     }
 
     /// <summary>The navlog's route distance after its TOD fix; null without one.</summary>
@@ -311,6 +337,8 @@ public static class SimBriefPlans
     /// <summary>"02:40:00" or "02:40" → 160.</summary>
     private static int Duration(string s)
     {
+        // json=v2 gives seconds ("6386"); the older form hours and minutes ("01:46:26")
+        if (!s.Contains(':') && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double secs)) return (int)Math.Round(secs / 60);
         var parts = s.Split(':');
         return parts.Length >= 2 && int.TryParse(parts[0], out int h) && int.TryParse(parts[1], out int m) ? h * 60 + m : 0;
     }

@@ -123,7 +123,7 @@ public static class FsaNotams
         ["DTHR"] = "displaced threshold", ["SFC"] = "surface", ["CTN"] = "caution", ["INFO"] = "information", ["FREQ"] = "frequency",
         ["SER"] = "service", ["AUTH"] = "authorised", ["PPR"] = "prior permission required", ["RTE"] = "route", ["NM"] = "nautical miles",
         ["FT"] = "feet", ["DEG"] = "degrees", ["AD"] = "aerodrome", ["ARPT"] = "airport", ["INOP"] = "inoperative", ["SVC"] = "service",
-        ["RQRD"] = "required", ["REQ"] = "required", ["WI"] = "within", ["DUE"] = "due", ["BRG"] = "bearing", ["DIST"] = "distance",
+        ["RQRD"] = "required", ["REQ"] = "request", ["WI"] = "within", ["DUE"] = "due", ["BRG"] = "bearing", ["DIST"] = "distance",
         ["INT"] = "intersection", ["HEL"] = "helicopter", ["MAINT"] = "maintenance", ["ACT"] = "active", ["OPR"] = "operating", ["OPN"] = "open",
         ["AFTN"] = "afternoon", ["SKED"] = "schedule", ["EXC"] = "except", ["WKDAYS"] = "weekdays", ["HR"] = "hours", ["HRS"] = "hours",
         ["MON"] = "Monday", ["TUE"] = "Tuesday", ["WED"] = "Wednesday", ["THU"] = "Thursday", ["FRI"] = "Friday", ["SAT"] = "Saturday", ["SUN"] = "Sunday",
@@ -134,6 +134,9 @@ public static class FsaNotams
         ["DEICING"] = "de-icing", ["SNOWTAM"] = "SNOWTAM", ["FRNG"] = "firing", ["MOV"] = "moving", ["CONST"] = "construction",
         ["AVLB"] = "available", ["UNAVBL"] = "not available", ["RMK"] = "remark", ["NIL"] = "none", ["NR"] = "number", ["ACFTS"] = "aircraft",
         ["POSS"] = "possible", ["PRKG"] = "parking", ["STD"] = "standard", ["CAT"] = "CAT", ["SLP"] = "speed limiting point",
+        ["ARVG"] = "arriving", ["DPTG"] = "departing", ["ADVS"] = "advise", ["CTC"] = "contact", ["VCNTY"] = "vicinity",
+        ["TRL"] = "transition level", ["TA"] = "transition altitude", ["DP"] = "dew point", ["VIS"] = "visibility", ["KM"] = "kilometres",
+        ["BKN"] = "broken", ["SCT"] = "scattered", ["OVC"] = "overcast", ["ARVL"] = "arrival", ["DEPG"] = "departing", ["EXP"] = "expect",
         ["WX"] = "weather", ["FLT"] = "flight", ["FLTS"] = "flights", ["EXTD"] = "extended", ["SECT"] = "sector", ["MSL"] = "above mean sea level",
         ["ASPH"] = "asphalt", ["CONC"] = "concrete", ["ATN"] = "attention", ["OBSTACLE"] = "obstacle", ["TFC"] = "traffic", ["ACTIVE"] = "active",
     };
@@ -144,7 +147,7 @@ public static class FsaNotams
         "ILS", "VOR", "DME", "NDB", "RNAV", "RNP", "LPV", "LNAV", "VNAV", "STAR", "SID", "AIP", "ATIS", "ICAO", "CAVOK", "QNH", "VATSIM",
         "PAPI", "VASIS", "ALS", "TORA", "TODA", "ASDA", "LDA", "GNSS", "GPS", "ATC", "IFR", "OCA", "OCH", "DA", "MDA", "DH", "UTC", "AFIS",
         "CPDLC", "ACARS", "NOTAM", "SNOWTAM", "ICAO", "EGNOS", "SBAS", "GBAS", "ADS-B", "SSR", "TACAN", "MLS", "RESA", "PCN", "ACN", "MTOW",
-        "SUP", "AIRAC", "AMDT", "LOC", "RFFS", "ATS", "FIS", "CTR", "TMA", "FIR", "UIR", "FL", "IAP", "IAF", "FAF", "MAPT",
+        "SUP", "AIRAC", "AMDT", "LOC", "RFFS", "ATS", "FIS", "CTR", "TMA", "FIR", "UIR", "FL", "IAP", "IAF", "FAF", "MAPT", "METAR", "TAF", "QFE",
     };
 
     /// <summary>NOTAM text in plain words: abbreviations written out, ordinary words in lower case, designators kept,
@@ -156,6 +159,11 @@ public static class FsaNotams
         t = Regex.Replace(t, @"\s*\bREF(ERENCE)?\b:?.*?(?=\.(\s|$)|$)", "");
         t = Regex.Replace(t, @"\s*\bSEE AIP\b.*?(?=\.(\s|$)|$)", "");
         t = Regex.Replace(t, @"\b(\d+)\s*MINS?\b", "$1 minutes");
+        // weather words an ATIS uses: a wind group, and TEMP before a number is the temperature, not "temporary"
+        t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b", m =>
+            $"wind {(m.Groups[1].Value == "VRB" ? "variable" : m.Groups[1].Value)} at {int.Parse(m.Groups[2].Value, Inv)} knots" + (m.Groups[3].Success ? $" gusting {int.Parse(m.Groups[3].Value, Inv)}" : ""));
+        t = Regex.Replace(t, @"\bTEMP(?:ERATURE)?\s+(M|-)?(\d{1,2})\b", m => $"temperature {(m.Groups[1].Success ? "minus " : "")}{int.Parse(m.Groups[2].Value, Inv)}");
+        t = Regex.Replace(t, @"\bDP\s+(M|-)?(\d{1,2})\b", m => $"dew point {(m.Groups[1].Success ? "minus " : "")}{int.Parse(m.Groups[2].Value, Inv)}");
         t = Regex.Replace(t, @"\.(\s*\.)+", ".").Trim();
         // units glued to numbers
         t = Regex.Replace(t, @"\b(\d+(?:\.\d+)?)(NM|FT|M|KT|KTS|MHZ|KHZ|DEG|KG|T)\b", m => m.Groups[1].Value + " " + (m.Groups[2].Value switch
@@ -182,6 +190,8 @@ public static class FsaNotams
         string s = Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
         // "taxiway a" never: a single letter after taxiway, apron or stand stays a capital
         s = Regex.Replace(s, @"\b(taxiways?|aprons?|stands?|gates?|lanes?)\s+([a-z])\b", m => $"{m.Groups[1].Value} {m.Groups[2].Value.ToUpperInvariant()}");
+        s = Regex.Replace(s, @"\binformation (alfa|alpha|bravo|charlie|delta|echo|foxtrot|golf|hotel|india|juliett?|kilo|lima|mike|november|oscar|papa|quebec|romeo|sierra|tango|uniform|victor|whiskey|x-ray|yankee|zulu)\b",
+            m => "information " + char.ToUpperInvariant(m.Groups[1].Value[0]) + m.Groups[1].Value[1..]);
         s = Regex.Replace(s, @"(^|[.!?]\s+)([a-z])", m => m.Groups[1].Value + m.Groups[2].Value.ToUpperInvariant());
         return s;
     }
@@ -190,7 +200,7 @@ public static class FsaNotams
     {
         "A", "AN", "THE", "AND", "OR", "OF", "TO", "IN", "ON", "AT", "BY", "FOR", "NOT", "ALL", "ARE", "IS", "BE", "BUT", "IF", "AS", "NO", "ITS",
         "MAY", "CAN", "USE", "SEE", "NEW", "OLD", "ONE", "TWO", "OUT", "OFF", "PER", "VIA", "SET", "LOW", "HIGH", "UP", "ANY", "HAS", "HAD", "WAS",
-        "DO", "IT", "NOW", "WAY", "NON", "WHO", "FEW", "OWN", "TOO", "YET", "ALSO", "BOTH", "OPEN",
+        "DO", "IT", "NOW", "WAY", "NON", "WHO", "FEW", "OWN", "TOO", "YET", "ALSO", "BOTH", "OPEN", "YOU", "WE", "OUR", "GET", "AIR", "WIND",
     };
 
     private static string Reciprocal(string rwy)

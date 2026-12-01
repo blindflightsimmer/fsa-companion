@@ -28,6 +28,12 @@ public sealed class FsaAcarsLog
     public string? DelayReason { get; set; }
     /// <summary>The destination's report the arrival weather (or its last update) was made from.</summary>
     public string? ArrivalMetar { get; set; }
+    /// <summary>The ATIS last sent for each end of the flight ("departure", "arrival"): its letter, or its text.</summary>
+    public Dictionary<string, string> AtisSent { get; set; } = new();
+    /// <summary>The arrival package has gone out (even when the destination had no weather to send).</summary>
+    public bool ArrivalSent { get; set; }
+    /// <summary>The SIGMETs already sent as en-route weather warnings.</summary>
+    public List<string> SigmetKeys { get; set; } = new();
 
     public static FsaAcarsLog For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 
@@ -71,6 +77,11 @@ public static class FsaAcars
         "Pilot running late",
         "Other",
     };
+
+    /// <summary>A take-off or landing in progress, when announcements wait: on the runway above 40 knots, climbing
+    /// out below 2,500 feet above the ground, or in the last 1,500 feet of the approach.</summary>
+    public static bool TakeoffOrLanding(bool onGround, double groundSpeedKts, double aglFt, double verticalSpeedFpm) =>
+        onGround ? groundSpeedKts > 40 : aglFt < 1500 || aglFt < 2500 && verticalSpeedFpm > 300;
 
     public static FsaAcarsMessage Message(string kind, string title, IEnumerable<string> lines, DateTime utc) =>
         new() { Kind = kind, Title = title, Lines = lines.Where(l => !string.IsNullOrWhiteSpace(l)).ToList(), Utc = utc };
@@ -170,7 +181,7 @@ public static class FsaAcars
 
     /// <summary>A weather report: the latest METAR and the TAF in words, then both as issued.</summary>
     public static FsaAcarsMessage? Weather(string kind, string title, string airportName, string? metar, string? taf, DateTime utc,
-        IReadOnlyList<VatsimAtisInfo>? atis = null, string? lead = null)
+        IReadOnlyList<FsaAtis>? atis = null, string? lead = null)
     {
         var m = FsaMetarWords.Metar(metar);
         var t = FsaMetarWords.Taf(taf);
@@ -186,20 +197,53 @@ public static class FsaAcars
         return Message(kind, title, l, utc);
     }
 
-    /// <summary>The VATSIM ATIS lines: "VATSIM ATIS, information F, 122.130:" and the text with its abbreviations
-    /// written out. Empty when no controller is broadcasting one.</summary>
-    public static List<string> AtisLines(IReadOnlyList<VatsimAtisInfo>? atis)
+    /// <summary>The ATIS lines: "VATSIM ATIS, information Foxtrot, 122.130:" and the text with its abbreviations
+    /// written out. Empty with none.</summary>
+    public static List<string> AtisLines(IReadOnlyList<FsaAtis>? atis)
     {
         var l = new List<string>();
-        foreach (var a in atis ?? Array.Empty<VatsimAtisInfo>())
+        foreach (var a in atis ?? Array.Empty<FsaAtis>())
         {
-            string kind = a.Kind.Length > 0 ? $" {a.Kind}" : "";
-            string letter = a.Letter.Length > 0 ? $", information {a.Letter}" : "";
+            string kind = a.Kind.Length > 0 && a.Network == "VATSIM" ? $" {a.Kind}" : "";
+            string letter = a.Letter.Length > 0 ? $", information {Phonetic(a.Letter)}" : "";
             string freq = a.Frequency.Length > 0 && a.Frequency != "199.998" ? $", {a.Frequency}" : "";
-            l.Add($"VATSIM{kind} ATIS{letter}{freq}:");
-            l.Add(FsaNotams.Words(a.Text, a.Callsign.Length >= 4 ? a.Callsign[..4] : null));
+            l.Add($"{a.Network}{kind} ATIS{letter}{freq}:");
+            l.Add(FsaNotams.Words(a.Text, a.Icao.Length == 4 ? a.Icao : null));
         }
         return l;
+    }
+
+    /// <summary>An ATIS as its own message: "Arrival ATIS, information Foxtrot" (or "updated" when a new letter
+    /// replaces one already sent), the text in words, then as broadcast.</summary>
+    public static FsaAcarsMessage Atis(string kind, string role, string airportName, FsaAtis atis, bool updated, DateTime utc)
+    {
+        string letter = atis.Letter.Length > 0 ? $", information {Phonetic(atis.Letter)}" : "";
+        string title = $"{role} ATIS{(updated ? " updated" : "")}{letter}";
+        var l = new List<string> { $"{atis.Network} ATIS for {airportName}{letter}{(atis.Frequency.Length > 0 && atis.Frequency != "199.998" ? $", on {atis.Frequency}" : "")}." };
+        if (updated) l.Add("A new ATIS has replaced the one sent before.");
+        l.Add(FsaNotams.Words(atis.Text, atis.Icao.Length == 4 ? atis.Icao : null));
+        l.Add("As broadcast: " + atis.Text);
+        return Message(kind, title, l, utc);
+    }
+
+    private static readonly string[] Nato =
+    {
+        "Alfa", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliett", "Kilo", "Lima", "Mike",
+        "November", "Oscar", "Papa", "Quebec", "Romeo", "Sierra", "Tango", "Uniform", "Victor", "Whiskey", "X-ray", "Yankee", "Zulu",
+    };
+
+    /// <summary>"F" as "Foxtrot".</summary>
+    public static string Phonetic(string letter) =>
+        letter.Length == 1 && char.IsAsciiLetter(letter[0]) ? Nato[char.ToUpperInvariant(letter[0]) - 'A'] : letter;
+
+    /// <summary>"ECHO" or "E" as "E": the letter a spoken or written ATIS identifier stands for.</summary>
+    public static string LetterOf(string word)
+    {
+        string w = word.Trim().ToUpperInvariant();
+        if (w.Length == 1 && char.IsAsciiLetter(w[0])) return w;
+        var hit = Nato.FirstOrDefault(n => n.Equals(w, StringComparison.OrdinalIgnoreCase) || n.Replace("-", "").Equals(w.Replace("-", ""), StringComparison.OrdinalIgnoreCase)
+                                           || w == "ALPHA" && n == "Alfa" || w == "JULIET" && n == "Juliett");
+        return hit != null ? hit[..1].ToUpperInvariant() : "";
     }
 
     /// <summary>The weather at the alternates, one block each, worded like the arrival weather.</summary>

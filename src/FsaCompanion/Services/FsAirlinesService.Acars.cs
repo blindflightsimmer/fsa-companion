@@ -9,20 +9,32 @@ namespace FsaCompanion.Services;
 /// carries on, and messages read back are never announced again) and until the next flight starts.
 /// <para>
 /// What is spoken and what is a message: anything that needs acting on now is spoken in full (poor weather at the
-/// destination, a hard landing, a penalty, the airline's policy). Anything worth knowing that is easy to miss is a
-/// message: the chime (Sounds\acars.wav) and its type ("ACARS: arrival stand allocation."), queued behind whatever
-/// is being said; the pilot reads it in the In flight view's ACARS list. A batch (the departure package, the
-/// arrival package) chimes and is announced once, and the chime never sounds twice within 5 seconds.
+/// destination, a fuel warning, a hard landing, a penalty, the airline's policy). Everything else is a message, and
+/// every message is announced: the chime (Sounds\acars.wav) and what it is ("ACARS: VATSIM arrival ATIS, information
+/// Foxtrot."), queued behind whatever is being said, so a pilot in another window knows to go and read it. A batch
+/// chimes and is announced once, and the chime never sounds twice within 5 seconds.
+/// </para>
+/// <para>
+/// Take-off and landing (on the runway above 40 knots, the climb-out below 2,500 feet above the ground, the last
+/// 1,500 feet of the approach) are no time for it: what arrives then is announced as soon as they are over, never
+/// dropped. Over 5 minutes of it is low-level flying, not a take-off or landing, and announces as normal.
 /// </para>
 /// </summary>
 public sealed partial class FsAirlinesService
 {
     private FsaAcarsLog? _acars;
     private SimBriefPlan? _acarsPlan;
-    private bool _acarsArrivalBusy, _acarsPlanFetching;
-    private DateTime _acarsPlanTriedUtc = DateTime.MinValue;
+    private bool _acarsArrivalBusy, _acarsPlanFetching, _acarsAtisBusy, _acarsSigmetBusy, _acarsPivotal;
+    private DateTime _acarsPlanTriedUtc = DateTime.MinValue, _acarsAtisCheckedUtc = DateTime.MinValue, _acarsSigmetCheckedUtc = DateTime.MinValue,
+                     _acarsVatsimCheckedUtc = DateTime.MinValue, _acarsFuelCheckedUtc = DateTime.MinValue;
+    private DateTime? _acarsPivotalSince;
+    private DateTime _acarsArrivalTriedUtc = DateTime.MinValue;
+    private bool _acarsOnVatsim;
+    private readonly List<string> _acarsPending = new();
+    private readonly VatsimStandData _acarsVatsim = new();
     private readonly FsaCruiseDetector _cruise = new();
     private (string icao, double lat, double lon)? _acarsDestPos;
+    private FsaFuelCheck? _acarsFuel;
     private static string AcarsFile => Path.Combine(AppPaths.DataFolder, "acars.json");
 
     /// <summary>The flight's ACARS messages, newest first (empty without a flight).</summary>
@@ -36,6 +48,8 @@ public sealed partial class FsAirlinesService
     {
         _acars = Booked is { } b ? FsaAcarsLog.For(FlightKey(b), b.Dep, b.Arr) : null;
         _acarsPlan = null;
+        _acarsFuel = null;
+        _acarsPending.Clear();
         SaveAcars();
         if (_acars != null) _ = UplinkDepartureAsync(_acars);
     }
@@ -66,9 +80,10 @@ public sealed partial class FsAirlinesService
         return true;
     }
 
-    /// <summary>The chime and the spoken type, each as the settings say.</summary>
+    /// <summary>The chime and the spoken type, each as the settings say; held while taking off or landing.</summary>
     private void AcarsNotify(string what)
     {
+        if (_acarsPivotal) { _acarsPending.Add(what); Log.Info("acars", $"held until after the take-off or landing: {what}"); return; }
         if (S.AcarsSound) AcarsChime.Play();
         if (S.SpeakAcars) Say($"ACARS: {what}.");
     }
@@ -91,8 +106,9 @@ public sealed partial class FsAirlinesService
         return _acarsPlan != null && Same(_acarsPlan.Origin, dep) && Same(_acarsPlan.Destination, arr) ? _acarsPlan : null;
     }
 
-    /// <summary>The departure package, once per flight: the final load sheet, the takeoff data, the departure weather
-    /// with the ATIS, the flight plan and the departure NOTAMs.</summary>
+    /// <summary>The departure package, once per flight: the final load sheet, the takeoff data, the departure weather,
+    /// the departure ATIS on the pilot's network, the flight plan (with whether any SIGMET affects the route), the
+    /// departure NOTAMs, and an en-route weather warning when a SIGMET does.</summary>
     private async Task UplinkDepartureAsync(FsaAcarsLog log)
     {
         try
@@ -104,16 +120,25 @@ public sealed partial class FsAirlinesService
             var plan = await AcarsPlanAsync(b.Dep, b.Arr);
             string metar = await PublicMetar.GetAsync(b.Dep) ?? "";
             string taf = await PublicMetar.GetTafAsync(b.Dep) ?? "";
-            var atis = await VatsimAtis.ForAsync(b.Dep);
+            var atis = await AcarsAtisAsync(b.Dep, "departure");
+            var hits = plan != null ? await SigmetHitsAsync(plan, beforeDeparture: true) : null;
             if (!ReferenceEquals(log, _acars) || log.Messages.Any(m => m.Kind == "loadsheet")) return;   // another flight, or already sent
             var now = DateTime.UtcNow;
             string aircraft = b.Aircraft is { } ac ? $"{TypeName(ac)}, {ac.Registration}" : "";
+            var flightPlan = FsaAcars.FlightPlan(plan?.Summary, b.Dep, b.Arr, AcarsAirportName, now);
+            if (flightPlan != null && hits != null)
+                flightPlan.Lines.Add(hits.Count == 0 ? "En-route SIGMETs: none that affect your route at the planned levels and times."
+                                                     : $"En-route SIGMETs: {hits.Count} {(hits.Count == 1 ? "affects" : "affect")} your route; see the en-route weather warning.");
+            if (atis != null) log.AtisSent["departure"] = atis.Identity;
+            if (hits != null) log.SigmetKeys.AddRange(hits.Select(h => h.Sigmet.Key));
             AcarsBatch(new()
             {
                 (FsaAcars.LoadSheet(briefing, plan, b, aircraft, AcarsAirportName, now), "final load sheet"),
                 (FsaAcars.TakeoffData(plan?.Tlr, metar, AcarsAirportName, now), "takeoff data"),
-                (FsaAcars.Weather("dep-wx", "Departure weather", AcarsAirportName(b.Dep), metar, taf, now, atis.Where(a => a.Kind != "arrival").ToList()), "departure weather"),
-                (FsaAcars.FlightPlan(plan?.Summary, b.Dep, b.Arr, AcarsAirportName, now), "flight plan"),
+                (atis == null ? null : FsaAcars.Atis("dep-atis", "Departure", AcarsAirportName(b.Dep), atis, false, now), $"{atis?.Network} departure ATIS"),
+                (FsaAcars.Weather("dep-wx", "Departure weather", AcarsAirportName(b.Dep), metar, taf, now), "departure weather"),
+                (hits is { Count: > 0 } ? FsaAcars.Report("enroute-wx", "En-route weather warning", FsaSigmets.Lines(hits), now) : null, "an en-route weather warning"),
+                (flightPlan, "flight plan"),
                 (plan == null ? null : FsaAcars.Notams("dep-notam", "Departure NOTAMs", plan.Notams,
                     new[] { (b.Dep, AcarsAirportName(b.Dep), (string?)plan.Summary?.DepRunway, NotamUse.Departure) }, now, now.AddHours(1), now), "departure NOTAMs"),
             });
@@ -122,7 +147,7 @@ public sealed partial class FsAirlinesService
     }
 
     /// <summary>Where the arrival package and the arrival stand come: before the top of descent. 200 nm out, or the
-    /// plan's top of descent plus 30 nm when that is further; at once when the client already shows the descent.</summary>
+    /// plan's top of descent plus 30 nm when that is further; at once once the descent has begun.</summary>
     public double AcarsArrivalPointNm()
     {
         // the app's own judgement, not the client's phases (which flip between Climb, Cruise and Descent when level)
@@ -137,46 +162,76 @@ public sealed partial class FsAirlinesService
     private int? PlannedCruiseFt() =>
         _acarsPlan is { CruiseAltitudeFt: > 0 } p && Booked is { } b && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr) ? p.CruiseAltitudeFt : null;
 
-    /// <summary>Every frame in flight: the app's own cruise check, which fetches the plan once if a restart lost it.</summary>
-    private void StepCruise(SimConnectManager.FsaGuardData f)
+    /// <summary>Every frame in flight: the take-off and landing hold on announcements, the cruise check, the arrival
+    /// package, the fuel checks, and (every half minute) the ATIS watch and (every 20 minutes) the SIGMET watch.</summary>
+    private void StepAcars(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest)
     {
-        // at most every 3 minutes: a pilot with no plan for this flight must not cost a SimBrief request a frame
+        // take-off and landing: on the runway above 40 knots, the climb-out below 2,500 feet, or the last 1,500 feet
+        // of the approach (vectoring at 2,000 feet is not the landing); over 5 minutes of it is low flying, not that
+        bool critical = FsaAcars.TakeoffOrLanding(f.OnGround > 0.5, f.GroundSpeedKts, f.AglFt, f.VerticalSpeedFpm);
+        _acarsPivotalSince = critical ? _acarsPivotalSince ?? DateTime.UtcNow : null;
+        bool was = _acarsPivotal;
+        _acarsPivotal = critical && DateTime.UtcNow - _acarsPivotalSince < TimeSpan.FromMinutes(5);
+        if (was && !_acarsPivotal && _acarsPending.Count > 0)
+        {
+            var held = _acarsPending.Distinct().ToList();
+            _acarsPending.Clear();
+            AcarsNotify(held.Count == 1 ? held[0] : $"{held.Count} messages: {string.Join("; ", held)}");
+        }
+
+        // the plan, at most every 3 minutes until one for this flight comes (a restart lost it, or it was made late)
         if (PlannedCruiseFt() == null && !_cruise.CruiseReached && !_acarsPlanFetching && (DateTime.UtcNow - _acarsPlanTriedUtc).TotalMinutes >= 3
-            && Booked is { } b && S.SimBriefUsername.Trim().Length > 0)
+            && S.SimBriefUsername.Trim().Length > 0)
         {
             _acarsPlanTriedUtc = DateTime.UtcNow;
             _acarsPlanFetching = true;
-            _ = FetchCruisePlanAsync(b);
+            _ = FetchAcarsPlanAsync(b);
         }
         if (_cruise.Step(DateTime.UtcNow, f.PressureAltitudeFt, f.OnGround > 0.5, PlannedCruiseFt())) OnCruiseReached();
+
+        if (_acars is not { } log) return;
+        if (DestPosition(dest) is not { } pos) return;
+        double toGo = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, pos.lat, pos.lon);
+
+        // the arrival package, once
+        // the arrival package, once (a failed attempt tries again after 5 minutes, never every frame)
+        if (!_acarsArrivalBusy && !log.ArrivalSent && f.OnGround < 0.5 && toGo <= AcarsArrivalPointNm() && (DateTime.UtcNow - _acarsArrivalTriedUtc).TotalMinutes >= 5)
+        {
+            _acarsArrivalTriedUtc = DateTime.UtcNow;
+            _ = UplinkArrivalAsync(dest);
+        }
+
+        if ((DateTime.UtcNow - _acarsFuelCheckedUtc).TotalSeconds >= 10) { _acarsFuelCheckedUtc = DateTime.UtcNow; StepFuelChecks(f, b, dest, toGo); }
+        if (!_acarsAtisBusy && (DateTime.UtcNow - _acarsAtisCheckedUtc).TotalSeconds >= 30) { _acarsAtisCheckedUtc = DateTime.UtcNow; _ = WatchAtisAsync(f, b, dest); }
+        if (!_acarsSigmetBusy && f.OnGround < 0.5 && !_cruise.Descending && (DateTime.UtcNow - _acarsSigmetCheckedUtc).TotalMinutes >= 20)
+        {
+            _acarsSigmetCheckedUtc = DateTime.UtcNow;
+            _ = WatchSigmetsAsync(toGo, f.GroundSpeedKts);
+        }
     }
 
-    private async Task FetchCruisePlanAsync(FsaBookedFlight b)
+    private async Task FetchAcarsPlanAsync(FsaBookedFlight b)
     {
         try
         {
             if (PlannedCruiseFt() == null) _acarsPlan = null;   // a plan for another flight, or none yet: look again
             await AcarsPlanAsync(b.Dep, b.Arr);
+            _acarsFuel = null;
         }
-        catch (Exception ex) { Log.Info("acars", $"plan for the cruise check: {ex.Message}"); }
+        catch (Exception ex) { Log.Info("acars", $"plan: {ex.Message}"); }
         finally { _acarsPlanFetching = false; }
     }
 
-    /// <summary>Every frame in flight: the arrival package once the aircraft reaches the arrival point.</summary>
-    private void CheckAcarsArrival(SimConnectManager.FsaGuardData f, string dest)
+    private (double lat, double lon)? DestPosition(string dest)
     {
-        if (_acarsArrivalBusy || f.OnGround > 0.5 || _acars is not { } log || log.Messages.Any(m => m.Kind is "arr-wx" or "landing-data")) return;
-        if (_acarsDestPos is not { } pos || pos.icao != dest)
-        {
-            if (_airports()?.GetAirport(dest) is not { } apt) return;
-            _acarsDestPos = pos = (dest, apt.Latitude, apt.Longitude);
-        }
-        if (FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, pos.lat, pos.lon) > AcarsArrivalPointNm()) return;
-        _ = UplinkArrivalAsync(dest);
+        if (_acarsDestPos is { } p && p.icao == dest) return (p.lat, p.lon);
+        if (_airports()?.GetAirport(dest) is not { } apt) return null;
+        _acarsDestPos = (dest, apt.Latitude, apt.Longitude);
+        return (apt.Latitude, apt.Longitude);
     }
 
-    /// <summary>The arrival package: the landing data, the arrival weather with the ATIS, the alternates' weather and
-    /// the NOTAMs for the destination and alternates.</summary>
+    /// <summary>The arrival package: the landing data, the arrival weather, the arrival ATIS on the pilot's network,
+    /// the alternates' weather and the NOTAMs for the destination and alternates.</summary>
     private async Task UplinkArrivalAsync(string dest)
     {
         _acarsArrivalBusy = true;
@@ -187,21 +242,24 @@ public sealed partial class FsAirlinesService
             bool diverting = !Same(dest, b.Arr);
             string metar = await PublicMetar.GetAsync(dest) ?? "";
             string taf = await PublicMetar.GetTafAsync(dest) ?? "";
-            var atis = await VatsimAtis.ForAsync(dest);
+            var atis = await AcarsAtisAsync(dest, "arrival");
             var alternates = new List<(string, string?, string?, int)>();
             var altIcaos = plan != null && !diverting ? plan.Alternates.Take(3).ToList() : new List<string>();
             foreach (var a in altIcaos)
                 alternates.Add((AcarsAirportName(a), await PublicMetar.GetAsync(a), await PublicMetar.GetTafAsync(a),
                     plan!.Summary?.Alternates.FirstOrDefault(x => x.Icao == a).DistanceNm ?? 0));
-            if (!ReferenceEquals(log, _acars) || log.Messages.Any(m => m.Kind == "arr-wx")) return;
+            if (!ReferenceEquals(log, _acars) || log.ArrivalSent) return;
+            log.ArrivalSent = true;
             log.ArrivalMetar = metar;
+            if (atis != null) log.AtisSent["arrival"] = atis.Identity;
             var now = DateTime.UtcNow;
             var notamAirports = new List<(string, string, string?, NotamUse)> { (dest, AcarsAirportName(dest), diverting ? null : plan?.Summary?.ArrRunway, NotamUse.Arrival) };
             notamAirports.AddRange(altIcaos.Select(a => (a, AcarsAirportName(a), (string?)null, NotamUse.Alternate)));
             AcarsBatch(new()
             {
                 (diverting ? null : FsaAcars.LandingData(plan?.Tlr, metar, AcarsAirportName, now), "landing data"),
-                (FsaAcars.Weather("arr-wx", "Arrival weather", AcarsAirportName(dest), metar, taf, now, atis.Where(a => a.Kind != "departure").ToList()), "arrival weather"),
+                (atis == null ? null : FsaAcars.Atis("arr-atis", "Arrival", AcarsAirportName(dest), atis, false, now), $"{atis?.Network} arrival ATIS"),
+                (FsaAcars.Weather("arr-wx", "Arrival weather", AcarsAirportName(dest), metar, taf, now), "arrival weather"),
                 (alternates.Count == 0 ? null : FsaAcars.AlternateWeather(alternates, now), "alternate weather"),
                 (plan == null || diverting ? null : FsaAcars.Notams("arr-notam", "Arrival NOTAMs", plan.Notams, notamAirports, now, now.AddHours(2), now), "arrival NOTAMs"),
             });
@@ -210,19 +268,146 @@ public sealed partial class FsAirlinesService
         finally { _acarsArrivalBusy = false; }
     }
 
+    // ---------------- ATIS ----------------
+
+    /// <summary>The ATIS for an airport on the network the pilot flies on: SayIntentions when it is running with that
+    /// airport in its flight, else VATSIM when the pilot is connected to it, else none (flying offline).</summary>
+    private async Task<FsaAtis?> AcarsAtisAsync(string icao, string role)
+    {
+        if (SayIntentionsAtis.Read(icao) is { } si) return si;
+        if (!await OnVatsimAsync()) return null;
+        var list = await VatsimAtis.ForAsync(icao);
+        // an airport with separate arrival and departure ATIS: the one for this end of the flight
+        var pick = list.FirstOrDefault(a => a.Kind == role) ?? list.FirstOrDefault(a => a.Kind == "");
+        return pick?.ToAtis();
+    }
+
+    /// <summary>Whether the pilot is connected to VATSIM: their aircraft found in the network's pilots (looked at every
+    /// 5 minutes; the stand suggestions already read the same feed).</summary>
+    private async Task<bool> OnVatsimAsync()
+    {
+        if ((DateTime.UtcNow - _acarsVatsimCheckedUtc).TotalMinutes < 5) return _acarsOnVatsim;
+        _acarsVatsimCheckedUtc = DateTime.UtcNow;
+        if (LastFrame is not { } f) return _acarsOnVatsim = false;
+        var pilots = await _acarsVatsim.PilotsAsync();
+        if (pilots == null) return _acarsOnVatsim;   // VATSIM unreachable: keep the last answer
+        _acarsOnVatsim = StandPicker.OwnCallsign(pilots, f.Latitude, f.Longitude, f.IndicatedAltitudeFt, f.OnGround > 0.5) != null;
+        return _acarsOnVatsim;
+    }
+
+    /// <summary>Every half minute: the departure ATIS until take-off, the arrival ATIS from the arrival package until
+    /// on blocks. A new letter (or new text where there is no letter) is a message at once; so is the first ATIS when
+    /// a controller comes online after the package went out.</summary>
+    private async Task WatchAtisAsync(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest)
+    {
+        _acarsAtisBusy = true;
+        try
+        {
+            if (_acars is not { } log) return;
+            string? role = null, icao = null;
+            if (_onTime?.Off == null && f.OnGround > 0.5 && log.Messages.Any(m => m.Kind == "loadsheet")) (role, icao) = ("departure", b.Dep);
+            else if (log.ArrivalSent && _onTime?.In == null) (role, icao) = ("arrival", dest);
+            if (role == null || icao == null) return;
+            var atis = await AcarsAtisAsync(icao, role);
+            if (atis == null || !ReferenceEquals(log, _acars)) return;
+            bool before = log.AtisSent.TryGetValue(role, out var sent);
+            if (before && sent == atis.Identity) return;
+            log.AtisSent[role] = atis.Identity;
+            string Role = role == "departure" ? "Departure" : "Arrival";
+            string letter = atis.Letter.Length > 0 ? $", information {FsaAcars.Phonetic(atis.Letter)}" : "";
+            Acars(FsaAcars.Atis(role == "departure" ? "dep-atis" : "arr-atis", Role, AcarsAirportName(icao), atis, before, DateTime.UtcNow),
+                before ? $"{atis.Network} {role} ATIS updated{letter}" : $"{atis.Network} {role} ATIS{letter}", repeat: true);
+        }
+        catch (Exception ex) { Log.Info("acars", $"ATIS watch: {ex.Message}"); }
+        finally { _acarsAtisBusy = false; }
+    }
+
+    // ---------------- fuel ----------------
+
+    /// <summary>A fuel check of this kind now, as a message not yet added, with its warning; null when it cannot be
+    /// made (no plan for this flight with fuel figures, a diversion, no fresh frame, or already made).</summary>
+    private (FsaAcarsMessage message, string? warning)? FuelCheckNow(string kind, string where)
+    {
+        if (_acars is not { } log || log.Messages.Any(m => m.Kind == kind) || Booked is not { } b) return null;
+        if (LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10 || f.OnGround > 0.5 || f.FuelLbs <= 0) return null;
+        string dest = CurrentDestination(b);
+        var plan = _acarsPlan;
+        if (!Same(dest, b.Arr) || plan == null || !Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr) || plan.Summary is not { } sum || plan.Navlog.Count < 2) return null;
+        if (DestPosition(dest) is not { } pos) return null;
+        _acarsFuel ??= new FsaFuelCheck(plan.Navlog, pos.lat, pos.lon, sum.LandingKg, sum.AlternateKg, sum.ReserveKg);
+        if (!_acarsFuel.Usable) return null;
+        var (lines, warning) = _acarsFuel.Check(where, f.FuelLbs * 0.45359237, FsaFuelCheck.Nm(f.Latitude, f.Longitude, pos.lat, pos.lon));
+        return (FsaAcars.Report(kind, "Fuel check", lines, DateTime.UtcNow), warning);
+    }
+
+    /// <summary>The fuel checks halfway and at the top of descent (the one on reaching cruise comes with the schedule
+    /// report, or here when the plan came too late for it). A shortfall that needs acting on is spoken in full.</summary>
+    private void StepFuelChecks(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest, double toGo)
+    {
+        if (_acars is not { } log || !_cruise.CruiseReached || _acarsPlan is not { Navlog.Count: >= 2 } plan || DestPosition(dest) is not { } pos) return;
+        double total = FsaFuelCheck.Nm(plan.Navlog[0].Lat, plan.Navlog[0].Lon, pos.lat, pos.lon);
+        string? kind = null, where = null;
+        if (log.Messages.All(m => m.Kind != "fuel-cruise") && !_cruise.Descending && DateTime.UtcNow - _cruise.CruiseReachedUtc > TimeSpan.FromSeconds(30))
+            (kind, where) = ("fuel-cruise", "in cruise");
+        else if (!_cruise.Descending && toGo <= total / 2 && log.Messages.All(m => m.Kind != "fuel-mid")) (kind, where) = ("fuel-mid", "halfway");
+        else if (_cruise.Descending && log.Messages.All(m => m.Kind != "fuel-tod")) (kind, where) = ("fuel-tod", "at the top of descent");
+        if (kind == null || FuelCheckNow(kind, where!) is not { } fuel || !Acars(fuel.message, null)) return;
+        if (fuel.warning != null) Say(fuel.warning);   // acted on now: spoken in full, and kept
+        else AcarsNotify("fuel check");
+    }
+
+    // ---------------- SIGMETs ----------------
+
+    /// <summary>The SIGMETs the route still to fly goes through; null when the service cannot be reached or the plan
+    /// has no route.</summary>
+    private async Task<List<FsaSigmetHit>?> SigmetHitsAsync(SimBriefPlan plan, bool beforeDeparture, double? toGo = null, double gs = 0)
+    {
+        if (plan.Navlog.Count < 2 || DestPosition(plan.Destination) is not { } pos) return null;
+        var sigmets = await PublicMetar.GetSigmetsAsync();
+        if (sigmets == null) return null;
+        var route = FsaSigmets.Route(plan.Navlog, pos.lat, pos.lon);
+        if (route.Count == 0) return null;
+        DateTime off = plan.Times?.OffUtc is { } o && o > DateTime.UtcNow.AddMinutes(-30) ? o : DateTime.UtcNow.AddMinutes(20);
+        double speed = gs >= 150 ? gs : 420;
+        double here = toGo ?? route[0].ToGoNm;
+        Func<FsaRoutePoint, DateTime> timeAt = beforeDeparture
+            ? p => off.AddMinutes(p.ElapsedMinutes)
+            : p => DateTime.UtcNow.AddHours(Math.Max(0, here - p.ToGoNm) / speed);
+        return FsaSigmets.Affecting(sigmets, route, here, timeAt);
+    }
+
+    /// <summary>Every 20 minutes in the air until the descent: a SIGMET newly affecting the route ahead is a warning.</summary>
+    private async Task WatchSigmetsAsync(double toGo, double gs)
+    {
+        _acarsSigmetBusy = true;
+        try
+        {
+            if (_acars is not { } log || _acarsPlan is not { } plan || Booked is not { } b || !Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr)) return;
+            var hits = await SigmetHitsAsync(plan, beforeDeparture: false, toGo, gs);
+            var fresh = hits?.Where(h => !log.SigmetKeys.Contains(h.Sigmet.Key)).ToList();
+            if (fresh is not { Count: > 0 } || !ReferenceEquals(log, _acars)) return;
+            log.SigmetKeys.AddRange(fresh.Select(h => h.Sigmet.Key));
+            Acars(FsaAcars.Report("enroute-wx", "En-route weather warning", FsaSigmets.Lines(fresh), DateTime.UtcNow), "en-route weather warning", repeat: true);
+        }
+        catch (Exception ex) { Log.Info("acars", $"SIGMET watch: {ex.Message}"); }
+        finally { _acarsSigmetBusy = false; }
+    }
+
+    // ---------------- weather and the rest ----------------
+
     /// <summary>The destination's weather looked at again (80 nm): a new report since the arrival weather is an
     /// update, with what has improved first. Poor weather is spoken by the weather check itself and only kept here.</summary>
     private async Task<bool> AcarsWeatherUpdateAsync(string dest, string? metar, string? improved)
     {
-        if (_acars is not { } log || string.IsNullOrWhiteSpace(metar) || log.Messages.All(m => m.Kind != "arr-wx") || metar == log.ArrivalMetar) return false;
+        if (_acars is not { } log || string.IsNullOrWhiteSpace(metar) || !log.ArrivalSent || metar == log.ArrivalMetar) return false;
         log.ArrivalMetar = metar;
         string taf = await PublicMetar.GetTafAsync(dest) ?? "";
-        var atis = await VatsimAtis.ForAsync(dest);
-        return Acars(FsaAcars.Weather("arr-wx-update", "Arrival weather update", AcarsAirportName(dest), metar, taf, DateTime.UtcNow,
-            atis.Where(a => a.Kind != "departure").ToList(), improved), "arrival weather update", repeat: true);
+        return Acars(FsaAcars.Weather("arr-wx-update", "Arrival weather update", AcarsAirportName(dest), metar, taf, DateTime.UtcNow, null, improved),
+            "arrival weather update", repeat: true);
     }
 
-    /// <summary>A weather warning that has been spoken, kept as a message to read again.</summary>
+    /// <summary>A weather warning that has been spoken, kept as a message to read again (the spoken warning was its
+    /// announcement).</summary>
     private void AcarsKeepWarning(string text) =>
         Acars(FsaAcars.Report("wx-warning", "Weather warning", SplitSentences(text), DateTime.UtcNow), null, repeat: true);
 
@@ -235,7 +420,7 @@ public sealed partial class FsAirlinesService
 
     /// <summary>Another pilot's report during a flight: a message rather than a long speech. False when no flight.</summary>
     private bool AcarsNews(string line) =>
-        Guard.FlightActive && Acars(FsaAcars.Report("news", "Airline news", SplitSentences(line), DateTime.UtcNow), "airline news", repeat: true);
+        Guard.FlightActive && Acars(FsaAcars.Report("news", "Airline news", SplitSentences(line), DateTime.UtcNow), "company message, airline news", repeat: true);
 
     /// <summary>The fuel on board from the simulator, for the reports; empty without a fresh frame.</summary>
     private string AcarsFuelLine() =>
@@ -243,7 +428,7 @@ public sealed partial class FsAirlinesService
             ? $"Fuel on board: {FsaWeight.Text(Math.Round(f.FuelLbs * 0.45359237))}." : "";
 
     /// <summary>The pilot asks for an airport's weather (a weather request, as on a real ACARS): its latest report,
-    /// forecast and VATSIM ATIS as a message. The result says what happened, for the window to say.</summary>
+    /// forecast and ATIS as a message. The result says what happened, for the window to say.</summary>
     public async Task<string> RequestAcarsWeatherAsync(string icao)
     {
         icao = icao.Trim().ToUpperInvariant();
@@ -251,7 +436,9 @@ public sealed partial class FsAirlinesService
         if (EnsureAcars() == null) return "ACARS works during a flight.";
         string? metar = await PublicMetar.GetAsync(icao);
         string? taf = await PublicMetar.GetTafAsync(icao);
-        var atis = await VatsimAtis.ForAsync(icao);
+        var atis = new List<FsaAtis>();
+        if (SayIntentionsAtis.Read(icao) is { } si) atis.Add(si);
+        else atis.AddRange((await VatsimAtis.ForAsync(icao)).Select(a => a.ToAtis()));
         string name = AcarsAirportName(icao);
         var m = FsaAcars.Weather("wx-req", $"Weather for {icao}", name, metar, taf, DateTime.UtcNow, atis);
         if (m == null) return $"No weather report or forecast for {icao}.";

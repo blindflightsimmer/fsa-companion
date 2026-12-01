@@ -896,8 +896,7 @@ public sealed partial class FsAirlinesService : IDisposable
         if (Enabled && Guard.FlightActive && Booked is { } booked)
         {
             Stands.OnFrame(d, booked, CurrentDestination(booked));
-            StepCruise(d);
-            CheckAcarsArrival(d, CurrentDestination(booked));
+            StepAcars(d, booked, CurrentDestination(booked));
             WatchDestinationWeather(d, booked);
         }
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
