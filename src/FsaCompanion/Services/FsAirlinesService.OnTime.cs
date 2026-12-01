@@ -62,7 +62,7 @@ public sealed partial class FsAirlinesService
         string? say = null;
         switch (phase)
         {
-            case "Taxi" when t.Off == null: t.OffBlocks(now); break;
+            case "Taxi" when t.Off == null: say = t.OffBlocks(now); break;
             case "Take-off": t.Airborne(now); break;
             case "Cruise":
                 var (dist, gs) = OnTimeDistanceAndSpeed(t);

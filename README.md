@@ -404,9 +404,10 @@ Times are measured by the simulator's clock once the flight starts, so a raised 
 
 When each time counts: off blocks is when the client switches to Taxi, the moment the aircraft moves off its stand; airborne is its Take-off; landed is its touchdown. On blocks is when the aircraft last came to a stop with the parking brake set before you pressed End flight. The client's own "On Block" happens when End flight is pressed, often minutes after parking, so it is not used for the time.
 
-You are told only at calm moments, never during pushback or the taxi out:
+What you hear:
 
-- On reaching cruise, one summary, for example *"Schedule: off blocks 12 minutes late, airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule."* Within 2 minutes counts as right on time.
+- At off blocks, one short sentence, for example *"Off blocks 12 minutes late."* or *"Off blocks right on time."* Within 2 minutes counts as right on time. It waits for anything already being said.
+- On reaching cruise, one summary, for example *"Schedule: airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule."* If the plan was only read after you moved off, this is where you hear the off-blocks time.
 - In cruise, about once a minute, FSA Companion works out when you will land from the distance to go and your ground speed. When that moves another 15 minutes behind or ahead of the plan, you hear *"You are about 30 minutes behind schedule. Expected on blocks 19:34 UTC."* (or "ahead"). Back within 10 minutes of the plan you hear *"Back on schedule."* It waits for two checks in a row, and says nothing in the climb or the descent, below 100 knots, within 30 miles of the destination, or on a diversion.
 - When you press End flight, the verdict, for example *"On blocks 4 minutes late. That still counts as on time, within 15 minutes. You made up 8 minutes after a late start."* Arriving within 15 minutes of the plan counts as on time, the airline industry's usual measure.
 

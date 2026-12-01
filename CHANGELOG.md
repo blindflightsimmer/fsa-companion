@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.19.1 - 1 December 2026
+- The off-blocks time is spoken again when you move off the stand, as one short sentence ("Off blocks 12 minutes late."), waiting for anything already being said. The cruise summary then leaves it out.
+
 ## 1.19.0 - 1 December 2026
 - Plan in SimBrief no longer adds packages to the cargo: measured on a real booking, FS Airlines' booking cargo and its own SimBrief link already include them (75 kg of cargo plus 5,400 kg of packages was booked as 5,475, and sent to SimBrief as 5.815 with the cabin crew). FS Airlines' link is now left exactly as it is.
 - When SimBrief has trimmed your cargo to stay within the aircraft's maximum zero fuel weight, the Ready list now says that is fine, instead of reporting a mismatch.

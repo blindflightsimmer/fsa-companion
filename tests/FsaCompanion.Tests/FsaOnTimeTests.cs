@@ -49,10 +49,10 @@ public class FsaOnTimeTests
     public void A_late_start_made_up_in_the_air_is_on_time_and_says_so()
     {
         var t = Flight();
-        t.OffBlocks(U(29, 16, 52));          // pushback and the taxi out are busy: nothing said
+        Assert.Equal("Off blocks 12 minutes late.", t.OffBlocks(U(29, 16, 52)));
         t.Airborne(U(29, 17, 13));
-        // reaching cruise, the first calm moment: 17:35, 640 nm to go at 400 knots, landing 19:11
-        Assert.Equal("Schedule: off blocks 12 minutes late, airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule.",
+        // reaching cruise: 17:35, 640 nm to go at 400 knots, landing 19:11 (off blocks was said, so not again)
+        Assert.Equal("Schedule: airborne 13 minutes late. Expected on blocks 19:19 UTC, about 25 minutes behind schedule.",
             t.CruiseSummary(U(29, 17, 35), 640, 400));
         Assert.Null(t.CruiseSummary(U(29, 17, 50), 540, 400));   // once
         Assert.Equal(1, t.SpokenBand);       // the en-route word counts on from there
@@ -64,6 +64,16 @@ public class FsaOnTimeTests
         Assert.Equal("On-time arrival: 4 minutes late.", report[0]);
         Assert.Contains("Airborne 17:13, planned 17:00: 13 minutes late. Taxi out 21 minutes, planned 20 minutes.", report);
         Assert.Contains("On blocks 18:58, planned 18:54: 4 minutes late. Block time 2 hours 6 minutes, planned 2 hours 14 minutes.", report);
+    }
+
+    [Fact]
+    public void Off_blocks_before_the_plan_arrived_is_said_in_the_cruise_summary()
+    {
+        var t = FsaOnTime.For("BVI0948", "EIDW", "EKCH");
+        Assert.Null(t.OffBlocks(U(29, 16, 52)));   // no plan yet: nothing to measure against
+        t.AttachPlan(new FsaPlanTimes(U(29, 16, 40), U(29, 17, 0), U(29, 18, 46), U(29, 18, 54)), "EIDW", "EKCH", U(29, 16, 53));
+        t.Airborne(U(29, 17, 13));
+        Assert.StartsWith("Schedule: off blocks 12 minutes late, airborne 13 minutes late.", t.CruiseSummary(U(29, 17, 35), null, null));
     }
 
     [Fact]

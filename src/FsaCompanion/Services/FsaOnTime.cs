@@ -52,9 +52,10 @@ public sealed class FsaFlightClock
 /// Pure: how the flight is keeping to its SimBrief plan, timed by <see cref="Clock"/>. Off blocks and airborne are
 /// the client's own Taxi and Take-off states (it switches them the moment the aircraft moves and leaves the ground);
 /// landed is its touchdown; on blocks is when the aircraft last stopped with the parking brake set before End
-/// flight, because the client's "On Block" is End flight itself, often minutes after parking. Speaks only at calm
-/// moments, never at pushback or on the taxi out: one summary on reaching cruise, a word in cruise when the expected
-/// landing drifts 15 minutes (or another 15) behind or ahead, and the verdict at End flight. Arrival within 15
+/// flight, because the client's "On Block" is End flight itself, often minutes after parking. Speaks briefly at off
+/// blocks (one short sentence, queued behind whatever is being said), then at calm moments only: one summary on
+/// reaching cruise, a word in cruise when the expected landing drifts 15 minutes (or another 15) behind or ahead,
+/// and the verdict at End flight. Arrival within 15
 /// minutes of the plan counts as on time, the airline industry's usual measure. Serialised as is, so a restart
 /// mid-flight keeps it.
 /// </summary>
@@ -76,6 +77,8 @@ public sealed class FsaOnTime
     public int? CandidateBand { get; set; }
     /// <summary>The summary on reaching cruise has been said.</summary>
     public bool CruiseSummarySaid { get; set; }
+    /// <summary>Off blocks was said when it happened, so the cruise summary leaves it out.</summary>
+    public bool OffBlocksSaid { get; set; }
 
     public static FsaOnTime For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 
@@ -98,8 +101,15 @@ public sealed class FsaOnTime
 
     // ---------------- milestones: each returns what to say, or null ----------------
 
-    /// <summary>The aircraft moved off its stand (the client's Taxi state). Recorded, not said: pushback is busy.</summary>
-    public void OffBlocks(DateTime now) { if (Out == null && Off == null) Out = now; }
+    /// <summary>The aircraft moved off its stand (the client's Taxi state): "Off blocks 12 minutes late.", kept short.</summary>
+    public string? OffBlocks(DateTime now)
+    {
+        if (Out != null || Off != null) return null;
+        Out = now;
+        if (Plan == null) return null;
+        OffBlocksSaid = true;
+        return $"Off blocks {Delay(Minutes(now - Plan.OutUtc))}.";
+    }
 
     /// <summary>Airborne (the client's Take-off state). Recorded, not said.</summary>
     public void Airborne(DateTime now) { if (Off == null) Off = now; }
@@ -131,7 +141,7 @@ public sealed class FsaOnTime
         if (Plan == null || Off == null || On != null || CruiseSummarySaid) return null;
         CruiseSummarySaid = true;
         var parts = new List<string>();
-        if (Out is { } o) parts.Add($"off blocks {Delay(Minutes(o - Plan.OutUtc))}");
+        if (Out is { } o && !OffBlocksSaid) parts.Add($"off blocks {Delay(Minutes(o - Plan.OutUtc))}");
         parts.Add($"airborne {Delay(Minutes(Off.Value - Plan.OffUtc))}");
         string s = "Schedule: " + string.Join(", ", parts) + ".";
         if (distanceNm is double d && groundSpeedKts is double gs && gs >= 100)
