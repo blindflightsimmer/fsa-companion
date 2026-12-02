@@ -1,0 +1,174 @@
+using System.Globalization;
+using System.Text.Json;
+using FsaCompanion.Infrastructure;
+
+namespace FsaCompanion.Services;
+
+/// <summary>One aircraft type's weights as SimBrief has them (kg): empty, maximum zero fuel, and per passenger with a
+/// bag. <see cref="Source"/> says where they came from, for the pilot ("your SimBrief plan's A20N").</summary>
+public sealed record FsaAirframeWeights(string Icao, double OewKg, double MzfwKg, double PaxKg, string Source);
+
+/// <summary>
+/// How many more kilograms of packages the booked aircraft can take before its zero fuel weight passes the maximum.
+/// FS Airlines' own "free payload" on the Packages page knows nothing of a maximum zero fuel weight, so loading to it
+/// could leave a booking the simulator aircraft cannot be loaded to (2026-12-02). The pilot loads the aircraft to the
+/// booking's zero fuel weight (the briefing's ZFW, packages included), so the room is the type's MZFW less that, less a
+/// small margin; with no briefing, SimBrief's own sum (empty + passengers with bags + the booking's cargo). Pure.
+/// </summary>
+public static class FsaPayloadRoom
+{
+    /// <summary>Kept under the maximum, so rounding on either side never tips the load over it.</summary>
+    public const double MarginKg = 50;
+
+    /// <summary>The room in kg (negative: already over by that much), or null when it cannot be worked out.</summary>
+    public static double? Room(FsaAirframeWeights? w, double? bookingZfwKg, int passengers, double cargoKg)
+    {
+        if (w == null || w.MzfwKg <= 0) return null;
+        double zfw;
+        if (bookingZfwKg is double z && z > 0) zfw = z;
+        else if (w.OewKg > 0 && w.PaxKg > 0) zfw = w.OewKg + Math.Max(0, passengers) * w.PaxKg + Math.Max(0, cargoKg);
+        else return null;
+        return Math.Floor(w.MzfwKg - zfw - MarginKg);
+    }
+
+    /// <summary>The Ready list's warning when the booking's zero fuel weight (the briefing's) is over the type's
+    /// maximum, so the simulator aircraft cannot be loaded to it; null when within it or not known.</summary>
+    public static string? OverLine(FsaAirframeWeights? w, double? bookingZfwKg)
+    {
+        if (w == null || w.MzfwKg <= 0 || bookingZfwKg is not double z || z <= w.MzfwKg) return null;
+        return FormattableString.Invariant(
+            $"The booking's zero fuel weight, {FsaWeight.Text(z)}, is {FsaWeight.Text(z - w.MzfwKg)} over the maximum zero fuel weight of {FsaWeight.Text(w.MzfwKg)} ({w.Source}), so the aircraft cannot be loaded to it. Unload my packages takes off the packages you loaded.");
+    }
+
+    /// <summary>The weights in the pilot's SimBrief plan when it is for this type; null otherwise.</summary>
+    public static FsaAirframeWeights? FromPlan(SimBriefPlan? plan, string icao)
+    {
+        if (plan == null || plan.MzfwKg <= 0 || icao.Length == 0 || !plan.AircraftIcao.Equals(icao, StringComparison.OrdinalIgnoreCase)) return null;
+        return new FsaAirframeWeights(icao.ToUpperInvariant(), plan.OewKg, plan.MzfwKg, plan.PaxKg, $"your SimBrief plan's {icao.ToUpperInvariant()}");
+    }
+}
+
+/// <summary>
+/// SimBrief's public aircraft list (<c>simbrief.com/api/inputs.airframes.json</c>, about 1 MB, no sign-in): each type's
+/// default airframe carries its empty weight, maximum zero fuel weight and passenger and bag weights. Kept on disk for
+/// a week; a stale copy is used when SimBrief cannot be reached, and nothing at all is better than a guess.
+/// </summary>
+public static class SimBriefAirframes
+{
+    public const string Url = "https://www.simbrief.com/api/inputs.airframes.json";
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(7);
+    private static readonly HttpClient Http = MakeHttp();
+    private static Dictionary<string, FsaAirframeWeights>? _types;
+    private static DateTime _typesFileUtc;
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    private static HttpClient MakeHttp()
+    {
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        h.DefaultRequestHeaders.UserAgent.ParseAdd($"FSACompanion/{AppPaths.Version}");
+        return h;
+    }
+
+    private static string CacheFile => Path.Combine(AppPaths.DataFolder, "simbrief-airframes.json");
+
+    /// <summary>The type's default SimBrief weights, or null when SimBrief has none (or cannot be read, with no copy).</summary>
+    public static async Task<FsaAirframeWeights?> GetAsync(string icao)
+    {
+        if (string.IsNullOrWhiteSpace(icao)) return null;
+        var types = await TypesAsync();
+        return types != null && types.TryGetValue(icao.Trim(), out var w) ? w : null;
+    }
+
+    private static async Task<Dictionary<string, FsaAirframeWeights>?> TypesAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var file = CacheFile;
+            bool have = File.Exists(file);
+            DateTime stamp = have ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
+            if (!have || DateTime.UtcNow - stamp > KeepFor)
+            {
+                try
+                {
+                    string body = await Http.GetStringAsync(Url);
+                    using (var doc = JsonDocument.Parse(body))
+                        if (Parse(doc.RootElement).Count > 0)
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                            await File.WriteAllTextAsync(file, body);
+                            have = true;
+                            stamp = File.GetLastWriteTimeUtc(file);
+                            _types = null;
+                        }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or UnauthorizedAccessException)
+                {
+                    Log.Info("packages", $"SimBrief aircraft list: {ex.Message}" + (have ? "; using the copy from " + stamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ""));
+                }
+            }
+            if (!have) return null;
+            if (_types == null || _typesFileUtc != stamp)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(file));
+                    _types = Parse(doc.RootElement);
+                    _typesFileUtc = stamp;
+                }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+                {
+                    Log.Info("packages", $"SimBrief aircraft list copy unreadable: {ex.Message}");
+                    return null;
+                }
+            }
+            return _types;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>
+    /// Every type with usable weights, by ICAO code (pure, for tests). A type listed under its own code wins over a
+    /// variant listed under another id with the same ICAO code; within a type, its first airframe whose empty and
+    /// maximum zero fuel weights are both given, in its own unit (LBS or KGS).
+    /// </summary>
+    public static Dictionary<string, FsaAirframeWeights> Parse(JsonElement root)
+    {
+        var map = new Dictionary<string, FsaAirframeWeights>(StringComparer.OrdinalIgnoreCase);
+        var exact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (root.ValueKind != JsonValueKind.Object) return map;
+        foreach (var type in root.EnumerateObject())
+        {
+            var t = type.Value;
+            if (t.ValueKind != JsonValueKind.Object) continue;
+            string icao = Str(t, "aircraft_icao");
+            if (icao.Length == 0) continue;
+            bool isExact = type.Name.Equals(icao, StringComparison.OrdinalIgnoreCase);
+            if (map.ContainsKey(icao) && (exact.Contains(icao) || !isExact)) continue;
+            if (!t.TryGetProperty("airframes", out var frames) || frames.ValueKind != JsonValueKind.Array) continue;
+            foreach (var f in frames.EnumerateArray())
+            {
+                if (f.ValueKind != JsonValueKind.Object || !f.TryGetProperty("airframe_options", out var o) || o.ValueKind != JsonValueKind.Object) continue;
+                double oew = Num(o, "oew"), mzfw = Num(o, "mzfw");
+                if (oew <= 0 || mzfw <= oew) continue;
+                double k = Str(o, "wgtunits").Equals("LBS", StringComparison.OrdinalIgnoreCase) ? 0.45359237 : 1;
+                double pax = (Num(o, "paxwgt") + Num(o, "bagwgt")) * k;
+                map[icao] = new FsaAirframeWeights(icao.ToUpperInvariant(), Math.Round(oew * k), Math.Round(mzfw * k), Math.Round(pax), $"SimBrief's {icao.ToUpperInvariant()}");
+                if (isExact) exact.Add(icao);
+                break;
+            }
+        }
+        return map;
+    }
+
+    private static string Str(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) ? v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString()?.Trim() ?? "",
+            JsonValueKind.Number => v.GetRawText(),
+            _ => "",
+        } : "";
+
+    private static double Num(JsonElement e, string n) =>
+        double.TryParse(Str(e, n), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0;
+}

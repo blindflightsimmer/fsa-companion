@@ -309,9 +309,13 @@ public sealed partial class FsAirlinesForm
         if (sim == null) lines.Add("The simulator is not connected, so the aircraft, fuel and weights are not checked yet.");
         else if (sim.Count == 0) lines.Add("The simulator's aircraft, position, fuel and weights match the booking.");
         else { lines.AddRange(sim); toCheck += sim.Count; }
+        string? overMzfw = null;
         if (Settings.SimBriefUsername.Trim().Length > 0)
         {
             await LatestPlanAsync();
+            if (IsDisposed || _svc.Booked != b) return;
+            try { overMzfw = await _svc.OverMzfwLineAsync(b, _briefing, _readyPlan); }
+            catch (Exception ex) { Log.Warn("fsairlines", $"ready list MZFW: {ex.Message}"); }
             if (IsDisposed || _svc.Booked != b) return;
             if (_readyPlan == null) lines.Add("Your SimBrief plan could not be read.");
             else
@@ -321,7 +325,7 @@ public sealed partial class FsAirlinesForm
                 if (_readyPlan.Times is { } planTimes && !FsaOnTime.PlanDateFits(planTimes.OutUtc, DateTime.UtcNow))
                     diffs = diffs.Append(FsaOnTime.WrongDateLine(planTimes.OutUtc, DateTime.UtcNow)).ToList();
                 if (diffs.Count == 0)
-                    lines.Add("Your SimBrief plan matches the booking." + (FsaPlanMatch.LoadNote(_readyPlan, b) is { } note ? " " + note : ""));
+                    lines.Add("Your SimBrief plan matches the booking." + (overMzfw == null && FsaPlanMatch.LoadNote(_readyPlan, b) is { } note ? " " + note : ""));
                 else
                 {
                     lines.AddRange(diffs);
@@ -330,6 +334,13 @@ public sealed partial class FsAirlinesForm
                 }
             }
         }
+        else
+        {
+            try { overMzfw = await _svc.OverMzfwLineAsync(b, _briefing, null); }
+            catch (Exception ex) { Log.Warn("fsairlines", $"ready list MZFW: {ex.Message}"); }
+            if (IsDisposed || _svc.Booked != b) return;
+        }
+        if (overMzfw != null) { lines.Add(overMzfw); toCheck++; }
         lines.Add(_svc.ClientRunning ? "The FS Airlines client is open." : "The FS Airlines client is not open yet.");
         // the brief: what the flight is, after what is wrong with it (load, fuel, times, stand)
         lines.AddRange(FsaPreflightBrief.Lines(_briefing, _readyPlan, b, DateTime.UtcNow));

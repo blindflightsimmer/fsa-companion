@@ -182,13 +182,16 @@ public sealed class FsaOnTime
     }
 
     /// <summary>
-    /// In cruise, about once a minute: the expected landing (distance to go at the present ground speed) against the
+    /// In cruise, about once a minute: the expected landing (distance to go at the ground speed) against the
     /// plan's. Speaks when it moves into another 15-minute band and stays there for two checks running; back within
     /// 10 minutes is "back on schedule". Silent below 100 knots, inside 30 miles (the approach slows the aircraft), on
     /// a diversion (the caller passes no distance), before take-off, and outside cruise (the caller only asks in
-    /// cruise: the climb and the descent are busy).
+    /// cruise: the climb and the descent are busy). The caller passes a ground speed averaged over several minutes
+    /// (with thousands of miles to go, a 20-knot gust moved the estimate by 25 minutes, and every band edge was
+    /// crossed back and forth: Tyler, 2026-12-02), and <paramref name="mayAnnounce"/> false while its own spacing
+    /// (real minutes, not the flight's clock) holds the next update back: a change waits, it is not lost.
     /// </summary>
-    public string? Progress(DateTime now, double? distanceNm, double? groundSpeedKts)
+    public string? Progress(DateTime now, double? distanceNm, double? groundSpeedKts, bool mayAnnounce = true)
     {
         if (Plan == null || Off == null || On != null || distanceNm is not double d || groundSpeedKts is not double gs) return null;
         if (gs < 100 || d < 30) return null;
@@ -197,6 +200,7 @@ public sealed class FsaOnTime
         int band = BandOf(late, SpokenBand);
         if (band == SpokenBand) { CandidateBand = null; return null; }
         if (CandidateBand != band) { CandidateBand = band; return null; }
+        if (!mayAnnounce) return null;   // held back: the candidate stays, so it is said once the spacing allows
         CandidateBand = null;
         int was = SpokenBand;
         SpokenBand = band;
@@ -374,4 +378,34 @@ public sealed class FsaOnTime
         new DateTime(t.Ticks + TimeSpan.TicksPerMinute / 2, t.Kind).ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// The cruise ground speed averaged over the last 10 minutes, for the en-route schedule estimate: an instant ground
+/// speed swings with every gust and step, and with thousands of miles to go that moves the expected landing by tens of
+/// minutes. Null until at least 5 minutes of samples are in (the first minutes of cruise still carry the
+/// acceleration); a missing sample is skipped, never counted as zero. Pure apart from its own list.
+/// </summary>
+public sealed class FsaAveragedSpeed
+{
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(10), Needed = TimeSpan.FromMinutes(5);
+    private readonly List<(DateTime at, double kts)> _samples = new();
+
+    /// <summary>Adds a sample (none when <paramref name="kts"/> is null) and returns the average, or null.</summary>
+    public double? Add(DateTime utc, double? kts)
+    {
+        if (kts is double k && k > 0 && !double.IsNaN(k)) _samples.Add((utc, k));
+        _samples.RemoveAll(x => utc - x.at > Window || x.at > utc);
+        if (_samples.Count < 2 || utc - _samples[0].at < Needed) return null;
+        return _samples.Average(x => x.kts);
+    }
+
+    public void Clear() => _samples.Clear();
+}
+
+/// <summary>How close together the en-route schedule updates may come (Settings, in real minutes; 0 is off).</summary>
+public static class FsaScheduleSpacing
+{
+    public static bool MayAnnounce(DateTime? lastSpokenUtc, DateTime nowUtc, int minutes) =>
+        minutes > 0 && (lastSpokenUtc is not { } last || nowUtc - last >= TimeSpan.FromMinutes(minutes));
 }

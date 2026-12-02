@@ -86,6 +86,10 @@ public class UserSettings
     /// <summary>Play the ACARS chime when a message arrives that may be worth reading.</summary>
     public bool AcarsSound { get; set; } = true;
 
+    /// <summary>The en-route ACARS schedule updates in cruise: at most one every this many minutes (30 or 60); 0 turns
+    /// them off. The schedule report on reaching cruise is sent either way.</summary>
+    public int ScheduleUpdateMinutes { get; set; } = 30;
+
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;
 

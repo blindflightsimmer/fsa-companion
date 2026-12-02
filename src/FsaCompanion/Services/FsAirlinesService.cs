@@ -1926,15 +1926,86 @@ public sealed partial class FsAirlinesService : IDisposable
         return r.Ok && r.Data?.Length > 0 ? r.Data : null;
     }
 
-    /// <summary>The landing runway at <paramref name="icao"/>, chosen from its METAR wind (FsaRunwayPicker).</summary>
+    /// <summary>
+    /// The landing runway at <paramref name="icao"/>: first the runways ATC is landing on, from the SayIntentions
+    /// ATIS (its flight.json) and then a VATSIM arrival ATIS, the METAR wind choosing between them when there are
+    /// several; only with neither, the METAR wind alone (FsaRunwayPicker), which cannot tell parallels apart.
+    /// </summary>
     public async Task<(NavData.Runway runway, NavData.Airport airport, string reason)?> PickDestinationRunwayAsync(string icao)
     {
         var db = _airports();
         var airport = db?.GetAirport(icao);
         if (db == null || airport == null) return null;
         var runways = db.GetRunways(icao);
-        var pick = FsaRunwayPicker.Pick(runways, FsaRunwayPicker.WindFromMetar(await MetarAsync(icao)));
+        var wind = FsaRunwayPicker.WindFromMetar(await MetarAsync(icao));
+        var (named, source) = await AtcArrivalRunwaysAsync(icao);
+        var atc = FsaAtcRunways.Match(runways, named);
+        if (atc.Count > 0 && FsaRunwayPicker.Pick(atc, wind) is { } a)
+        {
+            string reason = atc.Count == 1
+                ? $"the arrival runway on the {source}"
+                : $"the {source} gives {string.Join(" and ", atc.Select(r => r.RunwayID))} for arrivals; {a.reason}";
+            Log.Info("runway", $"{icao}: {source} arrival runways [{string.Join(",", named)}], picked {a.runway.RunwayID}");
+            return (a.runway, airport, reason);
+        }
+        if (named.Count > 0) Log.Info("runway", $"{icao}: {source} named [{string.Join(",", named)}], none in the navigation database; using the wind");
+        var pick = FsaRunwayPicker.Pick(runways, wind);
         return pick is { } p ? (p.runway, airport, p.reason) : null;
+    }
+
+    private (DateTime at, FsaEarnings model)? _earnings;
+
+    /// <summary>
+    /// The earnings model (<see cref="FsaEarnings"/>), learned from the airline's log as it is kept (the standings and
+    /// challenges read it anyway): no API call while a copy is kept, however old; only with none at all, and only when
+    /// <paramref name="mayAsk"/> (the pilot pressed Estimate earnings), is it read once. Learned again only when the
+    /// kept log changes. Null when there are too few flights to learn from.
+    /// </summary>
+    public async Task<FsaEarnings?> EarningsModelAsync(bool mayAsk)
+    {
+        var at = Api.Gate.KeptAt("getFlightReports", FsaApiClient.AirlineLogArgs);
+        if (_earnings is { } k && at is { } a0 && k.at == a0) return k.model;
+        var log = Api.ParseKeptAirlineLog();
+        if (log == null)
+        {
+            if (!mayAsk) return null;
+            var r = await Api.GetAirlineFlightsAsync(FsaApiClient.AirlineLogCount);
+            if (!r.Ok || r.Data == null) return null;
+            log = r.Data;
+            at = Api.Gate.KeptAt("getFlightReports", FsaApiClient.AirlineLogArgs);
+        }
+        if (log.Count < 20) return null;
+        var model = FsaEarnings.Learn(log);
+        _earnings = (at ?? DateTime.UtcNow, model);
+        Log.Info("earnings", $"learned from {log.Count} flights ({model.FlightsLearned} fares), multiplier {model.Multiplier}");
+        return model;
+    }
+
+    /// <summary>The great-circle distance between two airports from the navigation database (FS Airlines' reports
+    /// use the same), or null without one.</summary>
+    public double? RouteDistanceNm(string dep, string arr)
+    {
+        var db = _airports();
+        if (db?.GetAirport(dep) is not { } d || db.GetAirport(arr) is not { } a) return null;
+        return FsaPenaltyGuard.DistanceNm(d.Latitude, d.Longitude, a.Latitude, a.Longitude);
+    }
+
+    /// <summary>The arrival runways ATC gives at the airport and where they came from: SayIntentions first (the pilot
+    /// flying with it hears that ATIS), then VATSIM's arrival or combined ATIS; none when neither names any.</summary>
+    private static async Task<(List<string> named, string source)> AtcArrivalRunwaysAsync(string icao)
+    {
+        var si = FsaAtcRunways.ReadSayIntentions(icao);
+        if (si.Count > 0) return (si, "SayIntentions ATIS");
+        try
+        {
+            foreach (var atis in await VatsimAtis.ForAsync(icao))
+            {
+                var list = FsaAtcRunways.FromAtisText(atis.Text, atis.Kind);
+                if (list.Count > 0) return (list, "VATSIM ATIS");
+            }
+        }
+        catch (Exception ex) { Log.Info("runway", $"VATSIM ATIS: {ex.Message}"); }
+        return (new(), "");
     }
 
     private async Task SpeakLatestReportAsync()
@@ -2141,6 +2212,54 @@ public sealed partial class FsAirlinesService : IDisposable
         if (!login.Ok) return (null, login.Explain());
         var (va, _) = Credentials();
         return await Web.GetPackagesAsync(va, Pilot!.PilotId, toIcao, maxSizeKg, WebSignIn);
+    }
+
+    /// <summary>What <see cref="PackageRoomAsync"/> found: the room (kg, negative when already over; null when it
+    /// cannot be worked out), the type's maximum zero fuel weight and the booking's zero fuel weight, and a sentence.</summary>
+    public sealed record PackageRoom(double? RoomKg, double? MzfwKg, double? ZfwKg, string Note);
+
+    /// <summary>
+    /// The room the booked aircraft has for more packages before the booking's zero fuel weight passes the type's
+    /// maximum (<see cref="FsaPayloadRoom"/>). The maximum comes from the pilot's SimBrief plan when it is for the
+    /// booked type, else SimBrief's default for the type; the zero fuel weight from the booking's briefing (the website,
+    /// none of the API allowance). For any aircraft but the booked one there is no booking to weigh: no limit, said so.
+    /// </summary>
+    public async Task<PackageRoom> PackageRoomAsync(int aircraftId)
+    {
+        if (Booked is not { } b || b.AircraftId != aircraftId)
+            return new(null, null, null, "This aircraft has no booking of yours, so only FS Airlines' free payload limits the load; its maximum zero fuel weight is not checked.");
+        string icao = b.Aircraft?.Icao?.Trim().ToUpperInvariant() ?? "";
+        FsaAirframeWeights? w = null;
+        if (icao.Length > 0 && S.SimBriefUsername.Trim().Length > 0)
+        {
+            try { w = FsaPayloadRoom.FromPlan((await SimBriefPlans.FetchAsync(S.SimBriefUsername)).plan, icao); }
+            catch (Exception ex) { Log.Info("packages", $"SimBrief plan: {ex.Message}"); }
+        }
+        w ??= await SimBriefAirframes.GetAsync(icao);
+        if (w == null)
+            return new(null, null, null, icao.Length > 0
+                ? $"The maximum zero fuel weight of a {icao} is not known (SimBrief has none), so only FS Airlines' free payload limits the load: check the zero fuel weight before you fly."
+                : "The booked aircraft's type is not known, so its maximum zero fuel weight is not checked.");
+        var (briefing, _) = await GetBriefingAsync();
+        double? zfw = FsaReadyCheck.BriefingKg(briefing, "ZFW");
+        double? room = FsaPayloadRoom.Room(w, zfw, b.Passengers, b.CargoKg);
+        Log.Info("packages", FormattableString.Invariant($"room on {b.Number} ({icao}): MZFW {w.MzfwKg:0} kg ({w.Source}), booking ZFW {(zfw is double z ? z.ToString("0", CultureInfo.InvariantCulture) + " kg (briefing)" : "from SimBrief's weights")}, room {room?.ToString("0", CultureInfo.InvariantCulture) ?? "unknown"} kg"));
+        if (room == null) return new(null, w.MzfwKg, zfw, "The booking's zero fuel weight could not be read, so its maximum is not checked.");
+        string mz = FormattableString.Invariant($"the maximum zero fuel weight of {FsaWeight.Text(w.MzfwKg)} ({w.Source})");
+        return new(room, w.MzfwKg, zfw, room <= 0
+            ? FormattableString.Invariant($"The booking is already at or near {mz}") +
+              (zfw is double zz && zz > w.MzfwKg ? FormattableString.Invariant($": its zero fuel weight is {FsaWeight.Text(zz)}, {FsaWeight.Text(zz - w.MzfwKg)} over") : "") + "."
+            : FormattableString.Invariant($"That keeps the aircraft within {mz}."));
+    }
+
+    /// <summary>The Ready list's over-MZFW warning for the booking (<see cref="FsaPayloadRoom.OverLine"/>), from a
+    /// briefing and plan already read; null when within the maximum or it is not known.</summary>
+    public async Task<string?> OverMzfwLineAsync(FsaBookedFlight b, FsaBriefing? briefing, SimBriefPlan? plan)
+    {
+        string icao = b.Aircraft?.Icao?.Trim().ToUpperInvariant() ?? "";
+        if (icao.Length == 0 || FsaReadyCheck.BriefingKg(briefing, "ZFW") is not double zfw) return null;
+        var w = FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
+        return FsaPayloadRoom.OverLine(w, zfw);
     }
 
     public async Task<(bool ok, string message)> LoadPackagesAsync(FsaPackageAircraft aircraft, IReadOnlyList<FsaPackage> packages)

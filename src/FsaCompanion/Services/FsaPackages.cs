@@ -106,22 +106,48 @@ public static class FsaPackageParser
 }
 
 /// <summary>
-/// Chooses packages for one aircraft: each no bigger than the aircraft's largest package, the total within its
-/// free payload, priority packages first, then the best paying, then the oldest. Pure.
+/// Chooses packages for one aircraft: each no bigger than the aircraft's largest package, the total within the room
+/// given (the free payload, or less when the maximum zero fuel weight leaves less: <see cref="FsaPayloadRoom"/>).
+/// Priority packages go first (best paying first); then, in what is left, the set that pays the most (a knapsack:
+/// filling by pay alone could leave a well-paying package out for want of a few kilograms). Pure.
 /// </summary>
 public static class FsaPackagePicker
 {
+    /// <summary>The knapsack works in steps of this many kilograms at most, so a big room never takes long; sizes are
+    /// rounded UP to a step and the room DOWN, so the chosen set never weighs more than the room.</summary>
+    private const long MaxCells = 4_000_000;
+
     public static List<FsaPackage> Pick(IEnumerable<FsaPackage> packages, double availableKg, double maxPackageKg)
     {
         var chosen = new List<FsaPackage>();
-        double left = availableKg;
-        foreach (var p in packages.Where(p => maxPackageKg <= 0 || p.SizeKg <= maxPackageKg)
-                     .OrderByDescending(p => p.Priority).ThenByDescending(p => p.Payment).ThenBy(p => p.Id))
+        double left = Math.Floor(availableKg);
+        var fit = packages.Where(p => p.SizeKg > 0 && (maxPackageKg <= 0 || p.SizeKg <= maxPackageKg)).ToList();
+        foreach (var p in fit.Where(p => p.Priority).OrderByDescending(p => p.Payment).ThenBy(p => p.Id))
         {
             if (p.SizeKg > left) continue;
             chosen.Add(p);
             left -= p.SizeKg;
         }
+        var rest = fit.Where(p => !p.Priority && p.SizeKg <= left).OrderByDescending(p => p.Payment).ThenBy(p => p.Id).ToList();
+        if (rest.Count == 0 || left <= 0) return chosen;
+        if (rest.Sum(p => (double)p.SizeKg) <= left) { chosen.AddRange(rest); return chosen; }
+        int unit = 1;
+        while ((long)(left / unit) * rest.Count > MaxCells) unit *= 10;
+        int cap = (int)(left / unit);
+        int n = rest.Count;
+        var w = rest.Select(p => (int)Math.Ceiling(p.SizeKg / (double)unit)).ToArray();
+        var best = new double[cap + 1];
+        var take = new bool[n, cap + 1];
+        for (int i = 0; i < n; i++)
+            for (int c = cap; c >= w[i]; c--)
+            {
+                double v = best[c - w[i]] + rest[i].Payment;
+                if (v > best[c]) { best[c] = v; take[i, c] = true; }
+            }
+        var picked = new List<FsaPackage>();
+        for (int i = n - 1, c = cap; i >= 0; i--)
+            if (take[i, c]) { picked.Add(rest[i]); c -= w[i]; }
+        chosen.AddRange(picked.OrderByDescending(p => p.Payment).ThenBy(p => p.Id));
         return chosen;
     }
 }

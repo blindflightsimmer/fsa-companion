@@ -128,11 +128,32 @@ public sealed partial class FsAirlinesForm
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             ac = page.Aircraft[pick.ChosenIndex];
         }
-        var candidates = page.Packages.Where(p => p.Destination.EndsWith(destIcao, StringComparison.OrdinalIgnoreCase));
-        var chosen = FsaPackagePicker.Pick(candidates, ac.AvailableKg, ac.MaxPackageKg);
-        if (chosen.Count == 0) { SayResult(FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {FsaWeight.Text(ac.AvailableKg)}, packages up to {FsaWeight.Text(ac.MaxPackageKg)}.")); return; }
-        string summary = FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {FsaWeight.Text(chosen.Sum(p => p.SizeKg))} of its {FsaWeight.Text(ac.AvailableKg)} free, ") +
-                         FormattableString.Invariant($"paying {chosen.Sum(p => p.Payment):N0} v$, {chosen.Count(p => p.Priority)} of them priority?");
+        var candidates = page.Packages.Where(p => p.Destination.EndsWith(destIcao, StringComparison.OrdinalIgnoreCase)).ToList();
+        // the load is limited by FS Airlines' free payload and, for the booked aircraft, by the room left under its
+        // maximum zero fuel weight (FS Airlines' figure knows nothing of that), worked out afresh each time
+        _pkgStatus.Text = "Checking the aircraft's maximum zero fuel weight...";
+        var room = await _svc.PackageRoomAsync(ac.AircraftId);
+        if (room.RoomKg is <= 0) { SayResult(room.Note + " No more packages fit."); return; }
+        double limit = room.RoomKg is double r ? Math.Min(ac.AvailableKg, r) : ac.AvailableKg;
+        bool zfwLimits = room.RoomKg is double r2 && r2 < ac.AvailableKg;
+        var chosen = FsaPackagePicker.Pick(candidates, limit, ac.MaxPackageKg);
+        if (chosen.Count == 0)
+        {
+            SayResult(zfwLimits
+                ? FormattableString.Invariant($"No packages to {destIcao} fit in the {FsaWeight.Text(limit)} left under the maximum zero fuel weight of {ac.Label}. ") + room.Note
+                : FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {FsaWeight.Text(ac.AvailableKg)}, packages up to {FsaWeight.Text(ac.MaxPackageKg)}."));
+            return;
+        }
+        double kg = chosen.Sum(p => p.SizeKg);
+        int leftOut = candidates.Count(p => ac.MaxPackageKg <= 0 || p.SizeKg <= ac.MaxPackageKg) - chosen.Count;
+        string summary = FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {FsaWeight.Text(kg)}, ") +
+                         FormattableString.Invariant($"paying {chosen.Sum(p => p.Payment):N0} v$, {chosen.Count(p => p.Priority)} of them priority. ") +
+                         (zfwLimits
+                             ? FormattableString.Invariant($"The maximum zero fuel weight leaves room for {FsaWeight.Text(limit)} (FS Airlines' free payload is {FsaWeight.Text(ac.AvailableKg)}). ")
+                             : FormattableString.Invariant($"Free payload {FsaWeight.Text(ac.AvailableKg)}. ")) +
+                         room.Note + " " +
+                         (leftOut > 0 ? $"{leftOut} more {(leftOut == 1 ? "package does" : "packages do")} not fit. " : "") +
+                         "Load them?";
         if (MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
         _pkgStatus.Text = message;

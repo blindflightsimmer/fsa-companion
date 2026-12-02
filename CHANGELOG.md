@@ -2,6 +2,14 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.25.5 - 2 December 2026
+- Schedule updates in cruise come far less often. The expected arrival is now worked out from your ground speed averaged over 10 minutes, so a gust no longer swings it from one 15-minute step to the next, and an update comes at most once every 30 minutes. New setting: at most every 30 minutes, at most every hour, or off. The schedule report on reaching cruise comes either way.
+- Suggest landing runway now asks ATC first: the arrival runway on the SayIntentions ATIS while SayIntentions is running, then a VATSIM arrival ATIS. The weather is used only when ATC names more than one runway or none. The wind cannot tell parallel runways apart, which is how it once suggested 16L while the ATIS gave 16R.
+- Load packages for this flight never takes the aircraft over its maximum zero fuel weight. FS Airlines' free payload knows nothing of that limit; the weight now comes from your SimBrief plan for the booked type, or SimBrief's own figures for the type. You hear which limit applied and how many packages do not fit before anything is loaded. If the booking is already over, nothing is loaded and you hear by how much, and the Ready list says so too.
+- When not every package fits, the set that pays the most is loaded, not just the best paying first. Priority packages still go first.
+- New: earnings estimates. Each aircraft in the booking list says roughly what the flight would earn the airline and pay you, and Estimate earnings on the Airline schedule gives the full estimate, with the fare that would earn the most. They are learned from the airline's own flight log, so they use none of the API allowance.
+- Your timings has moved from the Live flights tab to the Flight tab, below In flight. The Live flights tab now says that booked flights in the hangar have no details until they fly.
+
 ## 1.25.4 - 2 December 2026
 - Fixed: the Pilot list on the Flight tab could show an old budget and airport. That list is read from the FS Airlines client, which fills it in only when it signs in, so after a transfer it still showed the airport and budget from before. It now shows where FSA Companion knows you are and your latest known budget, and says when the client still shows something else, for example "Location: EGCC (the client still shows EGLL, from when it signed in)".
 - Fixed: the budget in the Pilot list could read "VS" instead of "v$".

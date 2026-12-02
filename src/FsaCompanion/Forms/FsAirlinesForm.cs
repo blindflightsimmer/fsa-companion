@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using FsaCompanion.Accessibility;
@@ -219,6 +219,8 @@ public sealed partial class FsAirlinesForm : Form
     private readonly Label _pilotHeading = Heading("Pilot");
     private readonly Label _inFlightHeading = Heading("In flight");
     private readonly DisplayListBox _inFlightList = List("In flight", 200);
+    private readonly Label _timingsHeading = Heading("Your timings (against your SimBrief plan)");
+    private readonly DisplayListBox _timingsList = List("Your timings", 130);
     private bool _inFlightView;
     private string _clientSignature = "";
     private string _controlsKey = "";
@@ -230,6 +232,8 @@ public sealed partial class FsAirlinesForm : Form
     {
         col.Controls.Add(_inFlightHeading);
         col.Controls.Add(_inFlightList);
+        col.Controls.Add(_timingsHeading);
+        col.Controls.Add(_timingsList);
         BuildAcarsPanel(col);   // the flight's company messages, right under the In flight list
         col.Controls.Add(_clientHeading);
         col.Controls.Add(_clientStatus);
@@ -239,7 +243,7 @@ public sealed partial class FsAirlinesForm : Form
         col.Controls.Add(_clientControls);
         col.Controls.Add(_pilotHeading);
         col.Controls.Add(_pilotList);
-        _inFlightHeading.Visible = _inFlightList.Visible = false;
+        _inFlightHeading.Visible = _inFlightList.Visible = _timingsHeading.Visible = _timingsList.Visible = false;
     }
 
     /// <summary>
@@ -253,10 +257,11 @@ public sealed partial class FsAirlinesForm : Form
     {
         if (on == _inFlightView) return false;
         Control[] mirror = { _clientHeading, _clientStatus, _pageHeading, _pageList, _pilotHeading, _pilotList };
-        bool focusLost = (on ? mirror : new Control[] { _inFlightList }).Any(c => c.ContainsFocus);
+        bool focusLost = (on ? mirror : new Control[] { _inFlightList, _timingsList }).Any(c => c.ContainsFocus);
         _inFlightView = on;
         foreach (var c in mirror) c.Visible = !on;
-        _inFlightHeading.Visible = _inFlightList.Visible = on;
+        _inFlightHeading.Visible = _inFlightList.Visible = _timingsHeading.Visible = _timingsList.Visible = on;
+        if (on) RenderTimings();
         SetAcarsVisible(on);
         if (on) RenderAcars();
         // back from a flight to the challenges: their progress read again, so the place just flown to counts
@@ -287,9 +292,24 @@ public sealed partial class FsAirlinesForm : Form
             && SameKind(lines[sel], _inFlightList.Items[sel] as string))
             lines[sel] = _inFlightList.Items[sel] as string ?? lines[sel];
         _inFlightList.SetLines(lines);
+        RenderTimings();
         RenderAcars();
         string status = FsaInFlight.Status(input);
         if (_flightStatus.Text != status) _flightStatus.Text = status;
+    }
+
+    /// <summary>The flight's timings against its SimBrief plan, under the In flight list. The line the pilot is on keeps
+    /// its words while it is the same time (the expected times move every minute, and a rewritten line is read again);
+    /// it shows the new figure when they move off it.</summary>
+    private void RenderTimings()
+    {
+        if (!_timingsList.Visible) return;
+        var timings = _svc.TimingsLines();
+        int tsel = _timingsList.SelectedIndex;
+        if (_timingsList.Focused && tsel >= 0 && tsel < timings.Count && _timingsList.Items.Count == timings.Count
+            && _timingsList.Items[tsel] is string keptLine && keptLine.Split(':')[0] == timings[tsel].Split(':')[0])
+            timings[tsel] = keptLine;
+        _timingsList.SetLines(timings);
     }
 
     /// <summary>Two In flight lines about the same thing (the text before the colon matches).</summary>
@@ -1161,7 +1181,9 @@ public sealed partial class FsAirlinesForm : Form
         move.Click += async (_, _) => { await TransferAsync(SelectedRoute()?.Dep); UpdateMoveButtons(); if (!_moveToDeparture.Visible) _routeList.Focus(); };
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadRoutesAsync(refresh: true); };
-        buttons.Controls.Add(book); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
+        var earnings = new Button { Text = "&Estimate earnings", AutoSize = true };
+        earnings.Click += async (_, _) => await SafelyAsync(EstimateSelectedRouteAsync);
+        buttons.Controls.Add(book); buttons.Controls.Add(earnings); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
         col.Controls.Add(buttons);
 
         // ---- charter: the website's own wizard, driven from here ----
@@ -1391,13 +1413,15 @@ public sealed partial class FsAirlinesForm : Form
             else aircraft = training;
         }
         if (_svc.HasLogin) await _svc.TypesAsync();
+        var earn = await EarningsForAsync(route);
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
         FsaAircraft ac;
         while (true)
         {
             // the last choice moves another of the airline's aircraft here (its cost asked first), then the list comes
             // back with that aircraft chosen; not for training flights (pilots in training cannot move aircraft)
-            var items = aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}, fuel {FsaWeight.Text(a.FuelKg)}")).ToList();
+            var items = aircraft.Select(a => FormattableString.Invariant($"{_svc.TypeName(a)}, {a.Registration}{(a.Name.Length > 0 ? $" \"{a.Name}\"" : "")}, condition {a.Condition:0} percent{FsaAircraftHealth.ListNote(a.Condition)}, fuel {FsaWeight.Text(a.FuelKg)}")
+                                               + (earn(a) is { } e ? ", " + e.Short : "")).ToList();
             if (!trainingAircraftOnly) items.Add($"Move another of the airline's aircraft to {route.Dep} (you hear the cost first)");
             int chosen;
             using (var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft", items, "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao)))
@@ -1428,6 +1452,42 @@ public sealed partial class FsAirlinesForm : Form
         }
         SayResult(lead + r.Explain() + (string.IsNullOrWhiteSpace(r.Data) ? "." : ": " + r.Data));
         return false;
+    }
+
+    /// <summary>The earnings estimate for one aircraft on a route (<see cref="FsaEarnings"/>), or a function giving
+    /// null for every aircraft when there is nothing to estimate from (no kept airline log, no distance, no fare).
+    /// Never in the way of a booking: a failure only means no estimate.</summary>
+    private async Task<Func<FsaAircraft, FsaEarningsEstimate?>> EarningsForAsync(FsaRoute route)
+    {
+        try
+        {
+            var model = await _svc.EarningsModelAsync(mayAsk: false);   // never an API call inside a booking
+            if (model == null || route.Price <= 0 || _svc.RouteDistanceNm(route.Dep, route.Arr) is not double nm) return _ => null;
+            int pilot = _svc.Pilot?.PilotId ?? 0;
+            return a => model.Estimate(new FsaEarningsQuery(route.Dep, route.Arr, route.Price, nm, a.Id, a.Icao, route.DurationMinutes, pilot));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("earnings", ex.Message);
+            return _ => null;
+        }
+    }
+
+    /// <summary>
+    /// The Estimate earnings button: what the selected route would earn with each type of the airline's aircraft free
+    /// at its departure (from the kept fleet list, no API call), else the type flown on it before; then what the
+    /// airline's flights say about its fare. Shown in a list to read line by line.
+    /// </summary>
+    private async Task EstimateSelectedRouteAsync()
+    {
+        if (SelectedRoute() is not { } route) { SayResult("Choose a route first."); return; }
+        _bookStatus.Text = "Working out the estimate...";
+        var model = await _svc.EarningsModelAsync(mayAsk: true);
+        double? nm = _svc.RouteDistanceNm(route.Dep, route.Arr);
+        var lines = FsaEarningsReport.Lines(route, nm, model, _svc.Api.ParseKeptAircraftList(), _svc.Pilot?.PilotId ?? 0, a => _svc.TypeName(a));
+        _bookStatus.Text = lines[0];
+        using var dlg = new FsaPickDialog($"Estimate for {route.Number}", "Estimate", lines, "&Close");
+        dlg.ShowDialog(this);
     }
 
     /// <summary>VATSIM's airport controllers now (the setting allowing), waiting at most a few seconds for the live

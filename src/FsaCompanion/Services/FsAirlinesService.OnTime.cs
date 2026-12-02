@@ -13,6 +13,9 @@ public sealed partial class FsAirlinesService
 {
     private FsaOnTime? _onTime;
     private DateTime _onTimePlanTried = DateTime.MinValue, _onTimeChecked = DateTime.MinValue, _onTimeSaved = DateTime.MinValue;
+    /// <summary>When (real time) the last schedule report or update went out: the spacing counts from it.</summary>
+    private DateTime? _scheduleSpokenReal;
+    private readonly FsaAveragedSpeed _cruiseSpeeds = new();
     private bool _onTimePlanFetching;
     private static string OnTimeFile => Path.Combine(AppPaths.DataFolder, "ontime.json");
 
@@ -107,6 +110,7 @@ public sealed partial class FsAirlinesService
             && Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow), null))
         {
             said.Add("schedule report");
+            _scheduleSpokenReal = DateTime.UtcNow;
             int? late = t.LateMinutes(now, dist, gs);
             if (late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false } log)
             {
@@ -181,13 +185,18 @@ public sealed partial class FsAirlinesService
             _onTimeParkedSince = parked ? _onTimeParkedSince ?? now : null;
         }
         else _onTimeParkedSince = null;
-        // the en-route word only in cruise, once the cruise summary has set its starting point
-        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _cruise.InCruise && t.CruiseSummarySaid)
+        // the en-route word only in cruise, once the cruise summary has set its starting point; on an averaged ground
+        // speed, and no closer together than the pilot's setting (real minutes; 0 is off)
+        if (!_cruise.InCruise) _cruiseSpeeds.Clear();
+        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _cruise.InCruise && t.CruiseSummarySaid && S.ScheduleUpdateMinutes > 0)
         {
             _onTimeChecked = DateTime.UtcNow;
             var (dist, gs) = OnTimeDistanceAndSpeed(t);
-            if (t.Progress(now, dist, gs) is { } update)
-                Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update), DateTime.UtcNow), "schedule update", repeat: true);
+            double? avg = _cruiseSpeeds.Add(DateTime.UtcNow, gs);
+            bool may = FsaScheduleSpacing.MayAnnounce(_scheduleSpokenReal, DateTime.UtcNow, S.ScheduleUpdateMinutes);
+            if (avg != null && t.Progress(now, dist, avg, may) is { } update
+                && Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update), DateTime.UtcNow), "schedule update", repeat: true))
+                _scheduleSpokenReal = DateTime.UtcNow;
         }
         SaveOnTime(force: false);
     }

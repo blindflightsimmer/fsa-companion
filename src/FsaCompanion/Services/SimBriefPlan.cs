@@ -27,6 +27,12 @@ public sealed record SimBriefPlan(
     /// <summary>SimBrief trimmed the cargo to keep the aircraft within its maximum zero fuel weight.</summary>
     public bool LimitedByMzfw { get; init; }
 
+    /// <summary>The plan's airframe: its empty weight and maximum zero fuel weight (kg), and the weight it counts per
+    /// passenger with one bag (kg); 0 when the plan does not give them. For the package load's MZFW check.</summary>
+    public double OewKg { get; init; }
+    public double MzfwKg { get; init; }
+    public double PaxKg { get; init; }
+
     /// <summary>The route distance still to fly at the planned top of descent, nautical miles; null without one.</summary>
     public double? TodToGoNm { get; init; }
 
@@ -160,7 +166,10 @@ public static class SimBriefPlans
             double ramp = Num(Obj(root, "fuel"), "plan_ramp");
             var tlr = ParseTlr(Obj(root, "tlr"), lbs);
             var alternates = Airports(root, "alternate");
+            double Kg(double v) => Math.Round(lbs ? v * 0.45359237 : v);
+            double paxEach = Num(weights, "pax_weight") + Num(weights, "bag_weight");
             return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
+                                OewKg = Kg(Num(weights, "oew")), MzfwKg = Kg(maxZfw), PaxKg = Kg(paxEach),
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
                                 TodToGoNm = TodToGo(root), Alternates = alternates.Select(a => Str(a, "icao_code").ToUpperInvariant()).Where(a => a.Length == 4).ToList(),
                                 Notams = ParseNotams(root, alternates), Summary = ParseSummary(root, general, times, lbs, alternates),

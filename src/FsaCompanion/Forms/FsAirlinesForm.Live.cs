@@ -8,13 +8,13 @@ namespace FsaCompanion.Forms;
 /// Flight Monitor (the website, never the API: none of the shared key's allowance). Enter on a flight opens its
 /// details. Below: the airline's booked flights that have not started (in the hangar) and its last five flights.
 /// The lists follow the tracker (<see cref="FsaLiveTracker"/>), which reads every minute while this tab
-/// is shown and every two minutes otherwise, off the UI thread.
+/// is shown and every two minutes otherwise, off the UI thread. The pilot's own timings are on the Flight tab, under
+/// the In flight list (they were here until 1.25.5, away from the flight they describe).
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
     private readonly TextBox _liveStatus = StatusBox("Live flights status");
     private readonly DisplayListBox _liveList = List("Live flights", 220);
-    private readonly DisplayListBox _timingsList = List("Your timings", 130);
     private readonly DisplayListBox _bookedLiveList = List("Booked, in the hangar", 120);
     private readonly DisplayListBox _recentLiveList = List("Last 5 flights", 140);
     /// <summary>The flight behind each line of the list, by key, so a refresh never moves the pilot's place.</summary>
@@ -36,9 +36,7 @@ public sealed partial class FsAirlinesForm
         row.Controls.Add(details);
         row.Controls.Add(refresh);
         col.Controls.Add(row);
-        col.Controls.Add(Heading("Your timings (against your SimBrief plan)"));
-        col.Controls.Add(_timingsList);
-        col.Controls.Add(Heading("Booked, in the hangar (not started yet)"));
+        col.Controls.Add(Heading("Booked, in the hangar (not started yet, so no details until they fly)"));
         col.Controls.Add(_bookedLiveList);
         col.Controls.Add(Heading("Last 5 flights"));
         col.Controls.Add(_recentLiveList);
@@ -110,15 +108,6 @@ public sealed partial class FsAirlinesForm
 
     private void RenderBookedAndRecent()
     {
-        var timings = _svc.TimingsLines();
-        // the line the pilot is on keeps its words while it is the same time (the expected times move every minute,
-        // and a rewritten line is read again); it shows the new figure when they move off it
-        int tsel = _timingsList.SelectedIndex;
-        if (_timingsList.Focused && tsel >= 0 && tsel < timings.Count && _timingsList.Items.Count == timings.Count
-            && _timingsList.Items[tsel] is string keptLine && keptLine.Split(':')[0] == timings[tsel].Split(':')[0])
-            timings[tsel] = keptLine;
-        _timingsList.SetLines(timings);
-        _timingsList.AccessibleName = "Your timings";
         var live = _svc.Live;
         var booked = live.Booked is { } b
             ? b.Select(FsaLiveFlights.BookedLine).ToList()
