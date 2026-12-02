@@ -204,14 +204,14 @@ public static class FsaPageBuilder
         return rest.Length > 0 ? $"{fixedHead}: {rest}" : $"{fixedHead}:";
     }
 
-    /// <summary>Inside figures the OCR reads 0 as O and 1 as I or l; money is "v$" (read "vs"/"vS").</summary>
+    /// <summary>Inside figures the OCR reads 0 as O and 1 as I or l; money is "v$" (read "vs"/"vS"/"VS").</summary>
     internal static string Numbers(string s)
     {
         s = Regex.Replace(s, @"(?<![A-Za-z])[0-9OoIl][0-9OoIl,.]*[0-9OoIl](?![A-Za-z])", m =>
             m.Value.Any(char.IsDigit) ? m.Value.Replace('O', '0').Replace('o', '0').Replace('I', '1').Replace('l', '1') : m.Value);
         s = Regex.Replace(s, @"(?<![A-Za-z0-9])[Oo](?=\s*(kg|knots|ft|lbs)\b)", "0");
         s = Regex.Replace(s, @"(?<![A-Za-z0-9])[Il](?=\s*(kg|knots|ft|lbs)\b)", "1");
-        s = Regex.Replace(s, @"(\d)\s*v[sS$](?=/|\b|$)", "$1 v$");
+        s = Regex.Replace(s, @"(\d)\s*[vV][sS$](?=/|\b|$)", "$1 v$");
         return s;
     }
 

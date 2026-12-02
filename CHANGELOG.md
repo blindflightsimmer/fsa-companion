@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.25.4 - 2 December 2026
+- Fixed: the Pilot list on the Flight tab could show an old budget and airport. That list is read from the FS Airlines client, which fills it in only when it signs in, so after a transfer it still showed the airport and budget from before. It now shows where FSA Companion knows you are and your latest known budget, and says when the client still shows something else, for example "Location: EGCC (the client still shows EGLL, from when it signed in)".
+- Fixed: the budget in the Pilot list could read "VS" instead of "v$".
+- A transfer made on the FS Airlines website is picked up when your profile is next read (the Logbook tab, for example).
+- Fixed: cancelling a booking while a flight was under way never offered to unload your packages, because the website cannot see an aircraft's packages then. The offer now comes straight after the booking is cancelled.
+
 ## 1.25.3 - 1 December 2026
 - The arrival stand is checked against VATSIM once more, a few seconds after you leave the runway after landing. If it was taken during the approach, an Arrival stand changed message gives you a new one before you taxi in. Until now the last check was at 10,000 feet.
 

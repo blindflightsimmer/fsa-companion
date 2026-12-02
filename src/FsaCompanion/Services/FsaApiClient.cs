@@ -259,6 +259,21 @@ public sealed class FsaApiClient
         return new(st, (S(row, "location"), D(row, "budget"), S(row, "rank")));
     }
 
+    /// <summary>The pilot's location and budget as last read for anything else (the Logbook's career, say), and when:
+    /// never asks FS Airlines. Null when nothing is kept.</summary>
+    public (string location, double budget, DateTime at)? KeptPilotData(int pilotId)
+    {
+        var args = new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) };
+        if (Gate.Peek("getPilotData", args) is not { } json || Gate.KeptAt("getPilotData", args) is not { } at) return null;
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            var row = Rows(d.RootElement).FirstOrDefault();
+            return row.ValueKind == JsonValueKind.Object ? (S(row, "location"), D(row, "budget"), at) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public async Task<FsaResult<List<FsaRoute>>> GetRouteListAsync(CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("getRouteList", ct: ct);

@@ -107,6 +107,7 @@ public sealed partial class FsAirlinesService : IDisposable
         _sim = sim;
         _airports = airports;
         Api = new FsaApiClient(Credentials, Path.Combine(AppPaths.DataFolder, "apicache"));
+        Api.Gate.Forgotten += OnGateForgotten;
         // what the gate forgets (the pilot booked, flew, filed a report), the parsed copies here forget too
         Api.Gate.Forgotten += functions =>
         {
@@ -789,6 +790,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 _briefingRead = null;
                 // the flight is filed: the pilot's flights, the airline's log, the booking and the profile all changed
                 _reportIdBeforeUpload = Pilot != null ? Api.KeptNewestReportId(Pilot.PilotId) : 0;
+                _reportUploadedUtc = DateTime.UtcNow;
                 Api.Gate.Forget(FsaApiClient.FlightState);
                 // the airline's log is read again (the new flight is in it); the pilot's own history keeps, and
                 // the new flight is added to it from the log (NewestReportAsync), not fetched whole again
@@ -798,6 +800,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 {
                     Log.Info("fsairlines", $"pilot location after the report: {me.Location} -> {at}");
                     Pilot = me with { Location = at };
+                    _locationLearnedUtc = DateTime.UtcNow;
                     KeepLogin(refreshTime: false);
                 }
                 // the booking was used up by the flight: known without asking (until any real read, or a booking)
@@ -1581,6 +1584,7 @@ public sealed partial class FsAirlinesService : IDisposable
         // a pilot of another airline (or one whose application to this airline is not accepted yet) is not this airline's pilot
         if (r.Ok && r.Data!.VaId > 0 && r.Data.VaId != Credentials().vaId)
             return Refused(new("NOT MEMBER", null, NotMember));
+        if (r.Ok) { _signedInUtc = _locationLearnedUtc = DateTime.UtcNow; }
         if (r.Ok) { Pilot = r.Data; PilotIsKept = false; FsaWeight.AccountPounds = FsaWeight.IsPounds(r.Data!.WeightUnit); KeepLogin(); _refused = null; }
         else if (r.Status is "INVALID" or "NOT FOUND" or "LOGIN" or "NOT VA MEMBER") return Refused(r with { Error = SignInRefused });
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -1618,8 +1622,9 @@ public sealed partial class FsAirlinesService : IDisposable
     public void PilotMovedTo(string icao)
     {
         if (Pilot is not { } me) return;
-        Log.Info("fsairlines", $"pilot location after the move: {me.Location} -> {icao}");
+        Log.Info("fsairlines", $"pilot location now: {me.Location} -> {icao}");
         Pilot = me with { Location = icao.ToUpperInvariant() };
+        _locationLearnedUtc = DateTime.UtcNow;
         KeepLogin(refreshTime: false);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1627,6 +1632,43 @@ public sealed partial class FsAirlinesService : IDisposable
     /// <summary>The pilot as FS Airlines has them now, for anything that moves them or depends on where they are: a
     /// kept sign-in is replaced by a fresh one (one call, once).</summary>
     public Task<FsaResult<FsaPilot>> FreshPilotAsync() => PilotIsKept ? EnsureLoginAsync(force: true) : EnsureLoginAsync();
+
+    // ---------------- where the pilot is and their budget, from answers already had ----------------
+    // None of this asks FS Airlines: the shared key's daily allowance is small. It uses the sign-ins and the
+    // getPilotData reads other features make anyway (the Logbook's career), and the FS Airlines client's own box.
+
+    /// <summary>When this session's last fresh sign-in came (null: none, the sign-in was kept from before a restart).</summary>
+    private DateTime? _signedInUtc;
+    /// <summary>When something that changes the budget last happened (the gate forgot getPilotData for it).</summary>
+    private DateTime _budgetChangedUtc = DateTime.MinValue;
+    /// <summary>When the app last learned where the pilot is (a fresh sign-in, a move, a filed flight).</summary>
+    private DateTime _locationLearnedUtc = DateTime.MinValue;
+    private DateTime _reportUploadedUtc = DateTime.MinValue;
+
+    private void OnGateForgotten(string[]? functions)
+    {
+        if (functions == null || functions.Contains("getPilotData")) _budgetChangedUtc = DateTime.UtcNow;
+    }
+
+    /// <summary>The budget for the Pilot list (<see cref="FsaPilotBox"/>): the newest of what is known, and only
+    /// when nothing has changed it since; null when not known.</summary>
+    public double? KnownBudget()
+    {
+        if (Pilot is not { } p) return null;
+        var kept = Api.KeptPilotData(p.PilotId);
+        return FsaPilotBox.ChooseBudget(kept is { } k ? (k.budget, k.at) : null,
+            _signedInUtc is { } at ? (p.Budget, at) : null, _budgetChangedUtc);
+    }
+
+    /// <summary>
+    /// A getPilotData answer another feature read that is newer than what the app knows of where the pilot is, and
+    /// says somewhere else (a transfer made on the website): the app follows it.
+    /// </summary>
+    public void FollowKeptLocation()
+    {
+        if (Pilot is not { } p || Api.KeptPilotData(p.PilotId) is not { } k || k.at <= _locationLearnedUtc) return;
+        if (FsaPilotBox.AdoptLocation(p.Location, k.location, DateTime.UtcNow - _reportUploadedUtc) is { } icao) PilotMovedTo(icao);
+    }
 
     private FsaPilot? KeptLogin()
     {
@@ -1675,7 +1717,7 @@ public sealed partial class FsAirlinesService : IDisposable
     public void SignOut()
     {
         try { File.Delete(KeptLoginFile); } catch { }
-        Pilot = null; Booked = null; Web.SignOut(); _refused = null; _briefingRead = null;
+        Pilot = null; _signedInUtc = null; Booked = null; Web.SignOut(); _refused = null; _briefingRead = null;
         Api.Gate.ForgetAll();
         _routes = null; _aircraft = null; _fleets = null; _mtowByType.Clear();
     }
@@ -2393,6 +2435,7 @@ public sealed partial class FsAirlinesService : IDisposable
         var login = await EnsureLoginAsync();
         if (!login.Ok) return null;
         var p = await Api.GetPilotProfileAsync(Pilot!.PilotId);
+        if (p.Ok) FollowKeptLocation();   // the profile says where the pilot is too: followed when it is newer
         if (!p.Ok || p.Data.ValueKind != System.Text.Json.JsonValueKind.Object) return FsaTraining.IsTraineeRank(0, Pilot.Rank, (await Api.GetRankNamesAsync()).Data);
         var ranks = await Api.GetRankNamesAsync();
         bool? t = FsaTraining.IsTraineeRank(FsaApiClient.I(p.Data, "rank_id"), FsaApiClient.S(p.Data, "rank") is { Length: > 0 } r ? r : Pilot.Rank, ranks.Data);
@@ -2439,6 +2482,7 @@ public sealed partial class FsAirlinesService : IDisposable
         var login = await EnsureLoginAsync();
         if (!login.Ok) return (null, login.Explain());
         var p = await Api.GetPilotProfileAsync(Pilot!.PilotId);
+        if (p.Ok) FollowKeptLocation();   // the profile says where the pilot is too: followed when it is newer
         if (!p.Ok || p.Data.ValueKind != System.Text.Json.JsonValueKind.Object) return (null, p.Explain());
         var d = p.Data;
         string Str(string n) => FsaApiClient.S(d, n);

@@ -238,7 +238,7 @@ The buttons are:
 - **Load packages for this flight**;
 - **Unload my packages**;
 - **Refresh**;
-- **Cancel booking**: FS Airlines charges a fine. If you loaded packages onto the aircraft, you are offered the chance to unload them first.
+- **Cancel booking**: FS Airlines charges a fine. If you loaded packages onto the aircraft, you are offered the chance to unload them first. While a flight is under way the website cannot see the aircraft's packages, so in that case the offer comes straight after the booking is cancelled instead.
 
 Once you press Fly! in the client, **Plan in SimBrief**, **Load packages for this flight** and **Unload my packages** are hidden, since they belong before the flight, and the Booked flight and Briefing lists give way to the In flight list (see [Flying](#flying)). They come back if you abort the flight, when it ends, or if the client closes mid-flight.
 

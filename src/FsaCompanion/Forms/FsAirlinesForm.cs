@@ -416,7 +416,10 @@ public sealed partial class FsAirlinesForm : Form
             && lines.Count == _pageList.Items.Count)
             lines[sel] = _pageList.Items[sel] as string ?? lines[sel];
         _pageList.SetLines(lines);
-        _pilotList.SetLines(page.Pilot.ToList());
+        // the client paints its pilot box once, at its sign-in: Location and Budget come from what FSA Companion
+        // knows instead (never a call of their own).
+        _svc.FollowKeptLocation();
+        _pilotList.SetLines(FsaPilotBox.Correct(page.Pilot, _svc.Pilot?.Location, _svc.KnownBudget()));
 
         string key = ControlsKey(page, dialog);
         int? focusedId = _clientControls.ContainsFocus ? FocusedClientControlId() : null;
@@ -1028,9 +1031,15 @@ public sealed partial class FsAirlinesForm : Form
         var login = await _svc.EnsureLoginAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         // packages this pilot loaded onto the booked aircraft: offer to unload them first (they stay on it otherwise)
-        if (await OfferUnloadAsync(b, beforeCancel: true) == false) return;
+        var (go, found) = await OfferUnloadCoreAsync(b, UnloadMoment.BeforeCancel);
+        if (!go) return;
         var r = await _svc.PilotCallAsync(p => _svc.Api.CancelFlightAsync(p));
         SayResult(r.Ok ? FormattableString.Invariant($"Booking cancelled.{(r.Data > 0 ? FormattableString.Invariant($" Fine {r.Data:N0} v$.") : "")}") : r.Explain());
+        // The Packages page lists only aircraft parked at the pilot's airport, so a flight under way (or aborted and
+        // not yet back in the hangar) hid its packages from the offer above, and they stayed on board (2026-12-02,
+        // an A330 cancelled after an engine failure: unloaded on the website afterwards). Cancelled, the aircraft is
+        // back in the hangar: looked for again, silently when there are none.
+        if (r.Ok && !found) await OfferUnloadCoreAsync(b, UnloadMoment.AfterCancel);
         await RefreshFlightAsync();
     }
 

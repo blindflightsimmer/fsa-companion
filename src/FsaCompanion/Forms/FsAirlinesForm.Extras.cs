@@ -144,27 +144,45 @@ public sealed partial class FsAirlinesForm
     /// Offers to unload the packages this pilot loaded onto the booked aircraft. Returns false when the pilot
     /// chose Cancel (stop whatever was going on), true otherwise (unloaded, kept, or none to unload).
     /// </summary>
-    private async Task<bool> OfferUnloadAsync(FsaBookedFlight b, bool beforeCancel)
+    private async Task<bool> OfferUnloadAsync(FsaBookedFlight b, bool beforeCancel) =>
+        (await OfferUnloadCoreAsync(b, beforeCancel ? UnloadMoment.BeforeCancel : UnloadMoment.Asked)).go;
+
+    /// <summary>When the unload is offered: the pilot's own Unload button, before a cancel, or after one.</summary>
+    private enum UnloadMoment { Asked, BeforeCancel, AfterCancel }
+
+    /// <summary>
+    /// The offer itself. <c>go</c> is false when the pilot chose Cancel (stop whatever was going on); <c>found</c>
+    /// says whether any of the pilot's packages were found on the aircraft. Only the pilot's own Unload button says
+    /// so when there are none.
+    /// </summary>
+    private async Task<(bool go, bool found)> OfferUnloadCoreAsync(FsaBookedFlight b, UnloadMoment when)
     {
+        bool beforeCancel = when == UnloadMoment.BeforeCancel;
         var mine = await _svc.MyLoadedPackagesAsync(b.Aircraft);
         if (mine.Count == 0)
         {
-            if (!beforeCancel) SayResult("You have no packages loaded on the booked aircraft here.");
-            return true;
+            if (when == UnloadMoment.Asked) SayResult("You have no packages loaded on the booked aircraft here.");
+            return (true, false);
         }
         double release = mine.Sum(m => m.ReleaseValue);
+        string question = when switch
+        {
+            UnloadMoment.BeforeCancel => "Unload them before cancelling?",
+            UnloadMoment.AfterCancel => "They are still on board now the booking is cancelled. Unload them?",
+            _ => "Unload them?",
+        };
         string text = FormattableString.Invariant($"You loaded {mine.Count} packages onto {b.Aircraft?.Registration} ({FsaWeight.Text(mine.Sum(m => m.Package.SizeKg))}). ") +
-                      FormattableString.Invariant($"Unload them{(beforeCancel ? " before cancelling" : "")}? Releasing them costs {release:N0} v$.");
+                      FormattableString.Invariant($"{question} Releasing them costs {release:N0} v$.");
         var answer = MessageBox.Show(this, text, "FS Airlines packages",
             beforeCancel ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
-        if (answer == DialogResult.Cancel) return false;
-        if (answer != DialogResult.Yes) return true;
+        if (answer == DialogResult.Cancel) return (false, true);
+        if (answer != DialogResult.Yes) return (true, true);
         var (ok, message) = await _svc.ReleasePackagesAsync(b.AircraftId, mine.Select(m => m.Package).ToList());
         // asked to unload first and it did not work: the booking is NOT cancelled (the fine would be charged and
         // the packages left on the aircraft)
-        if (!ok && beforeCancel) { SayResult(message.TrimEnd('.') + ". The booking was not cancelled."); return false; }
+        if (!ok && beforeCancel) { SayResult(message.TrimEnd('.') + ". The booking was not cancelled."); return (false, true); }
         SayResult(message);
-        return true;
+        return (true, true);
     }
 
     private async Task CharterToAsync(string? icao)
