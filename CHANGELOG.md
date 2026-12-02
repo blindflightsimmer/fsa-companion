@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.25.6 - 2 December 2026
+- The Ready list's warning when a booking is over the maximum zero fuel weight now says how much of it is your packages. It suggests Unload my packages only when that would bring the booking within the maximum. Otherwise it says the rest is FS Airlines' own load, which you cannot change, and to load the aircraft to its maximum. It used to suggest unloading a 400-pound package on a booking 4,000 pounds over.
+- The warning names the weights it used as "the B752 in your latest SimBrief plan", since that plan need not be for this flight.
+
 ## 1.25.5 - 2 December 2026
 - Schedule updates in cruise come far less often. The expected arrival is now worked out from your ground speed averaged over 10 minutes, so a gust no longer swings it from one 15-minute step to the next, and an update comes at most once every 30 minutes. New setting: at most every 30 minutes, at most every hour, or off. The schedule report on reaching cruise comes either way.
 - Suggest landing runway now asks ATC first: the arrival runway on the SayIntentions ATIS while SayIntentions is running, then a VATSIM arrival ATIS. The weather is used only when ATC names more than one runway or none. The wind cannot tell parallel runways apart, which is how it once suggested 16L while the ATIS gave 16R.
