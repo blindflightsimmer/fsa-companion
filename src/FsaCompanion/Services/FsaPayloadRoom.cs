@@ -5,7 +5,7 @@ using FsaCompanion.Infrastructure;
 namespace FsaCompanion.Services;
 
 /// <summary>One aircraft type's weights as SimBrief has them (kg): empty, maximum zero fuel, and per passenger with a
-/// bag. <see cref="Source"/> says where they came from, for the pilot ("your SimBrief plan's A20N").</summary>
+/// bag. <see cref="Source"/> says where they came from, for the pilot ("the A20N in your latest SimBrief plan").</summary>
 public sealed record FsaAirframeWeights(string Icao, double OewKg, double MzfwKg, double PaxKg, string Source);
 
 /// <summary>
@@ -32,19 +32,29 @@ public static class FsaPayloadRoom
     }
 
     /// <summary>The Ready list's warning when the booking's zero fuel weight (the briefing's) is over the type's
-    /// maximum, so the simulator aircraft cannot be loaded to it; null when within it or not known.</summary>
-    public static string? OverLine(FsaAirframeWeights? w, double? bookingZfwKg)
+    /// maximum, so the simulator aircraft cannot be loaded to it; null when within it or not known. It says how much of
+    /// the excess is packages (<paramref name="packagesKg"/>, the briefing's Packages line): unloading is offered only
+    /// as far as it helps, because the rest is FS Airlines' own load for the booking, which the pilot cannot change
+    /// (a B752 booking 1,814 kg over with one 181 kg package was told to unload it, 2026-12-02).</summary>
+    public static string? OverLine(FsaAirframeWeights? w, double? bookingZfwKg, double? packagesKg = null)
     {
         if (w == null || w.MzfwKg <= 0 || bookingZfwKg is not double z || z <= w.MzfwKg) return null;
-        return FormattableString.Invariant(
-            $"The booking's zero fuel weight, {FsaWeight.Text(z)}, is {FsaWeight.Text(z - w.MzfwKg)} over the maximum zero fuel weight of {FsaWeight.Text(w.MzfwKg)} ({w.Source}), so the aircraft cannot be loaded to it. Unload my packages takes off the packages you loaded.");
+        double over = z - w.MzfwKg;
+        string head = FormattableString.Invariant(
+            $"The booking's zero fuel weight, {FsaWeight.Text(z)}, is {FsaWeight.Text(over)} over the maximum zero fuel weight of {FsaWeight.Text(w.MzfwKg)} ({w.Source}), so the aircraft cannot be loaded to it.");
+        const string own = "FS Airlines' own passengers, bags, cargo and empty weight for this aircraft";
+        if (packagesKg is not double pk) return head + " Unload my packages takes off any packages you loaded.";
+        if (pk < 1) return head + $" None of it is packages: it is {own}, which you cannot change. Load the aircraft to its maximum instead.";
+        if (pk >= over) return head + FormattableString.Invariant($" Your packages weigh {FsaWeight.Text(pk)}: Unload my packages brings it within the maximum.");
+        return head + FormattableString.Invariant(
+            $" Your packages are only {FsaWeight.Text(pk)} of that, so unloading them would still leave it {FsaWeight.Text(over - pk)} over; the rest is {own}, which you cannot change. Load the aircraft to its maximum instead.");
     }
 
     /// <summary>The weights in the pilot's SimBrief plan when it is for this type; null otherwise.</summary>
     public static FsaAirframeWeights? FromPlan(SimBriefPlan? plan, string icao)
     {
         if (plan == null || plan.MzfwKg <= 0 || icao.Length == 0 || !plan.AircraftIcao.Equals(icao, StringComparison.OrdinalIgnoreCase)) return null;
-        return new FsaAirframeWeights(icao.ToUpperInvariant(), plan.OewKg, plan.MzfwKg, plan.PaxKg, $"your SimBrief plan's {icao.ToUpperInvariant()}");
+        return new FsaAirframeWeights(icao.ToUpperInvariant(), plan.OewKg, plan.MzfwKg, plan.PaxKg, $"the {icao.ToUpperInvariant()} in your latest SimBrief plan");
     }
 }
 

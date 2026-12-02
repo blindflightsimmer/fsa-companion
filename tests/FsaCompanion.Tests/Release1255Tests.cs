@@ -147,6 +147,22 @@ public class PackageRoomTests
     }
 
     [Fact]
+    public void Over_the_maximum_says_how_much_is_packages_and_offers_unloading_only_when_it_helps()
+    {
+        // B752 2026-12-02: 1,814 kg over with one 181 kg package; unloading cannot fix it
+        string small = FsaPayloadRoom.OverLine(A20N, 65500, 181)!;
+        Assert.Contains("only", small);
+        Assert.Contains("still leave it", small);
+        Assert.Contains("Load the aircraft to its maximum", small);
+        Assert.DoesNotContain("brings it within", small);
+        string enough = FsaPayloadRoom.OverLine(A20N, 65500, 2000)!;
+        Assert.Contains("brings it within the maximum", enough);
+        string none = FsaPayloadRoom.OverLine(A20N, 65500, 0)!;
+        Assert.Contains("None of it is packages", none);
+        Assert.DoesNotContain("Unload my packages", none);
+    }
+
+    [Fact]
     public void The_plan_counts_only_for_its_own_type_and_its_weights_are_read_in_kilograms()
     {
         string json = """

@@ -2259,7 +2259,7 @@ public sealed partial class FsAirlinesService : IDisposable
         string icao = b.Aircraft?.Icao?.Trim().ToUpperInvariant() ?? "";
         if (icao.Length == 0 || FsaReadyCheck.BriefingKg(briefing, "ZFW") is not double zfw) return null;
         var w = FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
-        return FsaPayloadRoom.OverLine(w, zfw);
+        return FsaPayloadRoom.OverLine(w, zfw, FsaReadyCheck.BriefingKg(briefing, "Packages"));
     }
 
     public async Task<(bool ok, string message)> LoadPackagesAsync(FsaPackageAircraft aircraft, IReadOnlyList<FsaPackage> packages)
