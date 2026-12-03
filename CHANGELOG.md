@@ -2,6 +2,16 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.0 - 3 December 2026
+- New: rosters. Create roster, on the Airline schedule, makes a day of flights, each leaving from where the last one landed. Either FSA Companion builds it from the schedule (you give the number of flights, the time you have today, the aircraft and whether to end back home), or you pick the flights yourself one after another, or add the flight chosen in the schedule list. Your roster shows at the top of the Flight tab whenever you have one: Delete removes a flight, Clear roster removes it all. After each report, a window offers to book the next flight, cancel the rest, or wait. A roster stays until it is flown or cleared, however long you take.
+- Rosters cope with what happens on the day: a diversion still counts, a flight booked by someone else or taken out of the schedule is replaced with the rest of the day built again, and flights filed while FSA Companion was closed are caught up. Pilots who may add routes can let a roster use routes real airlines fly that the airline does not yet, and are helped to add each one to the schedule when they get to it.
+- New: crew-centre messages. A new message (maintenance updates, aircraft sales, messages from managers and pilots) opens in a window when FSA Companion is in front, and is spoken when it is not, never during a take-off or landing. Read my messages on the Airline tab shows your latest 60. It can be turned off in Settings.
+- New: a Pilots list at the end of the Airline tab: who is flying, who has a flight booked with the flight and aircraft, and when each pilot was last active.
+- The Booked, in the hangar list on the Live flights tab now says who booked each flight and with which aircraft.
+- Unload my packages shows only when the booked aircraft may carry packages, and Load packages for this flight hides when there are none for your destination.
+- Fixed: a turbulence or other SIGMET on the far side of the world could be reported as on your route (a flight from Montreal to Chicago was warned about Ulaanbaatar).
+- Messages, the Pilots list and who booked come from the FS Airlines website, so none of them uses the airline's shared API allowance.
+
 ## 1.25.6 - 2 December 2026
 - The Ready list's warning when a booking is over the maximum zero fuel weight now says how much of it is your packages. It suggests Unload my packages only when that would bring the booking within the maximum. Otherwise it says the rest is FS Airlines' own load, which you cannot change, and to load the aircraft to its maximum. It used to suggest unloading a 400-pound package on a booking 4,000 pounds over.
 - The warning names the weights it used as "the B752 in your latest SimBrief plan", since that plan need not be for this flight.
