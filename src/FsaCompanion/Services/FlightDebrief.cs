@@ -17,7 +17,8 @@ public sealed record FlightDebriefInput(
     FsaAirlineFlight? Report,
     IReadOnlyList<FsaAirlineFlight> AirlineLog,
     Func<string, string>? AirportName = null,
-    IReadOnlyList<string>? OnTime = null);
+    IReadOnlyList<string>? OnTime = null,
+    int? LateMinutes = null);
 
 /// <summary>The judged flight: a verdict out of 100, the sections, and the lines Share my flight copies.</summary>
 public sealed record FlightDebriefResult(int Score, string Verdict, List<DebriefSection> Sections, List<string> Highlights);
@@ -47,6 +48,8 @@ public static class FlightDebrief
         var reasons = new List<string>();
 
         int t = FindTouchdown(s);
+        bool bounced = false;
+        double? tdAlong = null;
         Runway? rwy = null;
         RunwayFrame? frame = null;
         if (t > 0)
@@ -79,6 +82,7 @@ public static class FlightDebrief
                 var (a0, c0) = frame.Value.Project(s[t - 1]);
                 var (a1, c1) = frame.Value.Project(s[t]);
                 double alongFt = (a0 + a1) / 2 * FtPerM, crossFt = (c0 + c1) / 2 * FtPerM;
+                tdAlong = alongFt;
                 string where = alongFt < 0 ? $"about {Ft(-alongFt)} before the threshold"
                     : $"about {Ft(alongFt)} past the threshold";
                 string zone = alongFt < 0 ? "short of the runway"
@@ -99,6 +103,7 @@ public static class FlightDebrief
                 if (Enumerable.Range(t + 1, Math.Max(0, end - t)).Any(i => !s[i].OnGround && s[i].AglFt > 2))
                 {
                     landing.Add("You bounced.");
+                    bounced = true;
                     score -= 15;
                     reasons.Add("a bounce");
                 }
@@ -129,14 +134,10 @@ public static class FlightDebrief
             int a = t - 1;
             while (a > 0 && !s[a - 1].OnGround && H(a - 1) <= 3000 && (s[t].Utc - s[a - 1].Utc).TotalMinutes < 20) a--;
             var approach = new List<string>();
-            double vapp = Median(Enumerable.Range(a, t - a).Where(i => H(i) is >= 100 and <= 300).Select(i => s[i].IasKts));
+            var (vapp, gates) = Gates(s, a, t);
             if (vapp > 0) approach.Add($"Final approach speed about {Kts(vapp)}.");
-            foreach (int gate in new[] { 1000, 500 })
+            foreach (var (gate, g, issues) in gates)
             {
-                // the LAST time down through the gate: after a go-around, the approach that landed
-                int g = Enumerable.Range(a + 1, Math.Max(0, t - a - 1)).LastOrDefault(i => H(i) <= gate && H(i - 1) > gate, -1);
-                if (g < 0) continue;   // the recording starts below the gate
-                var issues = GateIssues(s[g], vapp);
                 string config = $"{Fpm(-s[g].VsFpm)} down, {Kts(s[g].IasKts)}, " +
                                 (s[g].GearDown ? "gear down" : "gear up") + $", flaps {s[g].FlapsPercent:0} percent";
                 approach.Add(issues.Count == 0
@@ -216,6 +217,23 @@ public static class FlightDebrief
             sections.Add(new DebriefSection("Money and fuel", money));
 
         score = Math.Clamp(score, 0, 100);
+
+        // ---------------- the cabin's verdict (made up, from the figures above) ----------------
+        if (s.Count >= 60 || input.Report != null)
+        {
+            var air = s.Where(x => !x.OnGround).ToList();
+            double bumps = air.Where(x => x.AglFt > 2000 && Math.Abs(x.BankDeg) < 15).Select(x => Math.Abs(x.G - 1)).DefaultIfEmpty(0).Max();
+            double bank = air.Select(x => Math.Abs(x.BankDeg)).DefaultIfEmpty(0).Max();
+            int? pax = input.Report is { } pr ? pr.PaxEconomy + pr.PaxBusiness + pr.PaxFirst : null;
+            // a ferry flight (no passengers, cargo or packages) has nobody to ask
+            bool ferry = pax == 0 && input.Report is { CargoIncome: <= 0, PackagesIncome: <= 0 };
+            if (!ferry)
+            {
+                long seed = input.Report?.Id ?? (t > 0 ? s[t].Utc.Ticks : s.Count > 0 ? s[0].Utc.Ticks : 0);
+                var said = FlightPassengers.Comments(new PassengerFacts(t > 0 ? fpm : null, tdAlong, bounced, score, bumps, bank, input.LateMinutes, pax, seed));
+                if (said.Count > 0) sections.Add(new DebriefSection(pax == 0 ? "What the cargo said" : "What the passengers said", said));
+            }
+        }
         string verdict = score >= 90 ? "Excellent" : score >= 75 ? "Good" : score >= 60 ? "Fair" : "Needs work";
         string why = reasons.Count == 0 ? (t > 0 ? "A stable approach and a good landing." : "")
             : "Points off for " + FsaCompetition.Names(reasons.Distinct().ToList()) + ".";
@@ -253,6 +271,53 @@ public static class FlightDebrief
         <= 600 => "hard",
         _ => "very hard",
     };
+
+    /// <summary>The start of the approach before touchdown <paramref name="t"/>: back to 3,000 feet above the
+    /// touchdown, at most 20 minutes.</summary>
+    private static int ApproachStart(IReadOnlyList<FlightSample> s, int t)
+    {
+        double tdAlt = s[t].AltFt;
+        int a = t - 1;
+        while (a > 0 && !s[a - 1].OnGround && s[a - 1].AltFt - tdAlt <= 3000 && (s[t].Utc - s[a - 1].Utc).TotalMinutes < 20) a--;
+        return a;
+    }
+
+    /// <summary>The final approach speed (median from 300 to 100 feet) and the stabilised-approach gates at 1,000 and
+    /// 500 feet above the touchdown, each with the sample and what was not stable there. A gate the recording starts
+    /// below is left out.</summary>
+    private static (double vapp, List<(int gate, int sample, List<string> issues)> gates) Gates(IReadOnlyList<FlightSample> s, int a, int t)
+    {
+        double tdAlt = s[t].AltFt;
+        double H(int i) => s[i].AltFt - tdAlt;
+        double vapp = Median(Enumerable.Range(a, t - a).Where(i => H(i) is >= 100 and <= 300).Select(i => s[i].IasKts));
+        var gates = new List<(int, int, List<string>)>();
+        foreach (int gate in new[] { 1000, 500 })
+        {
+            // the LAST time down through the gate: after a go-around, the approach that landed
+            int g = Enumerable.Range(a + 1, Math.Max(0, t - a - 1)).LastOrDefault(i => H(i) <= gate && H(i - 1) > gate, -1);
+            if (g < 0) continue;
+            gates.Add((gate, g, GateIssues(s[g], vapp)));
+        }
+        return (vapp, gates);
+    }
+
+    /// <summary>
+    /// The approach in one line for the landing report, sent as the wheels touch: stable at both gates, or which gate
+    /// was not and why, judged exactly as the debrief does. The touchdown is the newest landing in the last 20 seconds
+    /// of the recording after at least half a minute airborne; null without one, or when the recording starts below
+    /// 1,000 feet.
+    /// </summary>
+    public static string? GatesLine(IReadOnlyList<FlightSample> s)
+    {
+        int t = -1;
+        for (int i = s.Count - 1; i >= Math.Max(31, s.Count - 20); i--)
+            if (s[i].OnGround && !s[i - 1].OnGround && Enumerable.Range(i - 30, 30).All(j => !s[j].OnGround)) { t = i; break; }
+        if (t < 0) return null;
+        var (_, gates) = Gates(s, ApproachStart(s, t), t);
+        if (gates.Count == 0 || gates[0].gate != 1000) return null;
+        if (gates.All(g => g.issues.Count == 0)) return gates.Count == 2 ? "Approach: stable at 1,000 and 500 feet." : "Approach: stable at 1,000 feet.";
+        return "Approach: " + string.Join("; ", gates.Select(g => g.issues.Count == 0 ? $"stable at {g.gate:N0} feet" : $"not stable at {g.gate:N0} feet, {string.Join(", ", g.issues)}")) + ".";
+    }
 
     private static List<string> GateIssues(FlightSample g, double vapp)
     {

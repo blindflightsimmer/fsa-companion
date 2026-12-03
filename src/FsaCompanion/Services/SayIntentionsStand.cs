@@ -20,6 +20,39 @@ public static class SayIntentionsStand
     /// <summary>SI rewrites flight.json while it runs; a file older than this is a session that has ended.</summary>
     public static readonly TimeSpan ActiveWithin = TimeSpan.FromMinutes(10);
 
+    /// <summary>A flight.json this fresh counts as SayIntentions running even when its program is not found by name.</summary>
+    public static readonly TimeSpan SureWithin = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// SayIntentions is running now: its flight.json written within <see cref="ActiveWithin"/>, and its program
+    /// (SayIntentionsAI.exe) running, or the file written within <see cref="SureWithin"/>. The program check is what
+    /// tells a pilot who has just closed SayIntentions (to fly on VATSIM, say) from one still using it: the file stays
+    /// fresh for ten minutes after it closes. Pure, for tests.
+    /// </summary>
+    public static bool IsRunning(DateTime? lastWriteUtc, bool programRunning, DateTime nowUtc) =>
+        lastWriteUtc is { } w && nowUtc - w <= ActiveWithin && (programRunning || nowUtc - w <= SureWithin);
+
+    private static (DateTime at, bool running) _program = (DateTime.MinValue, false);
+
+    /// <summary>Whether SayIntentions is running now (<see cref="IsRunning(DateTime?, bool, DateTime)"/>); the program
+    /// is looked for at most every 10 seconds. Never throws.</summary>
+    public static bool Running()
+    {
+        try
+        {
+            var file = new FileInfo(FlightJsonPath);
+            if (!file.Exists) return false;
+            if (DateTime.UtcNow - _program.at > TimeSpan.FromSeconds(10))
+            {
+                var ps = System.Diagnostics.Process.GetProcessesByName("SayIntentionsAI");
+                _program = (DateTime.UtcNow, ps.Length > 0);
+                foreach (var p in ps) p.Dispose();
+            }
+            return IsRunning(file.LastWriteTimeUtc, _program.running, DateTime.UtcNow);
+        }
+        catch { return false; }
+    }
+
     public static string FlightJsonPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SayIntentionsAI", "flight.json");
 
@@ -30,7 +63,7 @@ public static class SayIntentionsStand
         try
         {
             var file = new FileInfo(FlightJsonPath);
-            if (!file.Exists || DateTime.UtcNow - file.LastWriteTimeUtc > ActiveWithin) return null;
+            if (!Running()) return null;
             using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var doc = JsonDocument.Parse(stream);
             return Parse(doc.RootElement);

@@ -798,7 +798,7 @@ public sealed partial class FsAirlinesForm
             var db = _svc.Airports;
             var input = new FlightDebriefInput(RecordingOf(mine?.Dep ?? last.Dep, arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
                 db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
-                icao => FsAirlinesService.AirportName(db, icao), _svc.FiledOnTime);
+                icao => FsAirlinesService.AirportName(db, icao), _svc.FiledOnTime, _svc.FiledLateMinutes);
             var result = FlightDebrief.Build(input);
             var sections = result.Sections.ToList();
             // training: how far this flight took the pilot, and what comes next (OfferTrainingAsync after the debrief)

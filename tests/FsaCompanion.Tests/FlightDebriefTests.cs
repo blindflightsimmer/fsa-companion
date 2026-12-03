@@ -259,6 +259,74 @@ public class FlightDebriefTests
         var approach = Section(r, "Approach");
         Assert.Contains(approach, l => l.StartsWith("At 1,000 feet:", StringComparison.Ordinal) && l.EndsWith("Stable.", StringComparison.Ordinal));
     }
+
+    // ---------------- the landing report's approach line, and the passengers ----------------
+
+    private static int TouchdownIndex(List<FlightSample> s) => FlightDebrief.FindTouchdown(s);
+
+    [Fact]
+    public void The_landing_report_says_a_stable_approach_as_the_wheels_touch()
+    {
+        var s = Flight();
+        int t = TouchdownIndex(s);
+        Assert.Equal("Approach: stable at 1,000 and 500 feet.", FlightDebrief.GatesLine(s.Take(t + 1).ToList()));
+        // a frame before the wheels touch: nothing yet (the report adds it once the touchdown frame is in)
+        Assert.Null(FlightDebrief.GatesLine(s.Take(t).ToList()));
+    }
+
+    [Fact]
+    public void The_landing_report_names_the_gate_that_was_not_stable_as_the_debrief_does()
+    {
+        var s = Flight(onApproach: (h, x) => h < 1100 && h > 700 ? x with { GearDown = false } : x);
+        int t = TouchdownIndex(s);
+        string line = FlightDebrief.GatesLine(s.Take(t + 1).ToList())!;
+        Assert.StartsWith("Approach: not stable at 1,000 feet, gear up; stable at 500 feet.", line);
+        Assert.Contains(Section(Debrief(s), "Approach"), l => l.Contains("At 1,000 feet") && l.Contains("gear up"));
+    }
+
+    private static FsaAirlineFlight Report(int id, int pax = 150, double cargoIncome = 0, double packages = 0) =>
+        new FsaAirlineFlight(id, 1, "Me", "BVI1", "EGLL", "EKCH", T0, "A320", 2, 500, pax, 0, 0, 100, 1000, 95, -140)
+        { PaxEconomy = pax, PaxIncome = pax > 0 ? 5000 : 0, CargoIncome = cargoIncome, PackagesIncome = packages };
+
+    [Fact]
+    public void The_passengers_have_their_say_and_always_the_same_for_one_flight()
+    {
+        var s = Flight();
+        var a = Section(Debrief(s, 140, Report(77)), "What the passengers said");
+        var b = Section(Debrief(s, 140, Report(77)), "What the passengers said");
+        Assert.Equal(a, b);
+        Assert.InRange(a.Count, 1, 4);
+        Assert.All(a, l => Assert.Matches(@"^Passenger in \d+[A-F]: "".+""$", l));
+    }
+
+    [Fact]
+    public void A_very_hard_landing_gets_a_very_unhappy_cabin()
+    {
+        var said = FlightPassengers.Comments(new PassengerFacts(750, 1500, false, 40, 0.1, 10, null, 180, 5));
+        string[] hard = { "WHAT was that? The overhead bins opened on their own.", "What's this pilot smoking? I'm writing to the airline.",
+                          "I've had gentler landings falling off my bike. My mum is crying." };
+        Assert.Contains(hard, h => said[0].EndsWith($"\"{h}\""));
+        Assert.Contains(said, l => l.Contains("by train"));
+    }
+
+    [Fact]
+    public void Lateness_a_bounce_and_bumps_are_remarked_on()
+    {
+        var said = FlightPassengers.Comments(new PassengerFacts(250, 1200, true, 70, 0.45, 10, 42, 180, 9));
+        Assert.Contains(said, l => l.Contains("twice") || l.Contains("Boing"));
+        Assert.Contains(said, l => l.Contains("42 minutes"));
+        Assert.Contains(said, l => l.Contains("tomato juice"));
+        Assert.True(said.Count <= 4);
+    }
+
+    [Fact]
+    public void A_cargo_flight_hears_from_the_cargo_and_a_ferry_flight_from_nobody()
+    {
+        var cargo = Debrief(Flight(), 140, Report(5, pax: 0, cargoIncome: 3000));
+        Assert.Contains(Section(cargo, "What the cargo said"), l => l.Contains("never does"));
+        var ferry = Debrief(Flight(), 140, Report(6, pax: 0));
+        Assert.DoesNotContain(ferry.Sections, x => x.Title.StartsWith("What the", StringComparison.Ordinal));
+    }
 }
 
 /// <summary>Manual: DEBRIEF_PRINT=1 prints the made-up good flight's debrief, to read the wording.</summary>
@@ -274,5 +342,4 @@ public class FlightDebriefPrint(Xunit.Abstractions.ITestOutputHelper output)
         var r = (FlightDebriefResult)d.Invoke(null, new object?[] { s, 140, null, null, null })!;
         foreach (var line in Forms.FsaDebriefDialog.Lines(r.Sections)) output.WriteLine(line);
     }
-
 }

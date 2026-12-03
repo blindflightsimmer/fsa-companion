@@ -1472,11 +1472,14 @@ public sealed partial class FsAirlinesService : IDisposable
             Log.Info("weather", $"{dest} at {(near ? WeatherRecheckNm : WeatherCheckNm):0} nm: {weather.Summary}{(weather.Poor ? " (poor)" : "")}");
             if (weather.Poor)
             {
-                var alternates = await AlternatesAsync(db, b.Dep, dest, apt);
+                string? type = b.Aircraft?.Icao is { Length: > 0 } ti && FsaAirportFit.MinRunwayFt(ti) != null ? ti : null;
+                var found = await AlternatesAsync(db, b.Dep, dest, apt, type);
                 if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase) || !Guard.FlightActive) return;
+                var (alternates, outOfFuel) = WithDiversionFuel(found, dest, apt, b);
                 _wxSaidPoor = true;
-                Log.Info("weather", $"alternates for {dest}: {(alternates.Count == 0 ? "none" : string.Join("; ", alternates.Select(a => a.Line)))}");
-                string warning = FsaDiversionAdvice.Spoken(name, weather, alternates);
+                Log.Info("weather", $"alternates for {dest}: {(alternates.Count == 0 ? "none" : string.Join("; ", alternates.Select(a => a.Line + (a.LandingFuelKg is double k ? $", lands with {k:0} kg" : ""))))}"
+                                    + (outOfFuel.Count > 0 ? $"; beyond the fuel: {string.Join(", ", outOfFuel)}" : ""));
+                string warning = FsaDiversionAdvice.Spoken(name, weather, alternates, type != null ? TypeName(b.Aircraft!) : null, outOfFuel);
                 Say(warning);                 // acted on now: spoken in full
                 AcarsKeepWarning(warning);    // and kept, to read again
             }
@@ -1493,13 +1496,47 @@ public sealed partial class FsAirlinesService : IDisposable
         finally { _wxBusy = false; }
     }
 
-    /// <summary>Airports near the destination with a long enough runway and weather that is not poor, nearest first.</summary>
-    public static async Task<List<FsaAlternate>> AlternatesAsync(IAirportDataProvider db, string dep, string dest, Airport destApt)
+    /// <summary>
+    /// The alternates named in the weather warning: those the fuel on board reaches with the final reserve left
+    /// (<see cref="FsaDiversionAdvice.LandingFuelKg"/>, from the SimBrief plan's burn), with what they would land with;
+    /// and the names of those it does not. Without a plan for this flight or a fresh frame, nothing is said about fuel
+    /// and every one stays. At most <see cref="FsaDiversionAdvice.AlternatesNamed"/> are named.
+    /// </summary>
+    private (List<FsaAlternate> named, List<string> outOfFuel) WithDiversionFuel(List<FsaAlternate> found, string dest, Airport destApt, FsaBookedFlight b)
+    {
+        var plan = _acarsPlan is { Summary: { } sum } p && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr) ? sum : null;
+        var f = LastFrame;
+        if (plan == null || f is not { } fr || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 30 || fr.FuelLbs <= 0)
+            return (found.Take(FsaDiversionAdvice.AlternatesNamed).ToList(), new());
+        double fob = fr.FuelLbs * 0.45359237;
+        double toDest = FsaPenaltyGuard.DistanceNm(fr.Latitude, fr.Longitude, destApt.Latitude, destApt.Longitude);
+        int altNm = plan.Alternates.Count > 0 ? plan.Alternates[0].DistanceNm : 0;
+        var named = new List<FsaAlternate>();
+        var beyond = new List<string>();
+        foreach (var a in found)
+        {
+            double? left = FsaDiversionAdvice.LandingFuelKg(fob, toDest, a.DistanceNm, plan.TripKg, plan.DistanceNm, plan.AlternateKg, altNm);
+            if (left is double kg && plan.ReserveKg > 0 && kg < plan.ReserveKg) { beyond.Add(a.Name); continue; }
+            if (named.Count < FsaDiversionAdvice.AlternatesNamed) named.Add(a with { LandingFuelKg = left });
+        }
+        // the beyond-fuel ones are worth saying only when they are nearer than, or instead of, those named
+        if (named.Count == FsaDiversionAdvice.AlternatesNamed) beyond.Clear();
+        return (named, beyond.Take(2).ToList());
+    }
+
+    /// <summary>Airports near the destination with a long enough runway and weather that is not poor, best first
+    /// (clearly good weather, then nearest); up to <see cref="FsaDiversionAdvice.CandidatesChecked"/>. With the
+    /// aircraft type known (<paramref name="aircraftIcao"/>), the runway is judged for that type
+    /// (<see cref="FsaAirportFit"/>: length, a hard surface, an A380's width); otherwise by the two airports the flight
+    /// was planned between.</summary>
+    public static async Task<List<FsaAlternate>> AlternatesAsync(IAirportDataProvider db, string dep, string dest, Airport destApt, string? aircraftIcao = null)
     {
         var candidates = await Task.Run(() =>
         {
             double Longest(string icao) { var r = db.GetRunways(icao); return r.Count > 0 ? r.Max(x => x.Length) : 0; }
-            double need = FsaDiversionAdvice.RunwayNeededFt(Longest(dep), Longest(dest));
+            var info = aircraftIcao != null ? db.LongestRunways() : null;
+            double need = aircraftIcao != null && FsaAirportFit.MinRunwayFt(aircraftIcao) is int typeNeed ? typeNeed
+                : FsaDiversionAdvice.RunwayNeededFt(Longest(dep), Longest(dest));
             var near = new List<(string icao, string name, double dist)>();
             foreach (var icao in db.GetNearbyAirportICAOs(destApt.Latitude, destApt.Longitude, FsaDiversionAdvice.AlternateRadiusNm)
                          .Where(i => i.Length == 4 && !i.Equals(dest, StringComparison.OrdinalIgnoreCase)).Distinct())
@@ -1514,7 +1551,8 @@ public sealed partial class FsAirlinesService : IDisposable
             foreach (var n in near.OrderBy(x => x.dist))
             {
                 double longest = Longest(n.icao);
-                if (longest >= need) list.Add((n.icao, n.name, n.dist, longest));
+                bool fits = longest >= need && (aircraftIcao == null || FsaAirportFit.Suits(aircraftIcao, info?.GetValueOrDefault(n.icao)));
+                if (fits) list.Add((n.icao, n.name, n.dist, longest));
                 if (list.Count >= FsaDiversionAdvice.CandidatesChecked) break;
             }
             return list;
@@ -1529,7 +1567,6 @@ public sealed partial class FsAirlinesService : IDisposable
             .Where(x => x.wx is { Poor: false })
             .OrderByDescending(x => FsaDiversionAdvice.ClearlyGood(x.wx!))
             .ThenBy(x => x.c.dist)
-            .Take(FsaDiversionAdvice.AlternatesNamed)
             .Select(x => new FsaAlternate(x.c.icao, x.c.name, x.c.dist, x.c.longest, x.wx!))
             .ToList();
     }

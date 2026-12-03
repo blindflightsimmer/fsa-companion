@@ -33,6 +33,8 @@ public sealed class FsaAcarsLog
     public string? ArrivalMetar { get; set; }
     /// <summary>The ATIS last sent for each end of the flight ("departure", "arrival"): its letter, or its text.</summary>
     public Dictionary<string, string> AtisSent { get; set; } = new();
+    /// <summary>The network each of those came from ("VATSIM", "SayIntentions"): a switch makes the next one a first ATIS.</summary>
+    public Dictionary<string, string> AtisNetwork { get; set; } = new();
     /// <summary>The arrival package has gone out (even when the destination had no weather to send).</summary>
     public bool ArrivalSent { get; set; }
     /// <summary>Fuel on board at off blocks, take-off, landing and on blocks, kilograms (for the arrival report).</summary>
@@ -41,6 +43,15 @@ public sealed class FsaAcarsLog
     public double? FuelOnKg { get; set; }
     /// <summary>The SIGMETs already sent as en-route weather warnings.</summary>
     public List<string> SigmetKeys { get; set; } = new();
+    /// <summary>The landing runway the pilot was last given (the plan's, or a runway change's) and the airport it is at;
+    /// a runway change is sent when the ATIS no longer names it.</summary>
+    public string? ArrivalRunwayTold { get; set; }
+    public string? ArrivalRunwayAirport { get; set; }
+    public bool ArrivalRunwayFromPlan { get; set; }
+    /// <summary>The oceanic reminders already sent ("plan", "rcl", "entry", "exit").</summary>
+    public List<string> OceanicSent { get; set; } = new();
+    /// <summary>The oceanic waypoint the next position report is for (index into the leg's points).</summary>
+    public int OceanicNextPoint { get; set; }
 
     public static FsaAcarsLog For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 
@@ -182,15 +193,18 @@ public static class FsaAcars
 
     /// <summary>The landing data: the planned runway with its landing distances, the runway into the wind now, then
     /// every other runway in one line each.</summary>
-    public static FsaAcarsMessage? LandingData(FsaTlr? tlr, string? metar, Func<string, string> airport, DateTime utc)
+    public static FsaAcarsMessage? LandingData(FsaTlr? tlr, string? metar, Func<string, string> airport, DateTime utc, string? atisRunway = null)
     {
         if (tlr == null || tlr.Landing.Count == 0) return null;
         var c = tlr.LandingConditions;
         var wind = WindOf(metar);
-        var planned = tlr.Landing.FirstOrDefault(r => r.Id == c.PlannedRunway) ?? tlr.Landing[0];
+        // the runway a runway change already gave comes first, the plan's then among the others
+        var atis = atisRunway is { Length: > 0 } ar ? tlr.Landing.FirstOrDefault(r => FsaAtcRunways.Clean(r.Id) == FsaAtcRunways.Clean(ar)) : null;
+        var planned = atis ?? tlr.Landing.FirstOrDefault(r => r.Id == c.PlannedRunway) ?? tlr.Landing[0];
         var l = new List<string> { $"Landing data for {airport(c.Icao)}, worked out by SimBrief." };
         string flaps = tlr.LandingFlaps.Length > 0 ? tlr.LandingFlaps : c.Flaps;
-        l.Add($"Runway {planned.Id}{(planned.Id == c.PlannedRunway ? " (planned)" : "")}: flaps {flaps}" + (tlr.Vref > 0 ? $", Vref {tlr.Vref} knots." : "."));
+        string tag = planned.Id == c.PlannedRunway ? " (planned)" : atis != null ? " (the runway the ATIS gives)" : "";
+        l.Add($"Runway {planned.Id}{tag}: flaps {flaps}" + (tlr.Vref > 0 ? $", Vref {tlr.Vref} knots." : "."));
         l.Add($"Runway available for landing: {Feet(planned.LdaFt)}.");
         if (tlr.DryDistanceFt > 0)
         {
@@ -217,6 +231,58 @@ public static class FsaAcars
                           : Components(r.HeadwindKts, r.CrosswindKts, "planned wind", shortForm: true, windDir: c.WindDirection, course: r.TrueCourse)) + ".");
         }
         return Message("landing-data", "Landing data", l, utc);
+    }
+
+    /// <summary>
+    /// A runway change: the ATIS no longer names the landing runway the pilot was given (the plan's, or the last
+    /// change's). The figures are for the runway ATC now gives (the one most into the wind when it gives several):
+    /// SimBrief's landing figures for it when the plan has them, otherwise the navigation database's runway, with the
+    /// wind on it now. A runway shorter than the landing distance with its safety margin is said first.
+    /// </summary>
+    public static FsaAcarsMessage? RunwayChange(string airportName, string source, string from, bool fromPlan, IReadOnlyList<string> named,
+        string chosen, FsaTlr? tlr, NavData.Runway? db, string? metar, DateTime utc)
+    {
+        if (named.Count == 0 || chosen.Length == 0) return null;
+        string list = named.Count == 1 ? $"runway {named[0]}" : $"runways {FsaCompetition.Names(named.ToList())}";
+        var l = new List<string>
+        {
+            $"Runway change at {airportName}: the {source} now gives {list} for arrivals, not runway {from}, {(fromPlan ? "the one in your plan" : "the one last advised")}.",
+        };
+        if (named.Count > 1) l.Add($"Figures for runway {chosen}, the most into the wind of them.");
+        var wind = WindOf(metar);
+        var t = tlr?.Landing.FirstOrDefault(r => FsaAtcRunways.Clean(r.Id) == FsaAtcRunways.Clean(chosen));
+        int? lda = null, course = null;
+        string ils = "";
+        if (t != null)
+        {
+            lda = t.LdaFt > 0 ? t.LdaFt : null;
+            course = t.TrueCourse;
+            ils = t.Ils;
+        }
+        else if (db != null)
+        {
+            double avail = db.Length - Math.Max(0, db.ThresholdOffset);
+            lda = avail > 0 ? (int)Math.Round(avail) : null;
+            course = (int)Math.Round(db.Heading);
+            ils = db.ILSFreq > 0 ? db.ILSFreq.ToString("0.00", Inv) : "";
+        }
+        l.Add($"Runway {chosen}: " + (lda is int a ? $"{Feet(a)} available for landing" + (t == null ? " (navigation database)" : "") : "length not known") + (ils.Length > 0 ? $", ILS {ils}." : "."));
+        if (tlr != null)
+        {
+            string flaps = tlr.LandingFlaps.Length > 0 ? tlr.LandingFlaps : tlr.LandingConditions.Flaps;
+            if (flaps.Length > 0 || tlr.Vref > 0)
+                l.Add((flaps.Length > 0 ? $"Flaps {flaps}" : "") + (tlr.Vref > 0 ? (flaps.Length > 0 ? ", " : "") + $"Vref {tlr.Vref} knots" : "") + ", as planned.");
+            if (tlr.DryDistanceFt > 0)
+                l.Add($"Landing distance needed: about {Feet(tlr.DryDistanceFt)} dry, {Feet(tlr.WetDistanceFt)} wet" +
+                      (tlr.DryFactoredFt > 0 ? $"; with the required margin {Feet(tlr.DryFactoredFt)} dry, {Feet(tlr.WetFactoredFt)} wet." : "."));
+            if (lda is int len && tlr.DryFactoredFt > 0 && len < tlr.DryFactoredFt)
+                l.Insert(1, $"Caution: runway {chosen} is shorter than the landing distance with its margin even on a dry runway. Check your landing performance or ask for another runway.");
+            else if (lda is int len2 && tlr.WetFactoredFt > 0 && len2 < tlr.WetFactoredFt)
+                l.Insert(1, $"Caution: runway {chosen} is shorter than the wet landing distance with its margin. Check your landing performance if the runway is wet.");
+        }
+        if (wind is { } w && course is int c) l.Add(ComponentsNow(w, c));
+        l.Add($"Brief and set up the approach for runway {chosen}.");
+        return Message("runway-change", "Runway change", l, utc);
     }
 
     /// <summary>A weather report: the latest METAR and the TAF in words, then both as issued.</summary>

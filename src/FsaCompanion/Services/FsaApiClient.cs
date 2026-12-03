@@ -69,6 +69,18 @@ public sealed class FsaApiClient
         catch (JsonException) { }
     }
 
+    /// <summary>The pilot's own history kept on disk from its last answer, without asking FS Airlines; null when none is kept.</summary>
+    public List<FsaAirlineFlight>? ParseKeptPilotFlights(int pilotId)
+    {
+        if (Gate.Peek("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId) }) is not { } json || json.Trim() == "null") return null;
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            return Rows(d.RootElement.Clone()).Select(AirlineFlight).ToList();
+        }
+        catch (JsonException) { return null; }
+    }
+
     /// <summary>The id of the newest report kept for this pilot, without asking FS Airlines (0 when none is kept).</summary>
     public int KeptNewestReportId(int pilotId)
     {

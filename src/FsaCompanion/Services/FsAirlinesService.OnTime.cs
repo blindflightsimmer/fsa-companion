@@ -24,6 +24,8 @@ public sealed partial class FsAirlinesService
 
     /// <summary>The last filed flight's "On time" lines, for the debrief (empty when it had no plan).</summary>
     public IReadOnlyList<string> FiledOnTime { get; private set; } = Array.Empty<string>();
+    /// <summary>How late the filed flight was on blocks against its plan (negative early); null without a plan.</summary>
+    public int? FiledLateMinutes { get; private set; }
 
     private static string FlightKey(FsaBookedFlight b) => b.IsCharter ? "charter" : b.Number;
 
@@ -163,9 +165,25 @@ public sealed partial class FsAirlinesService
         // the landing report: the time against the plan, FS Airlines' touchdown rate and what it recorded so far
         var l = Oooi(t, "Landed", t.On, null);
         if (_touchdownFpm is int fpm) l.Add($"Touchdown: {Math.Abs(fpm)} feet per minute, as FS Airlines recorded it" + (Math.Abs(fpm) > 600 ? ", a hard landing." : "."));
+        string? gates = FlightDebrief.GatesLine(Recorder.Samples);
+        if (gates != null) l.Add(gates + " The debrief has the whole approach and landing.");
         l.Add(_logPenalties.Count == 0 ? "Penalties so far: none." : "Penalties so far: " + string.Join(", ", _logPenalties) + ".");
         l.Add(AcarsFuelLine());
-        Acars(FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow), "landing report");
+        var report = FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow);
+        Acars(report, "landing report");
+        // the client can log the touchdown a moment before the sim's first frame on the ground is recorded: the
+        // approach line is added to the report once that frame is in
+        if (gates == null && report != null) _ = AddGatesLineAsync(report);
+    }
+
+    private async Task AddGatesLineAsync(FsaAcarsMessage report)
+    {
+        await Task.Delay(4000);
+        if (FlightDebrief.GatesLine(Recorder.Samples) is not { } gates || _acars?.Messages.Contains(report) != true) return;
+        int at = report.Lines.FindIndex(x => x.StartsWith("Penalties so far", StringComparison.Ordinal));
+        report.Lines.Insert(at >= 0 ? at : report.Lines.Count, gates + " The debrief has the whole approach and landing.");
+        SaveAcars();
+        StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Every tick while a flight is under way: the clock, the plan when still missing, the en-route check.</summary>
@@ -292,6 +310,7 @@ public sealed partial class FsAirlinesService
     {
         LastReportFiledUtc = DateTime.UtcNow;
         FiledOnTime = _onTime?.Report() ?? new List<string>();
+        FiledLateMinutes = _onTime is { In: not null } ot ? ot.LateMinutes(DateTime.UtcNow, null, null) : null;
         if (_acars?.DelayReason is { } reason && FiledOnTime.Count > 0) FiledOnTime = FiledOnTime.Append($"Delay reason you gave: {reason}.").ToList();
         if (_onTime is { Plan: { } plan, In: { } inn } t)
         {

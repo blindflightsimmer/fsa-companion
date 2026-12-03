@@ -46,6 +46,10 @@ public sealed class SimConnectManager : IDisposable
         public double SimAbsoluteSeconds;
         // the ready check's: the aircraft's own empty weight, to tell a load that is off from an aircraft that weighs differently
         public double EmptyWeightLbs;
+        // the fuel check's wind against the plan (FsaWindCheck): the wind where the aircraft is (true, blowing from) and its track
+        public double AmbientWindDirDeg;
+        public double AmbientWindKts;
+        public double GroundTrackTrueDeg;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -140,6 +144,7 @@ public sealed class SimConnectManager : IDisposable
                 ("VERTICAL SPEED", "feet per minute"), ("PLANE BANK DEGREES", "degrees"), ("PLANE HEADING DEGREES TRUE", "degrees"),
                 ("FLAPS HANDLE PERCENT", "percent"), ("G FORCE", "GForce"), ("PLANE PITCH DEGREES", "degrees"),
                 ("ABSOLUTE TIME", "seconds"), ("EMPTY WEIGHT", "pounds"),
+                ("AMBIENT WIND DIRECTION", "degrees"), ("AMBIENT WIND VELOCITY", "knots"), ("GPS GROUND TRUE TRACK", "degrees"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);

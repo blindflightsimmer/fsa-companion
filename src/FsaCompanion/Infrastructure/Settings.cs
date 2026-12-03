@@ -115,6 +115,10 @@ public class UserSettings
     /// with Share my flight.</summary>
     public bool ShowFlightDebrief { get; set; } = true;
 
+    /// <summary>The last month ("2026-11") and year ("2026") whose Wrapped window has been shown; empty before any.</summary>
+    public string WrappedMonthShown { get; set; } = "";
+    public string WrappedYearShown { get; set; } = "";
+
     /// <summary>When a scheduled flight is booked from a SimBrief plan and this pilot may edit the schedule, replace the
     /// route's route string and UTC times with the plan's (the website's Edit Route form; everything else stays).</summary>
     public bool UpdateScheduleRoutes { get; set; } = true;

@@ -108,8 +108,9 @@ public static class FsaWeatherCheck
     private static string Inv(FormattableString s) => FormattableString.Invariant(s);
 }
 
-/// <summary>An airport to divert to instead: its weather is not poor and its runway is long enough.</summary>
-public sealed record FsaAlternate(string Icao, string Name, double DistanceNm, double LongestRunwayFt, WeatherVerdict Weather)
+/// <summary>An airport to divert to instead: its weather is not poor and its runway is long enough. With the fuel
+/// known, about how much would be left on landing there after a missed approach at the destination.</summary>
+public sealed record FsaAlternate(string Icao, string Name, double DistanceNm, double LongestRunwayFt, WeatherVerdict Weather, double? LandingFuelKg = null)
 {
     public string Line => FormattableString.Invariant($"{Icao} {Name}, {DistanceNm:N0} nautical miles from the destination, longest runway {LongestRunwayFt:N0} feet, {Weather.Summary}");
 }
@@ -136,13 +137,38 @@ public static class FsaDiversionAdvice
         return known.Count == 0 ? 6000 : Math.Max(4000, known.Min() * 0.8);
     }
 
-    public static string Spoken(string destName, WeatherVerdict weather, IReadOnlyList<FsaAlternate> alternates)
+    /// <param name="typeName">The aircraft's name when the runways were judged for its type ("A320"), else null.</param>
+    /// <param name="outOfFuel">Airports with better weather left out because the fuel would not reach them with the final
+    /// reserve intact.</param>
+    public static string Spoken(string destName, WeatherVerdict weather, IReadOnlyList<FsaAlternate> alternates,
+        string? typeName = null, IReadOnlyList<string>? outOfFuel = null)
     {
         string s = $"Weather warning for {destName}: {string.Join(", ", weather.Reasons)}. You may need to divert.";
-        if (alternates.Count == 0) return s + " No airport with better weather and a long enough runway was found nearby.";
+        string beyond = outOfFuel is { Count: > 0 } o ? $" Better weather at {FsaCompetition.Names(o.ToList())} too, but beyond your fuel after a missed approach, keeping the final reserve." : "";
+        if (alternates.Count == 0)
+            return s + (beyond.Length > 0 ? beyond + " No nearer airport with better weather was found."
+                                          : " No airport with better weather and a long enough runway was found nearby.");
         s += " Better weather nearby: " + string.Join("; ", alternates.Select(a =>
-            FormattableString.Invariant($"{a.Name}, {a.Icao}, {a.DistanceNm:N0} miles from it, {a.Weather.Summary}"))) + ".";
-        return s + " To divert, press Divert on the Flight tab.";
+            FormattableString.Invariant($"{a.Name}, {a.Icao}, {a.DistanceNm:N0} miles from it, {a.Weather.Summary}")
+            + (a.LandingFuelKg is double kg ? $", landing there with about {FsaWeight.Text(Math.Round(kg / 100) * 100)} after a missed approach" : ""))) + ".";
+        if (typeName is { Length: > 0 }) s += $" {(alternates.Count == 1 ? "Its runway is" : "Each has a runway")} long enough for your {typeName}.";
+        return s + beyond + " To divert, press Divert on the Flight tab.";
+    }
+
+    /// <summary>
+    /// The fuel left on landing at an alternate after flying on to the destination, a missed approach there (15 miles
+    /// at the diversion's rate) and the flight across; null when the burn is not known. The cruise rate is the plan's
+    /// trip fuel over its distance; the diversion's is its alternate fuel over the first alternate's distance (lower
+    /// and slower, so more per mile), else the cruise rate and a third.
+    /// </summary>
+    public static double? LandingFuelKg(double fuelOnBoardKg, double toDestinationNm, double destinationToAlternateNm,
+        double tripKg, double tripNm, double alternateKg, double alternateNm)
+    {
+        if (fuelOnBoardKg <= 0 || tripKg <= 0 || tripNm <= 0) return null;
+        double cruise = tripKg / tripNm;
+        double low = alternateKg > 0 && alternateNm >= 20 ? alternateKg / alternateNm : cruise * 1.33;
+        low = Math.Max(low, cruise);
+        return fuelOnBoardKg - toDestinationNm * cruise - (15 + destinationToAlternateNm) * low;
     }
 
     public static string ListLine(string destName, WeatherVerdict weather) =>

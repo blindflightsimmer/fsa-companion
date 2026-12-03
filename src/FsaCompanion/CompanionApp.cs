@@ -160,10 +160,16 @@ internal sealed class CompanionApp
         try
         {
             await Task.Delay(2500);   // after the welcome
-            // switched off: nothing here would be said, so nothing is read for it
-            if (!SettingsManager.Current.SpeakCompetitionNews) return;
             var login = await _service.EnsureLoginAsync();
             if (!login.Ok || _form.IsDisposed) return;
+            // the pilot's month (or year) wrapped, when due: in the same window as the competition news, never a second one
+            var wrapped = _form.TakeDueWrapped();
+            // competition news switched off: nothing of it would be said, so nothing is read for it
+            if (!SettingsManager.Current.SpeakCompetitionNews)
+            {
+                if (wrapped is { } w0) await PostStartupWindowAsync(w0.title, w0.lines, spokenInstead: $"{w0.title} is ready. Bring up FSA Companion to read it.");
+                return;
+            }
             int me = login.Data!.PilotId;
             var airline = await _service.Api.GetAirlineFlightsAsync(500);
             if (!airline.Ok || airline.Data == null || _form.IsDisposed) return;
@@ -186,15 +192,33 @@ internal sealed class CompanionApp
             }
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(airline.Data, me, now);
             state.Save();
-            if (!speak || said.Count == 0 || _form.IsDisposed) return;
-            if (!major) { _announcer.AnnounceWithQueue(string.Join(" ", said)); return; }   // a streak alone is just spoken
-            // a window opening cuts off the screen reader, so let the welcome and the other start-up lines finish first
-            for (int i = 0; i < 30 && _announcer.QueuedAnnouncementCount > 0; i++) await Task.Delay(500);
-            await Task.Delay(4000);
             if (_form.IsDisposed) return;
-            if (!_form.PostNotice("Friendly competition", "This week's competition", said)) _announcer.AnnounceWithQueue(string.Join(" ", said));
+            if (wrapped is { } w)
+            {
+                // one window: the wrapped first, then the week's news under its own heading
+                var lines = w.lines.ToList();
+                if (speak && said.Count > 0) { lines.Add("This week's competition:"); lines.AddRange(said); }
+                await PostStartupWindowAsync(speak && major ? w.title + ", and this week's competition" : w.title, lines,
+                    spokenInstead: $"{w.title} is ready{(speak && said.Count > 0 ? ", with this week's competition news" : "")}. Bring up FSA Companion to read it.");
+                return;
+            }
+            if (!speak || said.Count == 0) return;
+            if (!major) { _announcer.AnnounceWithQueue(string.Join(" ", said)); return; }   // a streak alone is just spoken
+            await PostStartupWindowAsync("Friendly competition", said, "This week's competition");
         }
         catch (Exception ex) { Log.Warn("Competition", ex.Message); }
+    }
+
+    /// <summary>The start-up window (the competition news, the wrapped): after the welcome and the other start-up lines
+    /// have been spoken, since a window opening cuts the screen reader off; spoken instead when it cannot be shown.</summary>
+    /// <param name="spokenInstead">What to say when the window has to wait (it opens when FSA Companion comes to the
+    /// front); null to say the lines themselves.</param>
+    private async Task PostStartupWindowAsync(string title, List<string> lines, string? listName = null, string? spokenInstead = null)
+    {
+        for (int i = 0; i < 30 && _announcer.QueuedAnnouncementCount > 0; i++) await Task.Delay(500);
+        await Task.Delay(4000);
+        if (_form.IsDisposed) return;
+        if (!_form.PostNotice(title, listName ?? title, lines)) _announcer.AnnounceWithQueue(spokenInstead ?? string.Join(" ", lines));
     }
 
     private void ApplyHotkeys(bool announceProblems)

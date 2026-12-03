@@ -61,7 +61,22 @@ public sealed record SimBriefPlan(
 }
 
 /// <summary>One navlog waypoint: position, planned altitude (feet), minutes from take-off, planned and minimum fuel (kg).</summary>
-public sealed record FsaNavFix(string Ident, double Lat, double Lon, int AltitudeFt, string Stage, int ElapsedMinutes, double FuelPlanKg, double FuelMinKg);
+public sealed record FsaNavFix(string Ident, double Lat, double Lon, int AltitudeFt, string Stage, int ElapsedMinutes, double FuelPlanKg, double FuelMinKg)
+{
+    /// <summary>The forecast wind the plan used here (true, blowing from; knots), the planned true track, ground speed
+    /// (knots) and fuel flow (kg an hour); 0 when the plan does not give them.</summary>
+    public int WindDir { get; init; }
+    public int WindKts { get; init; }
+    public int TrackTrue { get; init; }
+    public int GroundSpeedKts { get; init; }
+    public double FuelFlowKgH { get; init; }
+    /// <summary>The airway the plan reaches this waypoint by ("NATA" for North Atlantic track A, "DCT") and the flight
+    /// information region it is in ("EGGX"); empty when not given.</summary>
+    public string Via { get; init; } = "";
+    public string Fir { get; init; } = "";
+    /// <summary>The planned Mach number here (0.81), 0 when not given.</summary>
+    public double Mach { get; init; }
+}
 
 /// <summary>One NOTAM from the plan: the airport, its Q-code with SimBrief's words for the subject and status, the
 /// text, when it is in force (null when not given) and its daily times, if any.</summary>
@@ -232,7 +247,12 @@ public static class SimBriefPlans
             double lat = Num(fix, "pos_lat"), lon = Num(fix, "pos_long");
             if (lat == 0 && lon == 0) continue;
             list.Add(new FsaNavFix(Str(fix, "ident").ToUpperInvariant(), lat, lon, (int)Num(fix, "altitude_feet"), Str(fix, "stage").ToUpperInvariant(),
-                Duration(Str(fix, "time_total")), Math.Round(Num(fix, "fuel_plan_onboard") * k), Math.Round(Num(fix, "fuel_min_onboard") * k)));
+                Duration(Str(fix, "time_total")), Math.Round(Num(fix, "fuel_plan_onboard") * k), Math.Round(Num(fix, "fuel_min_onboard") * k))
+            {
+                WindDir = (int)Num(fix, "wind_dir"), WindKts = (int)Num(fix, "wind_spd"), TrackTrue = (int)Num(fix, "track_true"),
+                GroundSpeedKts = (int)Num(fix, "groundspeed"), FuelFlowKgH = Math.Round(Num(fix, "fuel_flow") * k),
+                Via = Str(fix, "via_airway").ToUpperInvariant(), Fir = Str(fix, "fir").ToUpperInvariant(), Mach = Num(fix, "mach"),
+            });
         }
         return list;
     }

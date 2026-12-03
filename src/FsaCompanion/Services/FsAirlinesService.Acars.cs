@@ -24,13 +24,20 @@ public sealed partial class FsAirlinesService
 {
     private FsaAcarsLog? _acars;
     private SimBriefPlan? _acarsPlan;
-    private bool _acarsArrivalBusy, _acarsPlanFetching, _acarsAtisBusy, _acarsSigmetBusy, _acarsPivotal;
+    private bool _acarsArrivalBusy, _acarsPlanFetching, _acarsAtisBusy, _acarsSigmetBusy, _acarsPivotal, _acarsRunwayBusy, _acarsOceanicBusy;
+    private DateTime _acarsOceanicCheckedUtc = DateTime.MinValue;
+    private (SimBriefPlan plan, FsaOceanicLeg? leg)? _acarsOceanic;
+    private DateTime _acarsRunwayCheckedUtc = DateTime.MinValue;
+    private string? _acarsRunwaySeen;   // the change last seen, not yet sent: a change is sent once seen twice in a row
+    /// <summary>The runway watch looks from this far from the destination (in cruise or descending) down to 20 miles.</summary>
+    public const double RunwayWatchNm = 400, RunwayWatchEndNm = 20;
     private DateTime _acarsPlanTriedUtc = DateTime.MinValue, _acarsAtisCheckedUtc = DateTime.MinValue, _acarsSigmetCheckedUtc = DateTime.MinValue,
                      _acarsVatsimCheckedUtc = DateTime.MinValue, _acarsFuelCheckedUtc = DateTime.MinValue;
     private DateTime? _acarsPivotalSince;
     private DateTime _acarsArrivalTriedUtc = DateTime.MinValue;
-    private bool _acarsOnVatsim;
+    private bool _acarsOnVatsim, _acarsVatsimSeenLastLook, _acarsSiWasRunning;
     private int _acarsVatsimMisses;
+    private string? _acarsNetwork;
     private readonly List<string> _acarsPending = new();
     private readonly VatsimStandData _acarsVatsim = new();
     private readonly FsaCruiseDetector _cruise = new();
@@ -52,6 +59,9 @@ public sealed partial class FsAirlinesService
         _acarsFuel = null;
         _acarsPending.Clear();
         _acarsOnVatsim = false;
+        _acarsVatsimSeenLastLook = false;
+        _acarsNetwork = null;
+        _acarsRunwaySeen = null;
         _acarsVatsimMisses = 0;
         _acarsVatsimCheckedUtc = DateTime.MinValue;
         SaveAcars();
@@ -127,6 +137,8 @@ public sealed partial class FsAirlinesService
             string taf = await PublicMetar.GetTafAsync(b.Dep) ?? "";
             var atis = await AcarsAtisAsync(b.Dep, "departure");
             var hits = plan != null ? await SigmetHitsAsync(plan, beforeDeparture: true) : null;
+            var ocean = plan != null ? OceanicLeg(plan) : null;
+            string? network = ocean != null ? await AcarsNetworkAsync() : null;
             if (!ReferenceEquals(log, _acars) || log.Messages.Any(m => m.Kind == "loadsheet")) return;   // another flight, or already sent
             var now = DateTime.UtcNow;
             string aircraft = b.Aircraft is { } ac ? $"{TypeName(ac)}, {ac.Registration}" : "";
@@ -134,7 +146,7 @@ public sealed partial class FsAirlinesService
             if (flightPlan != null && hits != null)
                 flightPlan.Lines.Add(hits.Count == 0 ? "En-route SIGMETs: none that affect your route at the planned levels and times."
                                                      : $"En-route SIGMETs: {hits.Count} {(hits.Count == 1 ? "affects" : "affect")} your route; see the en-route weather warning.");
-            if (atis != null) log.AtisSent["departure"] = atis.Identity;
+            if (atis != null) { log.AtisSent["departure"] = atis.Identity; log.AtisNetwork["departure"] = atis.Network; }
             if (hits != null) log.SigmetKeys.AddRange(hits.Select(h => h.Sigmet.Key));
             AcarsBatch(new()
             {
@@ -144,6 +156,8 @@ public sealed partial class FsAirlinesService
                 (FsaAcars.Weather("dep-wx", "Departure weather", AcarsAirportName(b.Dep), metar, taf, now), "departure weather"),
                 (hits is { Count: > 0 } ? FsaAcars.Report("enroute-wx", "En-route weather warning", FsaSigmets.Lines(hits), now) : null, "an en-route weather warning"),
                 (flightPlan, "flight plan"),
+                (ocean == null ? null : FsaAcars.Report("oceanic-plan", "Oceanic crossing", FsaOceanic.PlanLines(ocean, network,
+                    plan!.Times?.OffUtc is { } off ? off.AddMinutes(ocean.Entry.ElapsedMinutes) : null, OceanicCallsign(plan, b), now), now), "the oceanic crossing"),
                 (plan == null ? null : FsaAcars.Notams("dep-notam", "Departure NOTAMs", plan.Notams,
                     new[] { (b.Dep, AcarsAirportName(b.Dep), (string?)plan.Summary?.DepRunway, NotamUse.Departure) }, now, now.AddHours(1), now), "departure NOTAMs"),
             });
@@ -210,6 +224,17 @@ public sealed partial class FsAirlinesService
 
         if ((DateTime.UtcNow - _acarsFuelCheckedUtc).TotalSeconds >= 10) { _acarsFuelCheckedUtc = DateTime.UtcNow; StepFuelChecks(f, b, dest, toGo); }
         if (!_acarsAtisBusy && (DateTime.UtcNow - _acarsAtisCheckedUtc).TotalSeconds >= 30) { _acarsAtisCheckedUtc = DateTime.UtcNow; _ = WatchAtisAsync(f, b, dest); }
+        if (!_acarsRunwayBusy && f.OnGround < 0.5 && (_cruise.CruiseReached || _cruise.Descending) && toGo <= RunwayWatchNm && toGo >= RunwayWatchEndNm
+            && (DateTime.UtcNow - _acarsRunwayCheckedUtc).TotalSeconds >= 30)
+        {
+            _acarsRunwayCheckedUtc = DateTime.UtcNow;
+            _ = WatchArrivalRunwayAsync(b, dest);
+        }
+        if (!_acarsOceanicBusy && f.OnGround < 0.5 && Same(dest, b.Arr) && (DateTime.UtcNow - _acarsOceanicCheckedUtc).TotalSeconds >= 30)
+        {
+            _acarsOceanicCheckedUtc = DateTime.UtcNow;
+            _ = StepOceanicAsync(f, b);
+        }
         if (!_acarsSigmetBusy && f.OnGround < 0.5 && !_cruise.Descending && (DateTime.UtcNow - _acarsSigmetCheckedUtc).TotalMinutes >= 20)
         {
             _acarsSigmetCheckedUtc = DateTime.UtcNow;
@@ -252,7 +277,7 @@ public sealed partial class FsAirlinesService
             var atis = await AcarsAtisAsync(dest, "arrival");
             // the VATSIM traffic heading there, when the pilot flies on VATSIM (SayIntentions' traffic is its own)
             FsaAcarsMessage? traffic = null;
-            if (atis?.Network != "SayIntentions" && await OnVatsimAsync() && await _acarsVatsim.PilotsAsync() is { } pilots && DestPosition(dest) is { } dp)
+            if (await AcarsNetworkAsync() == FsaAtcNetwork.Vatsim && await _acarsVatsim.PilotsAsync() is { } pilots && DestPosition(dest) is { } dp)
             {
                 string? own = LastFrame is { } lf ? StandPicker.OwnCallsign(pilots, lf.Latitude, lf.Longitude, lf.IndicatedAltitudeFt, lf.OnGround > 0.5,
                     Math.Max(1852, lf.GroundSpeedKts * 0.514444 * 30)) : null;
@@ -266,13 +291,14 @@ public sealed partial class FsAirlinesService
             if (!ReferenceEquals(log, _acars) || log.ArrivalSent) return;
             log.ArrivalSent = true;
             log.ArrivalMetar = metar;
-            if (atis != null) log.AtisSent["arrival"] = atis.Identity;
+            if (atis != null) { log.AtisSent["arrival"] = atis.Identity; log.AtisNetwork["arrival"] = atis.Network; }
             var now = DateTime.UtcNow;
             var notamAirports = new List<(string, string, string?, NotamUse)> { (dest, AcarsAirportName(dest), diverting ? null : plan?.Summary?.ArrRunway, NotamUse.Arrival) };
             notamAirports.AddRange(altIcaos.Select(a => (a, AcarsAirportName(a), (string?)null, NotamUse.Alternate)));
             AcarsBatch(new()
             {
-                (diverting ? null : FsaAcars.LandingData(plan?.Tlr, metar, AcarsAirportName, now), "landing data"),
+                (diverting ? null : FsaAcars.LandingData(plan?.Tlr, metar, AcarsAirportName, now,
+                    Same(log.ArrivalRunwayAirport ?? "", dest) ? log.ArrivalRunwayTold : null), "landing data"),
                 (atis == null ? null : FsaAcars.Atis("arr-atis", "Arrival", AcarsAirportName(dest), atis, false, now), $"{atis?.Network} arrival ATIS"),
                 (traffic, "arrival traffic"),
                 (FsaAcars.Weather("arr-wx", "Arrival weather", AcarsAirportName(dest), metar, taf, now), "arrival weather"),
@@ -286,12 +312,32 @@ public sealed partial class FsAirlinesService
 
     // ---------------- ATIS ----------------
 
-    /// <summary>The ATIS for an airport on the network the pilot flies on: SayIntentions when it is running with that
-    /// airport in its flight, else VATSIM when the pilot is connected to it, else none (flying offline).</summary>
+    /// <summary>
+    /// The ATC network the pilot flies on now (<see cref="FsaAtcNetwork"/>): SayIntentions, VATSIM or none. When
+    /// SayIntentions starts or stops, VATSIM is looked at again at once rather than up to five minutes later, so a
+    /// switch between the two mid-flight is seen within a minute. A change is logged.
+    /// </summary>
+    private async Task<string?> AcarsNetworkAsync()
+    {
+        bool si = SayIntentionsStand.Running();
+        if (si != _acarsSiWasRunning) { _acarsSiWasRunning = si; _acarsVatsimCheckedUtc = DateTime.MinValue; }
+        bool held = await OnVatsimAsync();
+        string? now = FsaAtcNetwork.Choose(si, _acarsVatsimSeenLastLook, held, _acarsNetwork);
+        if (now != _acarsNetwork)
+        {
+            Log.Info("acars", $"ATC network: {_acarsNetwork ?? "none"} -> {now ?? "none (offline)"}");
+            _acarsNetwork = now;
+        }
+        return now;
+    }
+
+    /// <summary>The ATIS for an airport on the network the pilot flies on now (<see cref="AcarsNetworkAsync"/>):
+    /// SayIntentions' when it has that airport in its flight, VATSIM's when connected to it, else none.</summary>
     private async Task<FsaAtis?> AcarsAtisAsync(string icao, string role)
     {
-        if (SayIntentionsAtis.Read(icao) is { } si) return si;
-        if (!await OnVatsimAsync()) return null;
+        string? network = await AcarsNetworkAsync();
+        if (network == FsaAtcNetwork.SayIntentions) return SayIntentionsAtis.Read(icao);
+        if (network != FsaAtcNetwork.Vatsim) return null;
         var list = await VatsimAtis.ForAsync(icao);
         // an airport with separate arrival and departure ATIS: the one for this end of the flight
         var pick = list.FirstOrDefault(a => a.Kind == role) ?? list.FirstOrDefault(a => a.Kind == "");
@@ -314,6 +360,7 @@ public sealed partial class FsAirlinesService
         if (pilots == null) return _acarsOnVatsim;   // VATSIM unreachable: keep the last answer
         double airborneMetres = Math.Max(1852, f.GroundSpeedKts * 0.514444 * 30);
         bool seen = StandPicker.OwnCallsign(pilots, f.Latitude, f.Longitude, f.IndicatedAltitudeFt, f.OnGround > 0.5, airborneMetres) != null;
+        _acarsVatsimSeenLastLook = seen;
         _acarsVatsimMisses = seen ? 0 : _acarsVatsimMisses + 1;
         _acarsOnVatsim = seen || _acarsOnVatsim && _acarsVatsimMisses < 3;
         return _acarsOnVatsim;
@@ -334,9 +381,12 @@ public sealed partial class FsAirlinesService
             if (role == null || icao == null) return;
             var atis = await AcarsAtisAsync(icao, role);
             if (atis == null || !ReferenceEquals(log, _acars)) return;
-            bool before = log.AtisSent.TryGetValue(role, out var sent);
+            // an ATIS from the other network (the pilot moved from VATSIM to SayIntentions, say) is a first one, not an update
+            bool sameNetwork = !log.AtisNetwork.TryGetValue(role, out var net) || net == atis.Network;
+            bool before = log.AtisSent.TryGetValue(role, out var sent) && sameNetwork;
             if (before && sent == atis.Identity) return;
             log.AtisSent[role] = atis.Identity;
+            log.AtisNetwork[role] = atis.Network;
             string Role = role == "departure" ? "Departure" : "Arrival";
             string letter = atis.Letter.Length > 0 ? $", information {FsaAcars.Phonetic(atis.Letter)}" : "";
             Acars(FsaAcars.Atis(role == "departure" ? "dep-atis" : "arr-atis", Role, AcarsAirportName(icao), atis, before, DateTime.UtcNow),
@@ -344,6 +394,152 @@ public sealed partial class FsAirlinesService
         }
         catch (Exception ex) { Log.Info("acars", $"ATIS watch: {ex.Message}"); }
         finally { _acarsAtisBusy = false; }
+    }
+
+    // ---------------- oceanic ----------------
+
+    /// <summary>The plan's oceanic leg (worked out once per plan), or null when it crosses no ocean.</summary>
+    private FsaOceanicLeg? OceanicLeg(SimBriefPlan plan)
+    {
+        if (_acarsOceanic is { } k && ReferenceEquals(k.plan, plan)) return k.leg;
+        var leg = FsaOceanic.Find(plan.Navlog, plan.Route);
+        _acarsOceanic = (plan, leg);
+        if (leg != null) Log.Info("acars", $"oceanic: {leg.Unit}, {leg.Entry.Ident} to {leg.Exit.Ident}, {(leg.Track != null ? "track " + leg.Track : "random route")}, {leg.Points.Count} points");
+        return leg;
+    }
+
+    private static string OceanicCallsign(SimBriefPlan? plan, FsaBookedFlight b) =>
+        plan?.Callsign is { Length: > 0 } c ? c : b.Number.Trim();
+
+    /// <summary>
+    /// Every half minute in the air, for a plan that crosses the ocean (<see cref="FsaOceanic"/>): the reminder to
+    /// send the oceanic request about 75 minutes before the entry point, the entry reminder 10 minutes before it, a
+    /// position report ready to read as each oceanic waypoint is passed, and the exit reminder 5 minutes before the
+    /// exit. Times come from the distance to the point at the ground speed. Each reminder once; after a restart, waypoints
+    /// passed meanwhile are skipped to the latest, never sent in a burst. Not after a diversion.
+    /// </summary>
+    private async Task StepOceanicAsync(SimConnectManager.FsaGuardData f, FsaBookedFlight b)
+    {
+        _acarsOceanicBusy = true;
+        try
+        {
+            if (_acars is not { } log || _acarsPlan is not { } plan || !Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr)) return;
+            if (OceanicLeg(plan) is not { } leg || f.GroundSpeedKts < 150) return;
+            var now = DateTime.UtcNow;
+            string callsign = OceanicCallsign(plan, b);
+            double Nm(FsaNavFix x) => FsaFuelCheck.Nm(f.Latitude, f.Longitude, x.Lat, x.Lon);
+            int Minutes(FsaNavFix x) => (int)Math.Round(Nm(x) / f.GroundSpeedKts * 60);
+            var pts = leg.Points;
+            // which waypoints are behind: past the line through each, square to the route there
+            int passed = -1;
+            for (int i = 0; i < pts.Count; i++) if (FsaOceanicPass.IsPast(pts, i, f.Latitude, f.Longitude)) passed = i; else break;
+            bool entered = passed >= 0;
+            var sends = new List<(FsaAcarsMessage m, string what)>();
+            string? network = null;
+            async Task<string?> Net() => network ??= await AcarsNetworkAsync();
+            if (!entered)
+            {
+                int toEntry = Minutes(leg.Entry);
+                if (leg.NeedsRcl && !log.OceanicSent.Contains("rcl") && toEntry <= FsaOceanic.RclRemindMinutes && toEntry > FsaOceanic.EntryRemindMinutes)
+                {
+                    log.OceanicSent.Add("rcl");
+                    var lines = FsaOceanic.RclLines(leg, await Net(), toEntry, now.AddMinutes(toEntry), callsign, now);
+                    if (lines.Count > 1) sends.Add((FsaAcars.Report("oceanic-rcl", "Oceanic request reminder", lines, now), "oceanic request reminder"));
+                }
+                if (!log.OceanicSent.Contains("entry") && toEntry <= FsaOceanic.EntryRemindMinutes)
+                {
+                    log.OceanicSent.Add("entry");
+                    log.OceanicSent.Add("rcl");
+                    sends.Add((FsaAcars.Report("oceanic-entry", "Oceanic entry", FsaOceanic.EntryLines(leg, await Net()), now), "oceanic entry in 10 minutes"));
+                }
+            }
+            if (entered && passed >= log.OceanicNextPoint)
+            {
+                // a restart, or two points in one look: only the latest is reported
+                var at = pts[passed];
+                var next = passed + 1 < pts.Count ? pts[passed + 1] : null;
+                var after = passed + 2 < pts.Count ? pts[passed + 2] : null;
+                DateTime atUtc = now.AddMinutes(-Nm(at) / f.GroundSpeedKts * 60);
+                DateTime? nextUtc = next != null ? now.AddMinutes(Minutes(next)) : null;
+                log.OceanicNextPoint = passed + 1;
+                if (Nm(at) <= 150)
+                    sends.Add((FsaAcars.Report("oceanic-pos", "Position report", FsaOceanic.PositionReport(leg.Unit, callsign, at, atUtc, f.PressureAltitudeFt, next, nextUtc, after), now),
+                        $"position report for {FsaOceanic.Name(at)}"));
+            }
+            if (entered && passed < pts.Count - 1 && !log.OceanicSent.Contains("exit") && Minutes(leg.Exit) <= FsaOceanic.ExitRemindMinutes)
+            {
+                log.OceanicSent.Add("exit");
+                sends.Add((FsaAcars.Report("oceanic-exit", "Oceanic exit", FsaOceanic.ExitLines(leg, await Net()), now), "oceanic exit in 5 minutes"));
+            }
+            if (sends.Count == 0 || !ReferenceEquals(log, _acars)) return;
+            SaveAcars();
+            foreach (var (m, what) in sends) Acars(m, what, repeat: true);
+        }
+        catch (Exception ex) { Log.Info("acars", $"oceanic: {ex.Message}"); }
+        finally { _acarsOceanicBusy = false; }
+    }
+
+    // ---------------- runway change ----------------
+
+    /// <summary>The arrival runways ATC gives at the airport on the network the pilot flies on: SayIntentions when it
+    /// is running with that airport, else VATSIM's arrival (or combined) ATIS when the pilot is connected to VATSIM.</summary>
+    private async Task<(List<string> named, string source)> AcarsArrivalRunwaysAsync(string icao)
+    {
+        string? network = await AcarsNetworkAsync();
+        if (network == FsaAtcNetwork.SayIntentions) return (FsaAtcRunways.ReadSayIntentions(icao), "SayIntentions ATIS");
+        if (network != FsaAtcNetwork.Vatsim) return (new(), "");
+        var list = await VatsimAtis.ForAsync(icao);
+        foreach (var atis in list.OrderBy(a => a.Kind == "arrival" ? 0 : a.Kind == "" ? 1 : 2))
+            if (FsaAtcRunways.FromAtisText(atis.Text, atis.Kind) is { Count: > 0 } named) return (named, "VATSIM ATIS");
+        return (new(), "");
+    }
+
+    /// <summary>
+    /// Every half minute from 400 miles out (in cruise or descending) to 20 miles: when the ATIS stops naming the
+    /// landing runway the pilot was given (the plan's, or the last change's), a runway change message with the figures
+    /// for the runway ATC now gives. Seen on two looks in a row first (an ATIS changing over is not a runway change),
+    /// and only runways the airport really has count. With nothing given yet (no plan, a diversion), the ATIS runway is
+    /// noted quietly: there is nothing to change from.
+    /// </summary>
+    private async Task WatchArrivalRunwayAsync(FsaBookedFlight b, string dest)
+    {
+        _acarsRunwayBusy = true;
+        try
+        {
+            if (_acars is not { } log) return;
+            var (named, source) = await AcarsArrivalRunwaysAsync(dest);
+            if (named.Count == 0 || !ReferenceEquals(log, _acars)) return;
+            var runways = _airports()?.GetRunways(dest) ?? new List<NavData.Runway>();
+            if (runways.Count > 0)
+            {
+                var have = FsaAtcRunways.Match(runways, named).Select(r => FsaAtcRunways.Clean(r.RunwayID)).ToHashSet();
+                named = named.Where(have.Contains).ToList();
+                if (named.Count == 0) return;
+            }
+            var plan = _acarsPlan is { } p && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr) && Same(dest, b.Arr) ? p : null;
+            string? planned = plan?.Tlr?.LandingConditions.PlannedRunway is { Length: > 0 } pr ? pr : plan?.Summary?.ArrRunway;
+            var metar = await PublicMetar.GetAsync(dest);
+            var matched = FsaAtcRunways.Match(runways, named);
+            var pick = matched.Count > 0 && FsaRunwayPicker.Pick(matched, FsaRunwayPicker.WindFromMetar(metar)) is { } pk ? pk.runway : null;
+            string chosen = pick != null ? FsaAtcRunways.Clean(pick.RunwayID) : named[0];
+            if (!ReferenceEquals(log, _acars)) return;
+            var before = new RunwayWatchState(log.ArrivalRunwayTold, log.ArrivalRunwayAirport, log.ArrivalRunwayFromPlan, _acarsRunwaySeen);
+            var r = FsaRunwayWatch.Step(before, dest, planned, named, chosen);
+            _acarsRunwaySeen = r.State.Seen;
+            if (r.State.Seen != null && before.Seen != r.State.Seen) Log.Info("acars", $"runway change seen once at {dest}: [{string.Join(",", named)}] ({source})");
+            bool changed = r.State.Told != log.ArrivalRunwayTold || r.State.Airport != log.ArrivalRunwayAirport || r.State.ToldFromPlan != log.ArrivalRunwayFromPlan;
+            (log.ArrivalRunwayTold, log.ArrivalRunwayAirport, log.ArrivalRunwayFromPlan) = (r.State.Told, r.State.Airport, r.State.ToldFromPlan);
+            if (r.Send)
+            {
+                var tlr = plan?.Tlr is { } t && Same(t.LandingConditions.Icao, dest) ? t : null;
+                var msg = FsaAcars.RunwayChange(AcarsAirportName(dest), source, r.From, r.FromPlan, named, chosen, tlr, pick, metar, DateTime.UtcNow);
+                Log.Info("acars", $"runway change at {dest}: {r.From} -> {chosen} ({source})");
+                Acars(msg, $"runway change at {AcarsAirportName(dest)}, now runway {chosen}", repeat: true);
+            }
+            if (changed || r.Send) SaveAcars();
+        }
+        catch (Exception ex) { Log.Info("acars", $"runway watch: {ex.Message}"); }
+        finally { _acarsRunwayBusy = false; }
     }
 
     // ---------------- fuel ----------------
@@ -360,7 +556,12 @@ public sealed partial class FsAirlinesService
         if (DestPosition(dest) is not { } pos) return null;
         _acarsFuel ??= new FsaFuelCheck(plan.Navlog, pos.lat, pos.lon, sum.LandingKg, sum.AlternateKg, sum.ReserveKg);
         if (!_acarsFuel.Usable) return null;
-        var (lines, warning) = _acarsFuel.Check(where, f.FuelLbs * 0.45359237, FsaFuelCheck.Nm(f.Latitude, f.Longitude, pos.lat, pos.lon));
+        double toGoNm = FsaFuelCheck.Nm(f.Latitude, f.Longitude, pos.lat, pos.lon);
+        var (lines, warning) = _acarsFuel.Check(where, f.FuelLbs * 0.45359237, toGoNm);
+        // the wind against the plan's forecast: the track from the sim, its heading when the track is not given
+        double track = f.GroundTrackTrueDeg != 0 ? f.GroundTrackTrueDeg : f.HeadingTrueDeg;
+        double cruiseLeft = _cruise.Descending ? 0 : Math.Max(0, toGoNm - (plan.TodToGoNm ?? 0));
+        lines.AddRange(FsaWindCheck.Lines(plan.Navlog, pos.lat, pos.lon, toGoNm, f.PressureAltitudeFt, f.AmbientWindDirDeg, f.AmbientWindKts, track, cruiseLeft));
         return (FsaAcars.Report(kind, "Fuel check", lines, DateTime.UtcNow), warning);
     }
 

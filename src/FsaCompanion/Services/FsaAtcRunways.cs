@@ -54,7 +54,7 @@ public static class FsaAtcRunways
         try
         {
             var path = SayIntentionsStand.FlightJsonPath;
-            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > SayIntentionsStand.ActiveWithin) return new();
+            if (!SayIntentionsStand.Running()) return new();
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             return FromSayIntentions(doc.RootElement, icao);
         }
@@ -134,6 +134,11 @@ public static class FsaAtcRunways
         }
         return n + side;
     }
+
+    /// <summary>The runway the pilot was given is no longer among those ATC names for arrivals (both cleaned): a
+    /// runway change. Not when ATC names none (no ATIS, or one that names no runway) or nothing was given.</summary>
+    public static bool NoLongerNamed(string? told, IReadOnlyCollection<string> named) =>
+        Clean(told) is { Length: > 0 } t && named.Count > 0 && !named.Select(Clean).Contains(t);
 
     /// <summary>The airport's runways that ATC named, in the airport's own order; matched by cleaned designator.</summary>
     public static List<NavData.Runway> Match(IReadOnlyList<NavData.Runway> runways, IEnumerable<string> named)

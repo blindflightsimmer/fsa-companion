@@ -52,9 +52,12 @@ public sealed partial class FsAirlinesForm
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadAirlineAsync(refresh: true); };
         var messages = new Button { Text = "Read my &messages", AutoSize = true };
         messages.Click += async (_, _) => await SafelyAsync(ReadMessagesAsync);
+        var wrapped = new Button { Text = "&Wrapped", AutoSize = true };
+        wrapped.Click += async (_, _) => await SafelyAsync(ChooseWrappedAsync);
         var buttons = Row();
         buttons.Controls.Add(refresh);
         buttons.Controls.Add(messages);
+        buttons.Controls.Add(wrapped);
         col.Controls.Add(buttons);
         page.Controls.Add(col);
         _airlinePeriod.Items.AddRange(new object[] { "This week", "Last week", "This month" });

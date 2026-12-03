@@ -96,7 +96,7 @@ public static class SayIntentionsAtis
         try
         {
             var path = SayIntentionsStand.FlightJsonPath;
-            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > SayIntentionsStand.ActiveWithin) return null;
+            if (!SayIntentionsStand.Running()) return null;
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             return Parse(doc.RootElement, icao);
         }
