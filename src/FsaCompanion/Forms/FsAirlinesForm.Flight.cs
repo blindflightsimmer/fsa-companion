@@ -368,6 +368,7 @@ public sealed partial class FsAirlinesForm
             if (IsDisposed || _svc.Booked != b) return;
         }
         if (overMzfw != null) { lines.Add(overMzfw); toCheck++; }
+        if (FsaLandingWeight.OverLine(_readyPlan, b.Aircraft?.Icao ?? "", _svc.LandingWeights.For(b.Aircraft?.Icao ?? "")) is { } overLanding) { lines.Add(overLanding); toCheck++; }
         lines.Add(_svc.ClientRunning ? "The FS Airlines client is open." : "The FS Airlines client is not open yet.");
         // the brief: what the flight is, after what is wrong with it (load, fuel, times, stand)
         lines.AddRange(FsaPreflightBrief.Lines(_briefing, _readyPlan, b, DateTime.UtcNow));

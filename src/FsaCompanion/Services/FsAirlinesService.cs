@@ -777,6 +777,9 @@ public sealed partial class FsAirlinesService : IDisposable
             {
                 _touchdownFpm = vs;
                 OnTimeTouchdown();
+                // the weight FS Airlines' overweight-landing check is about (the client logs the touchdown at once)
+                if (LastFrame is { } tf && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10 && tf.TotalWeightLbs > 0)
+                    _touchdownKg = tf.TotalWeightLbs * 0.45359237;
                 int rate = Math.Abs(vs);
                 bool overLimit = ArmHardLandingIfOver(vs, speak: false);
                 // over the airline's limit this is always spoken, events setting or not: the client is about to close
@@ -974,7 +977,7 @@ public sealed partial class FsAirlinesService : IDisposable
             if (page == null) return null;
             _lastOcrPage = page;
             if (page.Title == "Divert") _divertPageSeen = true;
-            if (page.Title == "Flying") { _flyingPage = page; page = WithSimFigures(page); }
+            if (page.Title == "Flying") { _flyingPage = page; NoteMaxLanding(page); page = WithSimFigures(page); }
             _lastPage = page;
             _lastPageUtc = DateTime.UtcNow;
             string key = string.Join("|", page.Controls.Select(c => $"{c.Control.Id}:{c.Name}"));
@@ -1087,6 +1090,7 @@ public sealed partial class FsAirlinesService : IDisposable
         _logPenalties.Clear();
         _warnings.Clear();
         _touchdownFpm = null;
+        _touchdownKg = _pageMaxLandingKg = _flightMaxLandingKg = null;
         _flyingPage = null;
         _divertPageSeen = false;
         ResetDestinationWeather();
@@ -1169,6 +1173,24 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private bool _overweightLanding;
 
+    /// <summary>FS Airlines' maximum landing weight per type, as its client has shown it (for the Ready list).</summary>
+    public FsaLandingWeights LandingWeights { get; } = FsaLandingWeights.Load();
+    private double? _pageMaxLandingKg, _flightMaxLandingKg, _touchdownKg;
+
+    /// <summary>The client's Flying page shows FS Airlines' maximum landing weight; it is read from the screen, so a
+    /// figure is taken only when two reads in a row agree.</summary>
+    private void NoteMaxLanding(FsaPage page)
+    {
+        if (page.Lines.Select(l => FsaLandingWeight.MaxFromPage(l.Text)).FirstOrDefault(v => v != null) is not double kg) return;
+        if (_pageMaxLandingKg is double prev && Math.Abs(prev - kg) < 1 && _flightMaxLandingKg != kg)
+        {
+            _flightMaxLandingKg = kg;
+            if (Booked?.Aircraft?.Icao is { Length: > 0 } icao && LandingWeights.Set(icao, kg))
+                Log.Info("fsairlines", FormattableString.Invariant($"FS Airlines' maximum landing weight for {icao}: {kg:0} kg"));
+        }
+        _pageMaxLandingKg = kg;
+    }
+
     /// <summary>Arms the rule when a touchdown is harder than the limit. True when it is over the limit.</summary>
     private bool ArmHardLandingIfOver(int touchdownFpm, bool speak)
     {
@@ -1195,7 +1217,9 @@ public sealed partial class FsAirlinesService : IDisposable
             if (FsaPolicy.IsOverweightLanding(p) && !_overweightLanding)
             {
                 _overweightLanding = true;
-                Say("FS Airlines logged a landing over the maximum landing weight. The airline's policy says that costs the airline if it is by more than a couple of hundred pounds.");
+                double? max = _flightMaxLandingKg ?? (Booked?.Aircraft?.Icao is { } icao ? LandingWeights.For(icao) : null);
+                Log.Info("fsairlines", FormattableString.Invariant($"overweight landing: FS Airlines maximum {max?.ToString("0") ?? "unknown"} kg, simulator at touchdown {_touchdownKg?.ToString("0") ?? "unknown"} kg"));
+                Say(FsaLandingWeight.Notice(max, _touchdownKg));
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
             if (!S.FsAirlinesExitOnPolicyPenalty || FsaPolicy.NeverSubmitPenalty(p) is not { } name) continue;

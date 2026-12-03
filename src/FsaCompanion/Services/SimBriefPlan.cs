@@ -33,6 +33,10 @@ public sealed record SimBriefPlan(
     public double MzfwKg { get; init; }
     public double PaxKg { get; init; }
 
+    /// <summary>The plan's estimated landing weight and its airframe's maximum landing weight (kg); 0 when not given.</summary>
+    public double EstLandingKg { get; init; }
+    public double MaxLandingKg { get; init; }
+
     /// <summary>The route distance still to fly at the planned top of descent, nautical miles; null without one.</summary>
     public double? TodToGoNm { get; init; }
 
@@ -170,6 +174,7 @@ public static class SimBriefPlans
             double paxEach = Num(weights, "pax_weight") + Num(weights, "bag_weight");
             return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
                                 OewKg = Kg(Num(weights, "oew")), MzfwKg = Kg(maxZfw), PaxKg = Kg(paxEach),
+                                EstLandingKg = Kg(Num(weights, "est_ldw")), MaxLandingKg = Kg(Num(weights, "max_ldw")),
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
                                 TodToGoNm = TodToGo(root), Alternates = alternates.Select(a => Str(a, "icao_code").ToUpperInvariant()).Where(a => a.Length == 4).ToList(),
                                 Notams = ParseNotams(root, alternates), Summary = ParseSummary(root, general, times, lbs, alternates),
