@@ -131,6 +131,65 @@ while($true){
         finally { _gate.Release(); }
     }
 
+    private readonly Dictionary<string, List<FsaWord>> _enlarged = new();
+
+    /// <summary>
+    /// Reads one small area again on its own, enlarged, in window coordinates, until <paramref name="good"/> accepts
+    /// what came back. Windows OCR drops a whole value now and then for no visible reason (2026-12-03: the pilot
+    /// panel's "1,678,017 v$" was missed on the page and, cropped alone, at most sizes); measured on two captures,
+    /// the whole line with its label read it at 2x on a margin, at 1x, and at 4x, so those are tried in turn. The
+    /// answer is kept for the same pixels, so a screen that has not changed is not read again every poll.
+    /// </summary>
+    public async Task<List<FsaWord>?> ReadEnlargedAsync(Bitmap capture, Rectangle area, Func<IReadOnlyList<FsaWord>, bool> good, CancellationToken ct = default)
+    {
+        area = Rectangle.Intersect(area, new Rectangle(0, 0, capture.Width, capture.Height));
+        if (area.Width <= 0 || area.Height <= 0) return new List<FsaWord>();
+        string key;
+        using (var crop = capture.Clone(area, PixelFormat.Format24bppRgb)) key = PixelKey(crop) + "|" + area;
+        lock (_enlarged) if (_enlarged.TryGetValue(key, out var kept)) return kept;
+        List<FsaWord>? placed = null;
+        foreach (var (factor, margin) in new[] { (2, 60), (1, 60), (4, 10) })
+        {
+            // on a white page with a margin round it: text at the very edge of the picture reads as nothing
+            using var big = new Bitmap(area.Width * factor + 2 * margin, area.Height * factor + 2 * margin, PixelFormat.Format24bppRgb);
+            var inner = new Rectangle(margin, margin, area.Width * factor, area.Height * factor);
+            using (var g = Graphics.FromImage(big))
+            {
+                g.Clear(Color.White);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(capture, inner, area, GraphicsUnit.Pixel);
+            }
+            var words = await ReadAsync(big, new[] { (inner, false) }, null, ct).ConfigureAwait(false);
+            if (words == null) return null;
+            placed = words.Select(w => w with
+            {
+                X = area.X + (w.X - margin) / factor, Y = area.Y + (w.Y - margin) / factor,
+                W = Math.Max(1, w.W / factor), H = Math.Max(1, w.H / factor),
+            }).ToList();
+            if (good(placed)) break;
+        }
+        placed ??= new List<FsaWord>();
+        lock (_enlarged)
+        {
+            if (_enlarged.Count > 32) _enlarged.Clear();
+            _enlarged[key] = placed;
+        }
+        return placed;
+    }
+
+    private static string PixelKey(Bitmap b)
+    {
+        var data = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var bytes = new byte[data.Stride * b.Height];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+            return Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(bytes));
+        }
+        finally { b.UnlockBits(data); }
+    }
+
     /// <summary>Starts the helper in the background (it takes a couple of seconds), so the first page read is quick.</summary>
     public Task WarmAsync() => Task.Run(async () =>
     {

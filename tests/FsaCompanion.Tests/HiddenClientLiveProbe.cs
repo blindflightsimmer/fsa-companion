@@ -29,6 +29,13 @@ public class HiddenClientLiveProbe(ITestOutputHelper output)
         using var ocr = new FsaOcr();
         var words = await ocr.ReadAsync(bmp, FsaPageBuilder.OcrRegions, controls.Where(c => c.Bounds.X >= 190 || c.Kind != FsaControlKind.Button).Select(c => c.Bounds).ToList());
         Assert.NotNull(words);
+        foreach (var line in FsaPageBuilder.MissingPilotValues(words!))
+            if (await ocr.ReadEnlargedAsync(bmp, line, a => FsaPageBuilder.PilotValueWords(a, line).Count > 0) is { } again)
+            {
+                var value = FsaPageBuilder.PilotValueWords(again, line);
+                output.WriteLine($"read again {line}: {string.Join(" ", value.Select(v => v.Text))}");
+                words!.AddRange(value);
+            }
         var page = FsaPageBuilder.Build(words!, controls);
         output.WriteLine($"page title: '{page.Title}'");
         foreach (var l in page.Lines) output.WriteLine("line: " + l.Text);

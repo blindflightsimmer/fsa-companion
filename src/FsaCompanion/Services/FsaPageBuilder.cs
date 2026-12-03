@@ -64,6 +64,37 @@ public static class FsaPageBuilder
 
     private static bool In(Rectangle r, FsaWord w) => r.Contains(w.X + w.W / 2, w.Y + w.H / 2);
 
+    /// <summary>Where the pilot panel's values start (the labels end before it).</summary>
+    internal const int PilotValueX = 78;
+
+    /// <summary>
+    /// The lines of pilot-panel labels ("Budget:") that came back with no value beside them, in window coordinates,
+    /// to be read again on their own (<see cref="FsaOcr.ReadEnlargedAsync"/>): the whole line, label and all, which
+    /// Windows OCR reads far more reliably than the value cropped alone. The panel's shaded right edge is left out.
+    /// </summary>
+    public static List<Rectangle> MissingPilotValues(IReadOnlyList<FsaWord> words)
+    {
+        var inBox = words.Where(w => In(PilotArea, w)).ToList();
+        var missing = new List<Rectangle>();
+        foreach (var label in inBox.Where(w => w.X < PilotValueX && w.Text.EndsWith(':')))
+        {
+            int cy = label.Y + label.H / 2;
+            if (inBox.Any(w => HasValueOn(w, cy))) continue;
+            int top = Math.Max(PilotArea.Top, cy - 11);
+            missing.Add(new Rectangle(PilotArea.Left + 2, top, PilotArea.Width - 6, Math.Min(22, PilotArea.Bottom - top)));
+        }
+        return missing;
+    }
+
+    /// <summary>The words of a second read that are the value on the missing line (its label is already there).</summary>
+    public static List<FsaWord> PilotValueWords(IReadOnlyList<FsaWord> again, Rectangle line)
+    {
+        int cy = line.Y + line.Height / 2;
+        return again.Where(w => HasValueOn(w, cy)).ToList();
+    }
+
+    private static bool HasValueOn(FsaWord w, int cy) => w.X >= PilotValueX - 2 && Math.Abs(w.Y + w.H / 2 - cy) <= RowTolerance;
+
     private static FsaLine? NearestRow(IReadOnlyList<FsaLine> lines, Rectangle b)
     {
         int cy = b.Y + b.Height / 2;

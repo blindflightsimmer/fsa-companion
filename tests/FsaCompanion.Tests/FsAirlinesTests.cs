@@ -222,6 +222,24 @@ public class FsAirlinesPageBuilderTests
     }
 
     [Fact]
+    public void A_pilot_panel_label_with_no_value_is_read_again_and_filled_in()
+    {
+        // positions as read live 2026-12-03, when Windows OCR dropped the budget's value
+        var words = new List<FsaWord>
+        {
+            new("Location:", 26, 172, 49, 8, false), new("EKCH", 82, 172, 33, 9, false),
+            new("Budget:", 26, 192, 41, 10, false),
+        };
+        var line = Assert.Single(FsaPageBuilder.MissingPilotValues(words));
+        Assert.True(line.Contains(30, 197) && line.Contains(160, 197) && !line.Contains(100, 177));
+        // the second read has the label again: only the value is added
+        var again = new[] { new FsaWord("Budget:", 26, 193, 41, 10, false), new FsaWord("1,678,017", 82, 192, 50, 9, false), new FsaWord("vS", 136, 192, 12, 9, false) };
+        words.AddRange(FsaPageBuilder.PilotValueWords(again, line));
+        Assert.Equal(new[] { "Location: EKCH", "Budget: 1,678,017 v$" }, FsaPageBuilder.Build(words, Array.Empty<FsaControl>()).Pilot);
+        Assert.Empty(FsaPageBuilder.MissingPilotValues(words));
+    }
+
+    [Fact]
     public void Flying_page_reads_column_by_column()
     {
         var words = new[]
@@ -285,6 +303,9 @@ public class FsAirlinesOcrProbe(ITestOutputHelper output)
             var words = await ocr.ReadAsync(bmp, FsaPageBuilder.OcrRegions);
             output.WriteLine($"==== {Path.GetFileName(png)}");
             if (words == null) { output.WriteLine("(no OCR)"); continue; }
+            foreach (var line in FsaPageBuilder.MissingPilotValues(words))
+                if (await ocr.ReadEnlargedAsync(bmp, line, a => FsaPageBuilder.PilotValueWords(a, line).Count > 0) is { } again)
+                    words.AddRange(FsaPageBuilder.PilotValueWords(again, line));
             var page = FsaPageBuilder.Build(words, Array.Empty<FsaControl>());
             output.WriteLine($"Title: {page.Title}");
             foreach (var p in page.Pilot) output.WriteLine($"  pilot | {p}");

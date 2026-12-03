@@ -963,7 +963,12 @@ public sealed partial class FsAirlinesService : IDisposable
                 var controls = FsaClientWindow.Controls(w);
                 var masks = controls.Where(c => c.Bounds.X >= 190 || c.Kind != FsaControlKind.Button).Select(c => c.Bounds).ToList();
                 var words = await Ocr.ReadAsync(bmp, FsaPageBuilder.OcrRegions, masks).ConfigureAwait(false);
-                return words == null ? null : FsaPageBuilder.Build(words, controls);
+                if (words == null) return null;
+                // a pilot-panel value the page read missed (the budget, 2026-12-03) is read again on its own
+                foreach (var line in FsaPageBuilder.MissingPilotValues(words))
+                    if (await Ocr.ReadEnlargedAsync(bmp, line, a => FsaPageBuilder.PilotValueWords(a, line).Count > 0).ConfigureAwait(false) is { } again)
+                        words.AddRange(FsaPageBuilder.PilotValueWords(again, line));
+                return FsaPageBuilder.Build(words, controls);
             });
             read = page != null;
             if (page == null) return null;
