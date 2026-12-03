@@ -153,8 +153,12 @@ public sealed partial class FsAirlinesForm
                              ? FormattableString.Invariant($"The maximum zero fuel weight leaves room for {FsaWeight.Text(limit)} (FS Airlines' free payload is {FsaWeight.Text(ac.AvailableKg)}). ")
                              : FormattableString.Invariant($"Free payload {FsaWeight.Text(ac.AvailableKg)}. ")) +
                          room.Note + " " +
-                         (leftOut > 0 ? $"{leftOut} more {(leftOut == 1 ? "package does" : "packages do")} not fit. " : "") +
-                         "Load them?";
+                         // the question names what Yes loads: "Load them?" straight after the left-out count read as
+                         // "load the ones that do not fit", and a pilot answered on that reading (2026-12-03)
+                         (leftOut > 0 ? $"{leftOut} more {(leftOut == 1 ? "package does" : "packages do")} not fit and will stay behind. " : "") +
+                         (chosen.Count == 1
+                             ? (leftOut > 0 ? "Load the 1 package that fits?" : "Load this package?")
+                             : (leftOut > 0 ? $"Load the {chosen.Count} packages that fit?" : $"Load these {chosen.Count} packages?"));
         if (MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
         _pkgStatus.Text = message;

@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.9 - 3 December 2026
+- The question before packages are loaded now says plainly what Yes does. When some packages do not fit, it says they will stay behind and asks "Load the 33 packages that fit?", instead of "Load them?", which sounded as if it meant the ones that do not fit. Yes always loads only the packages that fit; No loads nothing.
+
 ## 1.26.8 - 3 December 2026
 - Wrapped now ends with three goals for the next month, set from your own flying: a little more time in the air, your landing average, and something to explore (new airports, a new country, a longer flight or another type). The next month's Wrapped says how you did with each, and This month so far on the Wrapped button shows your progress.
 
