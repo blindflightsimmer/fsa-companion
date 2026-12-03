@@ -332,4 +332,94 @@ public class FlightAdviceTests
         var late = FsaWrapped.Build(mine, from, to, name, FsaWrapped.Month(2026, 10).from, "October 2026", log.Take(3).ToList(), 1, i => i, i => null, t => t);
         Assert.DoesNotContain(late, x => x.Contains("pilots by hours"));
     }
+
+    // ---------------- wrapped goals ----------------
+
+    private static List<FsaAirlineFlight> GoalHistory()
+    {
+        var oct = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        var nov = oct.AddMonths(1);
+        return new List<FsaAirlineFlight>
+        {
+            F(1, "EGLL", "EKCH", oct.AddDays(-20), 2),
+            // October: 20 hours, landings averaging 260, one new airport (LFPG), longest 4 hours, A320 only
+            F(2, "EGLL", "EKCH", oct.AddDays(2), 4, -240), F(3, "EKCH", "EGLL", oct.AddDays(3), 4, -260),
+            F(4, "EGLL", "LFPG", oct.AddDays(5), 4, -280), F(5, "LFPG", "EGLL", oct.AddDays(6), 4, -260), F(6, "EGLL", "EKCH", oct.AddDays(9), 4, -260),
+            // November: 23 hours, landings averaging 180, two new airports in a new country (LEMD, LEBL), an A333
+            F(7, "EGLL", "LEMD", nov.AddDays(1), 5, -170, "A333"), F(8, "LEMD", "LEBL", nov.AddDays(2), 2, -190),
+            F(9, "LEBL", "EGLL", nov.AddDays(3), 4, -180), F(10, "EGLL", "EKCH", nov.AddDays(8), 12, -180),
+        };
+    }
+
+    [Fact]
+    public void A_month_sets_three_goals_for_the_next_one_from_its_own_figures()
+    {
+        var oct = FsaWrapped.Month(2026, 10);
+        var g = FsaWrapped.Goals(GoalHistory(), oct.from, oct.to, i => i[..2]);
+        Assert.Equal(3, g.Count);
+        Assert.Equal(new FsaWrapped.WrappedGoal(FsaWrapped.GoalHours, 22), g[0]);           // 20 hours + 10 %
+        Assert.Equal(new FsaWrapped.WrappedGoal(FsaWrapped.GoalLanding, 250, "bring"), g[1]); // average 260
+        // October (month 10) picks the explore goal 10 % 4 = 2: a longer flight than its 4 hours
+        Assert.Equal(new FsaWrapped.WrappedGoal(FsaWrapped.GoalLongFlight, 5), g[2]);
+        Assert.Empty(FsaWrapped.Goals(GoalHistory(), FsaWrapped.Month(2026, 8).from, FsaWrapped.Month(2026, 8).to, i => null));
+    }
+
+    [Fact]
+    public void The_next_wrapped_says_how_the_goals_went_and_sets_new_ones()
+    {
+        var nov = FsaWrapped.Month(2026, 11);
+        var l = FsaWrapped.GoalLines(GoalHistory(), nov.from, nov.to, nov.name, FsaWrapped.Month(2026, 10).from, "October 2026",
+            new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc), i => i[..2], t => t);
+        Assert.Equal("Your goals for November 2026: all 3 met. Brilliant.", l[0]);
+        Assert.Equal("Met: fly 22 hours, beating October's 20 hours. You: 23 hours.", l[1]);
+        Assert.Equal("Met: bring your average landing under 250 feet per minute; it was 260 in October. You: an average of 180 feet per minute.", l[2]);
+        Assert.Equal("Met: fly one flight of 5 hours or more; your longest in October was 4 hours. You: your longest was 12 hours.", l[3]);
+        Assert.Equal("Your goals for December, if you are up for it:", l[4]);
+        Assert.StartsWith("1. Fly 26 hours, beating November's 23 hours.", l[5]);
+        Assert.StartsWith("2. Keep your average landing under 180 feet per minute", l[6]);
+        Assert.Equal("Your next Wrapped will say how you did.", l[^1]);
+    }
+
+    [Fact]
+    public void This_month_so_far_shows_progress_and_sets_nothing_new()
+    {
+        var nov = FsaWrapped.Month(2026, 11);
+        var l = FsaWrapped.GoalLines(GoalHistory(), nov.from, nov.to, nov.name, FsaWrapped.Month(2026, 10).from, "October 2026",
+            new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc), i => i[..2], t => t);
+        // by the 5th only the first three November flights count: 11 hours, landings averaging 180, longest 5 hours
+        var cut = new DateTime(2026, 11, 5, 0, 0, 0, DateTimeKind.Utc);
+        var sofar = FsaWrapped.GoalLines(GoalHistory().Where(f => f.When < cut).ToList(),
+            nov.from, nov.to, nov.name, FsaWrapped.Month(2026, 10).from, "October 2026", cut, i => i[..2], t => t);
+        Assert.Equal("Your goals for November 2026, so far: 2 of 3 met.", sofar[0]);
+        Assert.Equal("Not yet: fly 22 hours, beating October's 20 hours. You: 11 hours.", sofar[1]);
+        Assert.DoesNotContain(sofar, x => x.Contains("December"));
+        Assert.DoesNotContain(l, x => x.Contains("December"));
+    }
+
+    [Fact]
+    public void Missed_goals_are_said_plainly()
+    {
+        var oct = FsaWrapped.Month(2026, 10);
+        var g = new FsaWrapped.WrappedGoal(FsaWrapped.GoalNewAirports, 3);
+        var (met, fig) = FsaWrapped.GoalProgress(g, GoalHistory(), FsaWrapped.Month(2026, 11).from, FsaWrapped.Month(2026, 11).to, i => i[..2]);
+        Assert.False(met);
+        Assert.Equal("2 new airports", fig);
+        var country = FsaWrapped.GoalProgress(new FsaWrapped.WrappedGoal(FsaWrapped.GoalNewCountry, 1), GoalHistory(),
+            FsaWrapped.Month(2026, 11).from, FsaWrapped.Month(2026, 11).to, i => i[..2]);
+        Assert.Equal((true, "LE"), country);
+        var type = FsaWrapped.GoalProgress(new FsaWrapped.WrappedGoal(FsaWrapped.GoalNewType, 1, "A320"), GoalHistory(),
+            FsaWrapped.Month(2026, 11).from, FsaWrapped.Month(2026, 11).to, i => i);
+        Assert.Equal((true, "A333"), type);
+        Assert.Equal("Fly something other than the A320.", FsaWrapped.GoalText(new FsaWrapped.WrappedGoal(FsaWrapped.GoalNewType, 1, "A320"),
+            GoalHistory(), oct.from, oct.to, "October", t => t));
+    }
+
+    [Fact]
+    public void A_year_wrapped_has_no_monthly_goals()
+    {
+        var y = FsaWrapped.Year(2026);
+        var l = FsaWrapped.Build(GoalHistory(), y.from, y.to, y.name, FsaWrapped.Year(2025).from, "2025", null, 1, i => i, i => null, t => t,
+            new DateTime(2027, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        Assert.DoesNotContain(l, x => x.Contains("goals"));
+    }
 }

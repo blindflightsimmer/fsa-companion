@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.8 - 3 December 2026
+- Wrapped now ends with three goals for the next month, set from your own flying: a little more time in the air, your landing average, and something to explore (new airports, a new country, a longer flight or another type). The next month's Wrapped says how you did with each, and This month so far on the Wrapped button shows your progress.
+
 ## 1.26.7 - 3 December 2026
 - Runway change by ACARS: from 400 miles out, if the ATIS on your network stops giving your landing runway, a Runway change message arrives with the new runway's figures only (landing distance available, ILS, flaps, Vref, landing distances, the wind on it now), so you can brief it in cruise. It must be seen twice in a row, so an ATIS changing over does not set it off.
 - FSA Companion now follows which network you are on through the flight: VATSIM for the departure and SayIntentions for the arrival works, and the other way round. SayIntentions counts only while its program is running, so closing it switches straight away. An ATIS from the other network is not called updated.

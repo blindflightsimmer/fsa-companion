@@ -633,7 +633,9 @@ Your month with the airline, wrapped up, in one window you read line by line: ho
 
 In the first ten days of a month, the first time you start FSA Companion, last month's Wrapped comes up by itself, after the welcome and the week's competition news have been spoken. In January it is the whole of last year, with your busiest month. It shows only when FSA Companion is in front, never over the simulator; otherwise you hear that it is ready and it waits. It needs nothing from FS Airlines: it is made from your flights FSA Companion already keeps. A month you did not fly brings nothing.
 
-**Wrapped** on the Airline tab opens it whenever you like: last month, this month so far, this year so far, or last year.
+**Goals.** A month's Wrapped ends with three goals for the next month, set from your own flying, for example *"Your goals for December, if you are up for it: 1. Fly 26 hours, beating November's 23 hours. 2. Bring your average landing under 200 feet per minute; it was 215 in November. 3. Land at 3 airports you have never been to."* The first is always a little more time in the air than this month, the second your landing average (bring it down, or keep a good one), and the third something to explore, taking turns by month: new airports, a new country, a longer flight, or a type you did not fly. The next month's Wrapped says how you did, goal by goal (*"Met: fly 26 hours, beating November's 23 hours. You: 31 hours."*). Nothing is stored for this: the goals are worked out again from your flights. A year's Wrapped has no goals.
+
+**Wrapped** on the Airline tab opens it whenever you like: last month, this month so far, this year so far, or last year. This month so far shows how you are doing against this month's goals.
 
 ## Settings
 
