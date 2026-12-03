@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.3 - 3 December 2026
+- When FS Airlines logs a landing over the maximum landing weight, you now hear by how much: FS Airlines' own maximum for the aircraft, what your simulator had it at on touchdown, and the difference. FS Airlines judges by its own maximum for the type, which can differ from your SimBrief airframe's and cannot be changed by pilots. When your simulator had the aircraft under that maximum, you hear so, and that FS Airlines counted a heavier weight than your simulator did.
+- The Ready list warns when your SimBrief plan lands over the maximum landing weight, and by how much: FS Airlines' own maximum for the type once its client has shown it on a flight in that type (FSA Companion remembers it), otherwise the SimBrief airframe's.
+
 ## 1.26.2 - 3 December 2026
 - Fixed: the Pilot list on the Flight tab could show "Budget:" with nothing after it. Windows' text recognition, which FSA Companion uses to read the FS Airlines client, sometimes skips a value in the client's pilot box. A line that comes back with no value is now read again on its own, enlarged, and the value filled in.
 
