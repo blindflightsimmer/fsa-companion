@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.10 - 3 December 2026
+- Answering No to the question before packages are loaded now says "No packages loaded." It used to say nothing, which sounded like a load that FS Airlines had not confirmed. No is the default button, so pressing Enter straight away answers No; press Y, or move to Yes first, to load them.
+- The log now records the answer to that question, FS Airlines' reply to a load, and how many of the packages it then shows on the aircraft, so a load that goes wrong can be explained.
+
 ## 1.26.9 - 3 December 2026
 - The question before packages are loaded now says plainly what Yes does. When some packages do not fit, it says they will stay behind and asks "Load the 33 packages that fit?", instead of "Load them?", which sounded as if it meant the ones that do not fit. Yes always loads only the packages that fit; No loads nothing.
 

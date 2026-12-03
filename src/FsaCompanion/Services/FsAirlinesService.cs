@@ -2343,10 +2343,16 @@ public sealed partial class FsAirlinesService : IDisposable
         if (!login.Ok) return (false, login.Explain());
         var (va, _) = Credentials();
         var r = await Web.LoadPackagesAsync(va, Pilot!.PilotId, aircraft.Action, packages.Select(p => p.Id), WebSignIn);
-        Log.Info("fsairlines", $"load {packages.Count} packages onto {aircraft.AircraftId}: {r.ok}");
+        Log.Info("fsairlines", $"load {packages.Count} packages ({packages.Sum(p => p.SizeKg)} kg) onto {aircraft.AircraftId} ({aircraft.Label}, free {aircraft.AvailableKg} kg, max package {aircraft.MaxPackageKg} kg), action {aircraft.Action}: {r.ok}");
+        // the website's own words, so a refused load can be explained from the log (2026-12-03: a pilot's 33 packages
+        // were not loaded and nothing recorded why)
+        Log.Info("fsairlines", $"load reply: {r.message}");
         Api.Gate.Forget(FsaApiClient.PackageState);
         // the website's answer is a page, not a verdict: count what the aircraft really carries now
         var onBoard = await Api.GetAircraftPackagesAsync(aircraft.AircraftId);
+        Log.Info("fsairlines", onBoard.Ok && onBoard.Data != null
+            ? $"load read-back: {onBoard.Data.Count} packages on board, {onBoard.Data.Count(p => packages.Any(x => x.Id == p.Id))} of the {packages.Count} asked for"
+            : $"load read-back failed: {onBoard.Explain()}");
         if (onBoard.Ok && onBoard.Data != null)
         {
             int loaded = onBoard.Data.Count(p => packages.Any(x => x.Id == p.Id));

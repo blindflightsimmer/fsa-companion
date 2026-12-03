@@ -1,5 +1,6 @@
 using System.Globalization;
 using FsaCompanion.Services;
+using FsaCompanion.Infrastructure;
 
 namespace FsaCompanion.Forms;
 
@@ -159,7 +160,16 @@ public sealed partial class FsAirlinesForm
                          (chosen.Count == 1
                              ? (leftOut > 0 ? "Load the 1 package that fits?" : "Load this package?")
                              : (leftOut > 0 ? $"Load the {chosen.Count} packages that fit?" : $"Load these {chosen.Count} packages?"));
-        if (MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        bool yes = MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        Log.Info("packages", $"load question for {chosen.Count} packages to {destIcao} on {ac.AircraftId}: {(yes ? "Yes" : "No")}");
+        if (!yes)
+        {
+            // No (the default button, so Enter answers it) used to end in silence, which a pilot took for a load that
+            // FS Airlines never confirmed (2026-12-03): say plainly that nothing was loaded
+            _pkgStatus.Text = "No packages loaded.";
+            SayResult("No packages loaded.");
+            return;
+        }
         var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
         _pkgStatus.Text = message;
         if (ok && _hasFlight) await RefreshFlightAsync();   // the booked flight lists what is on board
