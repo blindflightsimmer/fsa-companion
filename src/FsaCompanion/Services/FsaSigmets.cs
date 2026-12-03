@@ -163,16 +163,26 @@ public static class FsaSigmets
 
     // ---------------- geometry ----------------
 
-    /// <summary>Point in polygon (ray casting), longitudes taken relative to the point so a polygon across the date
-    /// line still works.</summary>
+    /// <summary>
+    /// Point in polygon (ray casting). The polygon's longitudes are unwrapped edge by edge (so one across the date line
+    /// stays one piece), and the point is taken within half a world of the polygon's middle. Measuring each corner
+    /// from the POINT instead split any area lying at the point's opposite longitude: its corners wrapped both ways and
+    /// the polygon stretched round the globe, so a Montreal to Chicago flight (about 80 W) was "inside" a turbulence
+    /// SIGMET over Mongolia (about 100 E) at the same latitude (2026-12-03).
+    /// </summary>
     public static bool Inside(IReadOnlyList<(double lat, double lon)> poly, double lat, double lon)
     {
+        if (poly.Count < 3) return false;
+        var xs = new double[poly.Count];
+        xs[0] = poly[0].lon;
+        for (int k = 1; k < poly.Count; k++) xs[k] = xs[k - 1] + LonDiff(poly[k - 1].lon, poly[k].lon);
+        double mid = (xs.Min() + xs.Max()) / 2;
+        double x = mid + LonDiff(mid, lon);
         bool inside = false;
         for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
         {
-            double xi = lon + LonDiff(lon, poly[i].lon), yi = poly[i].lat;
-            double xj = lon + LonDiff(lon, poly[j].lon), yj = poly[j].lat;
-            if ((yi > lat) != (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+            double xi = xs[i], yi = poly[i].lat, xj = xs[j], yj = poly[j].lat;
+            if ((yi > lat) != (yj > lat) && x < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
         }
         return inside;
     }

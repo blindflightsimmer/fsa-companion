@@ -258,4 +258,25 @@ public class FsaAcarsWatchTests
     [InlineData(false, 140, 1200, -700, true)] // the last of the approach
     public void Take_off_and_landing_are_when_announcements_wait(bool ground, double gs, double agl, double vs, bool critical) =>
         Assert.Equal(critical, FsaAcars.TakeoffOrLanding(ground, gs, agl, vs));
+
+    // the Ulaanbaatar FIR, roughly: 87 E to 120 E, 41 N to 52 N
+    private static readonly List<(double lat, double lon)> Mongolia = new() { (52, 87), (52, 120), (41, 120), (41, 87) };
+
+    [Theory]
+    [InlineData(45.47, -73.74)]   // Montreal (CYUL)
+    [InlineData(43.5, -80)]       // the exact opposite longitude of the area's middle
+    [InlineData(41.98, -87.90)]   // Chicago (KORD)
+    public void An_area_on_the_far_side_of_the_world_does_not_contain_the_route(double lat, double lon) =>
+        Assert.False(FsaSigmets.Inside(Mongolia, lat, lon));   // Andreas, CYUL-KORD, 2026-12-03: told of Mongolian turbulence
+
+    [Fact]
+    public void Areas_still_contain_their_own_points_including_across_the_date_line()
+    {
+        Assert.True(FsaSigmets.Inside(Mongolia, 47.9, 106.9));   // Ulaanbaatar
+        var pacific = new List<(double lat, double lon)> { (40, 170), (40, -170), (30, -170), (30, 170) };
+        Assert.True(FsaSigmets.Inside(pacific, 35, 179.5));
+        Assert.True(FsaSigmets.Inside(pacific, 35, -175));
+        Assert.False(FsaSigmets.Inside(pacific, 35, 0));
+        Assert.False(FsaSigmets.Inside(pacific, 35, 160));
+    }
 }
