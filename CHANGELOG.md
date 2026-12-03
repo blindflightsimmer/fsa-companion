@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.2 - 3 December 2026
+- Fixed: the Pilot list on the Flight tab could show "Budget:" with nothing after it. Windows' text recognition, which FSA Companion uses to read the FS Airlines client, sometimes skips a value in the client's pilot box. A line that comes back with no value is now read again on its own, enlarged, and the value filled in.
+
 ## 1.26.1 - 3 December 2026
 - Fixed: the suggested departure stand was only checked against VATSIM again while FSA Companion's window was open, so with it in the tray a stand someone else parked on was never noticed. It is now checked every two minutes until the flight starts, window open or not. You still keep the same stand unless someone takes it.
 
