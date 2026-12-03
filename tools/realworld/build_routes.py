@@ -33,7 +33,8 @@ AIRCRAFT_DB_URLS = [
 ]
 FSA_ENDPOINT = "https://www.fsairlines.net/va_interface2.php"
 VA_ID = 47011
-NIGHTS = 5                      # every airport refreshed within 5 days: about 108 a run at ~30 OpenSky credits each, of 4,000 a day
+PER_RUN = 160                   # tried a run; the daily allowance (4,000 credits, ~30 an airport) stops it at ~130
+MAX_WAIT_S = 3 * 3600           # OpenSky asks to wait (credits come back 24 h after use): wait this long, at most, then stop
 AIRLINE_CALLSIGN = re.compile(r"^[A-Z]{3}\d")
 UA = {"User-Agent": "FSACompanion-realworld"}
 
@@ -83,7 +84,7 @@ def aircraft_types(path):
 
 
 def departures(airport, begin, end, token, fixture):
-    """Yesterday's departures, or None when OpenSky asks to stop for now (rate limit)."""
+    """Yesterday's departures; None when OpenSky asks to stop for now (rate limit), with the wait in RETRY_AFTER."""
     if fixture is not None:
         return fixture.get(airport, [])
     url = f"{DEPARTURES}?airport={airport}&begin={begin}&end={end}"
@@ -93,13 +94,20 @@ def departures(airport, begin, end, token, fixture):
         if ex.code == 404:
             return []           # OpenSky's answer for no flights
         if ex.code == 429:
-            log(f"rate limited at {airport} (retry after {ex.headers.get('X-Rate-Limit-Retry-After-Seconds')} s): stopping for tonight")
+            try:
+                RETRY_AFTER[0] = int(ex.headers.get("X-Rate-Limit-Retry-After-Seconds") or 0)
+            except ValueError:
+                RETRY_AFTER[0] = 0
+            log(f"rate limited at {airport} (retry after {RETRY_AFTER[0]} s)")
             return None
         log(f"{airport}: HTTP {ex.code}")
         return []
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as ex:
         log(f"{airport}: {ex}")
         return []
+
+
+RETRY_AFTER = [0]
 
 
 def routes_from(airport, flights, types):
@@ -135,7 +143,7 @@ def main():
     airports = sorted(fixture) if fixture is not None else bvi_departure_airports(os.environ["FSA_API_KEY"])
     log(f"{len(airports)} departure airports in BVI's schedule")
 
-    per_night = max(1, math.ceil(len(airports) / NIGHTS))
+    per_night = min(PER_RUN, len(airports))
     start = int(previous.get("cursor", 0)) % len(airports) if airports else 0
     tonight = [airports[(start + i) % len(airports)] for i in range(min(per_night, len(airports)))]
 
@@ -147,9 +155,22 @@ def main():
 
     kept = {k: v for k, v in previous.get("airports", {}).items() if k in set(airports)}
     done = 0
+    waited = 0
+    stopped = False
     for ap in tonight:
         flights = departures(ap, begin, end, token, fixture)
+        # the allowance comes back 24 h after it was used: a run that starts a little early (GitHub's schedule drifts)
+        # waits for it rather than reading nothing, as on 2 December
+        while flights is None and 0 < RETRY_AFTER[0] and waited + RETRY_AFTER[0] <= MAX_WAIT_S and done == 0:
+            log(f"waiting {RETRY_AFTER[0] + 30} s for OpenSky's allowance")
+            time.sleep(RETRY_AFTER[0] + 30)
+            waited += RETRY_AFTER[0] + 30
+            if fixture is None:
+                token = opensky_token(cid, secret)   # tokens last 30 minutes
+            flights = departures(ap, begin, end, token, fixture)
         if flights is None:
+            log("stopping for today: the allowance is used")
+            stopped = True
             break
         kept[ap] = {"day": day.isoformat(), "routes": routes_from(ap, flights, types)}
         done += 1
@@ -164,7 +185,9 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, separators=(",", ":"))
-    log(f"read {done} of {len(tonight)} airports tonight; {len(kept)} airports in the file")
+    log(f"read {done} of {len(tonight)} airports{' (allowance used)' if stopped else ''}; {len(kept)} of {len(airports)} airports in the file")
+    if done == 0 and fixture is None:
+        return 2   # nothing new: keep the published file as it is
     return 0
 
 
