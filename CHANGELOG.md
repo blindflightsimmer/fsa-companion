@@ -10,7 +10,8 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 - The landing report says whether the approach was stable at 1,000 and 500 feet.
 - Diversion suggestions in a weather warning now need a runway long enough for your aircraft type, say the fuel you would land with after a missed approach (from your SimBrief plan), and leave out airports beyond your fuel with the final reserve kept, naming them as beyond your fuel.
 - The flight debrief has a new section, What the passengers said: a few comments from the cabin about your landing, timing and ride. Some are kind. Some are not.
-- Wrapped: your month with the airline in one window, from the flights FSA Companion already keeps. It comes up by itself in the first ten days of a month (the whole year in January), in the same window as the week's competition news, never as a second one. The Wrapped button on the Airline tab opens last month, this month, this year or last year.
+- The competition news at start-up (last week's winners, who passed you) is now always spoken and never opens a window.
+- Wrapped: your month with the airline in one window, from the flights FSA Companion already keeps. It comes up by itself once, in the first ten days of a month (the whole year in January), after the start-up speech. The Wrapped button on the Airline tab opens last month, this month, this year or last year.
 
 ## 1.26.6 - 3 December 2026
 - After a diverted roster flight, a window offers the flight on to where you were going: fly on (booked straight away as your next roster flight), skip it, decide later, or cancel the rest of the roster. It is the airline's scheduled flight between the two airports when there is one, otherwise a charter in the roster's aircraft.

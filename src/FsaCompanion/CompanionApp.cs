@@ -152,8 +152,8 @@ internal sealed class CompanionApp
     /// <summary>
     /// At start-up, the friendly competition (FsaCompetition): the first start of a week recaps last week's winners
     /// and sets this week's target, then who passed the pilot since they last looked, then their week streak. With the
-    /// recap or a pass among them they come up in a window (PostNotice) once the start-up speech is over; a streak
-    /// alone is only spoken. The standings are remembered afterwards (CompetitionState).
+    /// news is all spoken, never a window: it can come at any start. The one start-up window is the month's Wrapped,
+    /// once a month, after the speech. The standings are remembered afterwards (CompetitionState).
     /// </summary>
     private async Task AnnounceCompetitionAsync()
     {
@@ -162,12 +162,12 @@ internal sealed class CompanionApp
             await Task.Delay(2500);   // after the welcome
             var login = await _service.EnsureLoginAsync();
             if (!login.Ok || _form.IsDisposed) return;
-            // the pilot's month (or year) wrapped, when due: in the same window as the competition news, never a second one
+            // the pilot's month (or year) wrapped, when due: the start-up's only window, once a month, after the speech
             var wrapped = _form.TakeDueWrapped();
             // competition news switched off: nothing of it would be said, so nothing is read for it
             if (!SettingsManager.Current.SpeakCompetitionNews)
             {
-                if (wrapped is { } w0) await PostStartupWindowAsync(w0.title, w0.lines, spokenInstead: $"{w0.title} is ready. Bring up FSA Companion to read it.");
+                await ShowWrappedAtStartAsync(wrapped);
                 return;
             }
             int me = login.Data!.PilotId;
@@ -178,13 +178,12 @@ internal sealed class CompanionApp
             var state = CompetitionState.Load();
             var said = new List<string>();
             bool speak = SettingsManager.Current.SpeakCompetitionNews;
-            bool major = false;   // the recap or a pilot passing you: worth a window, not just a sentence
             if (speak && state.RecapWeek != FsaCompetition.WeekKey(now))
             {
-                if (FsaCompetition.Recap(airline.Data, now) is { } recap) { said.Add(recap); major = true; }
+                if (FsaCompetition.Recap(airline.Data, now) is { } recap) said.Add(recap);
                 state.RecapWeek = FsaCompetition.WeekKey(now);
             }
-            if (FsaCompetition.PassedYou(airline.Data, me, state.SnapshotWeek, state.BehindMe, now) is { } passed) { said.Add(passed); major = true; }
+            if (FsaCompetition.PassedYou(airline.Data, me, state.SnapshotWeek, state.BehindMe, now) is { } passed) said.Add(passed);
             if (mine != null)
             {
                 var (weeks, flown) = FsaCompetition.WeekStreak(mine.Where(f => f.When != null).Select(f => f.When!.Value), now);
@@ -193,32 +192,22 @@ internal sealed class CompanionApp
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(airline.Data, me, now);
             state.Save();
             if (_form.IsDisposed) return;
-            if (wrapped is { } w)
-            {
-                // one window: the wrapped first, then the week's news under its own heading
-                var lines = w.lines.ToList();
-                if (speak && said.Count > 0) { lines.Add("This week's competition:"); lines.AddRange(said); }
-                await PostStartupWindowAsync(speak && major ? w.title + ", and this week's competition" : w.title, lines,
-                    spokenInstead: $"{w.title} is ready{(speak && said.Count > 0 ? ", with this week's competition news" : "")}. Bring up FSA Companion to read it.");
-                return;
-            }
-            if (!speak || said.Count == 0) return;
-            if (!major) { _announcer.AnnounceWithQueue(string.Join(" ", said)); return; }   // a streak alone is just spoken
-            await PostStartupWindowAsync("Friendly competition", said, "This week's competition");
+            if (speak && said.Count > 0) _announcer.AnnounceWithQueue(string.Join(" ", said));
+            await ShowWrappedAtStartAsync(wrapped);
         }
         catch (Exception ex) { Log.Warn("Competition", ex.Message); }
     }
 
-    /// <summary>The start-up window (the competition news, the wrapped): after the welcome and the other start-up lines
-    /// have been spoken, since a window opening cuts the screen reader off; spoken instead when it cannot be shown.</summary>
-    /// <param name="spokenInstead">What to say when the window has to wait (it opens when FSA Companion comes to the
-    /// front); null to say the lines themselves.</param>
-    private async Task PostStartupWindowAsync(string title, List<string> lines, string? listName = null, string? spokenInstead = null)
+    /// <summary>The month's Wrapped at start-up, when due: once the welcome and the competition news have been spoken
+    /// (a window opening cuts the screen reader off). When FSA Companion is not in front it waits for it, and a short
+    /// line says it is ready.</summary>
+    private async Task ShowWrappedAtStartAsync((string title, List<string> lines)? wrapped)
     {
-        for (int i = 0; i < 30 && _announcer.QueuedAnnouncementCount > 0; i++) await Task.Delay(500);
+        if (wrapped is not { } w || _form.IsDisposed) return;
+        for (int i = 0; i < 60 && _announcer.QueuedAnnouncementCount > 0; i++) await Task.Delay(500);
         await Task.Delay(4000);
         if (_form.IsDisposed) return;
-        if (!_form.PostNotice(title, listName ?? title, lines)) _announcer.AnnounceWithQueue(spokenInstead ?? string.Join(" ", lines));
+        if (!_form.PostNotice(w.title, w.title, w.lines)) _announcer.AnnounceWithQueue($"{w.title} is ready. Bring up FSA Companion to read it.");
     }
 
     private void ApplyHotkeys(bool announceProblems)

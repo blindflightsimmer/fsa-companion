@@ -365,7 +365,7 @@ Everything above is worked out from the airline's flight reports, so every pilot
 - **The first time you start FSA Companion in a new week**: last week's winners and the airline's total to beat.
 - **Every start**: who has passed you in this week's standings since you last looked, and your week streak.
 
-When there is a recap or someone has passed you, the start-up news also comes up in a **Friendly competition** window, a few seconds after the welcome has been spoken, with your streak included. A streak on its own is only spoken. As after a flight, if FSA Companion is not in front, the news is spoken and the window waits until you next bring FSA Companion up. In the first ten days of a month, your [Wrapped](#wrapped) for last month comes in the same window, first, with the week's news under it, so a new month brings one window, not two.
+The start-up news is spoken after the welcome, never shown as a window. The one window at start-up is your [Wrapped](#wrapped), once a month, after the news has been spoken.
 
 Personal bests and firsts wait until you have a few flights on record, so a new pilot's every flight is not a record. Turn the speech and the window off on the General tab of Settings; the tabs show it all either way.
 
@@ -631,7 +631,7 @@ If the weather is poor you hear a warning, with up to two airports within 150 na
 
 Your month with the airline, wrapped up, in one window you read line by line: how many flights and hours, the distance (and how far round the world that is), passengers and cargo, your aircraft of the month, your most visited airport, airports and countries new to you, your favourite route, your longest flight, your smoothest landing and average landing rate (and, with a smile, the hardest one), your busiest day, your pay and what you earned the airline, your average rating, a title for the kind of pilot you were (the Butter Chef, the Long-Hauler, the Globetrotter, the Commuter and so on), how it compares with the month before, and, when the airline's log reaches back to the start of the month, where you came among the airline's pilots by hours flown.
 
-In the first ten days of a month, the first time you start FSA Companion, last month's Wrapped comes up by itself, together with the week's competition news in one window (see [The friendly competition](#the-friendly-competition)). In January it is the whole of last year, with your busiest month. It shows only when FSA Companion is in front, never over the simulator; otherwise you hear that it is ready and it waits. It needs nothing from FS Airlines: it is made from your flights FSA Companion already keeps. A month you did not fly brings nothing.
+In the first ten days of a month, the first time you start FSA Companion, last month's Wrapped comes up by itself, after the welcome and the week's competition news have been spoken. In January it is the whole of last year, with your busiest month. It shows only when FSA Companion is in front, never over the simulator; otherwise you hear that it is ready and it waits. It needs nothing from FS Airlines: it is made from your flights FSA Companion already keeps. A month you did not fly brings nothing.
 
 **Wrapped** on the Airline tab opens it whenever you like: last month, this month so far, this year so far, or last year.
 
