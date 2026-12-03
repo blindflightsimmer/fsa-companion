@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.1 - 3 December 2026
+- Fixed: the suggested departure stand was only checked against VATSIM again while FSA Companion's window was open, so with it in the tray a stand someone else parked on was never noticed. It is now checked every two minutes until the flight starts, window open or not. You still keep the same stand unless someone takes it.
+
 ## 1.26.0 - 3 December 2026
 - New: rosters. Create roster, on the Airline schedule, makes a day of flights, each leaving from where the last one landed. Either FSA Companion builds it from the schedule (you give the number of flights, the time you have today, the aircraft and whether to end back home), or you pick the flights yourself one after another, or add the flight chosen in the schedule list. Your roster shows at the top of the Flight tab whenever you have one: Delete removes a flight, Clear roster removes it all. After each report, a window offers to book the next flight, cancel the rest, or wait. A roster stays until it is flown or cleared, however long you take.
 - Rosters cope with what happens on the day: a diversion still counts, a flight booked by someone else or taken out of the schedule is replaced with the rest of the day built again, and flights filed while FSA Companion was closed are caught up. Pilots who may add routes can let a roster use routes real airlines fly that the airline does not yet, and are helped to add each one to the schedule when they get to it.
