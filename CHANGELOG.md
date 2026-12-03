@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.5 - 3 December 2026
+- Rosters only go to airports that suit the aircraft: a long enough, hard runway, and a wide enough one for an A380 or 747-8. No more A321 into London City or A380 into a regional airport. This uses your navigation database and needs nothing from you.
+- The real-world route figures now cover every airport in the airline's schedule, arrivals as well as departures, kept within a week; an airport newly added to the schedule is read the next day. With what is left of each day's allowance they also cover the busiest airports real airlines fly to that the airline does not serve yet, so rosters and Where to fly next can use routes on from them. The daily job also no longer misses a day when OpenSky's allowance is a little late coming back.
+
 ## 1.26.4 - 3 December 2026
 - Rosters have their own place: choose Roster in How do you want to book on the Flight tab, where Create roster now sits with a short explanation. Add selected flight to roster stays with the Airline schedule.
 - Fixed: a roster was built only from the flights FS Airlines lets you book where you are, so from Copenhagen 3 flights in 12 hours gave one six-hour flight to Doha. Only the first flight has to be bookable from where you are; the rest come from the whole schedule. The same request now gives three flights ending back in Copenhagen.

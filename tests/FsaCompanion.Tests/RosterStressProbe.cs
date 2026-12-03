@@ -33,6 +33,8 @@ public class RosterStressProbe(ITestOutputHelper output)
         Assert.True(fleet != null, error);
         var db = NavDatabase.Find(s.TryGetProperty("NavDatabasePath", out var nd) ? nd.GetString() : null);
         Assert.NotNull(db);
+        var runways = db!.LongestRunways()!;
+        FsaRunwayInfo? Rwy(string icao) => runways.TryGetValue(icao, out var r) ? r : null;
         var pos = new Dictionary<string, (double, double)?>(StringComparer.OrdinalIgnoreCase);
         (double, double)? P(string icao) { if (!pos.TryGetValue(icao, out var p)) pos[icao] = p = db!.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null; return p; }
         double? Nm(string a, string b) => P(a) is var (la, lo) && P(b) is var (lb, lob) ? FsaFuelCheck.Nm(la, lo, lb, lob) : null;
@@ -50,6 +52,7 @@ public class RosterStressProbe(ITestOutputHelper output)
         // the leg rules, independently of FsaRoster.Options
         int? LegMinutes(FsaRoute r, FsaAircraft ac)
         {
+            if (!FsaAirportFit.Suits(ac.Icao, Rwy(r.Arr))) return null;
             if (r.FlightType == 1 || r.State != 0 || r.Dep.Equals(r.Arr, StringComparison.OrdinalIgnoreCase)) return null;
             if (r.AircraftId > 0 && r.AircraftId != ac.Id) return null;
             if (!FsaFlyNext.Allowed(r, ac)) return null;
@@ -142,7 +145,7 @@ public class RosterStressProbe(ITestOutputHelper output)
                 foreach (var (flights, hours, home, rw) in cases)
                 {
                     int minutes = (int)(hours * 60);
-                    var q = new FsaRosterRequest(here, flights, minutes, home, fleetChoice, routes, booked, DateTime.UtcNow, Nm, rw ? real : null, FirstLegIds: first);
+                    var q = new FsaRosterRequest(here, flights, minutes, home, fleetChoice, routes, booked, DateTime.UtcNow, Nm, rw ? real : null, FirstLegIds: first, Runway: Rwy);
                     var sw = Stopwatch.StartNew();
                     var r = FsaRoster.Build(q);
                     times.Add(sw.ElapsedMilliseconds);
@@ -168,6 +171,7 @@ public class RosterStressProbe(ITestOutputHelper output)
                     if (!p.Legs[0].IsNew && !first.Contains(p.Legs[0].RouteId)) problems.Add($"{tag}: first flight {p.Legs[0].Number} not bookable here");
                     foreach (var l in p.Legs)
                     {
+                        if (!FsaAirportFit.Suits(ac.Icao, Rwy(l.Arr))) problems.Add($"{tag}: {ac.Icao} into {l.Arr} ({Rwy(l.Arr)!.LengthFt:0} ft)");
                         if (l.IsNew)
                         {
                             newLegs++;

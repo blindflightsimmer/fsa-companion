@@ -103,6 +103,26 @@ public class FsaRosterTests
     }
 
     [Fact]
+    public void Airports_suit_the_aircraft()
+    {
+        // London City's 4,951 feet: an A220-100 or E190 yes, an A321 or A380 no; grass never for a jet
+        var city = new FsaRunwayInfo(4951, 98, "A");
+        Assert.True(FsaAirportFit.Suits("BCS1", city));
+        Assert.True(FsaAirportFit.Suits("E190", city));
+        Assert.False(FsaAirportFit.Suits("A321", city));
+        Assert.False(FsaAirportFit.Suits("A388", new FsaRunwayInfo(8000, 148, "A")));
+        Assert.False(FsaAirportFit.Suits("A388", new FsaRunwayInfo(12000, 130, "A")));   // too narrow
+        Assert.True(FsaAirportFit.Suits("A388", new FsaRunwayInfo(12000, 197, "A")));
+        Assert.False(FsaAirportFit.Suits("B738", new FsaRunwayInfo(8000, 100, "G")));
+        Assert.True(FsaAirportFit.Suits("ZZZZ", new FsaRunwayInfo(1000, 30, "G")));   // a type not listed is not judged
+        Assert.True(FsaAirportFit.Suits("A321", null));                              // nor an airport with no data
+        // in a roster: with Stockholm's runway too short for the aircraft, no flight goes there
+        Func<string, FsaRunwayInfo?> rwy = icao => icao == "ESSA" ? city : new FsaRunwayInfo(11000, 150, "A");
+        var p = FsaRoster.Build(Q(Network(), 2, 8 * 60, ac: new[] { Ac(1, "A321", 7) }) with { Runway = rwy }).Plan!;
+        Assert.DoesNotContain(p.Legs, l => l.Arr == "ESSA");
+    }
+
+    [Fact]
     public void A_short_roster_says_which_flight_would_not_fit()
     {
         // one long flight out, and the only way on takes longer than the time left

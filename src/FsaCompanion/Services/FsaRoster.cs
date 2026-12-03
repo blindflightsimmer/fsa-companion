@@ -39,7 +39,7 @@ public sealed record FsaRosterRequest(
     DateTime NowUtc, Func<string, string, double?> DistanceNm,
     IReadOnlyDictionary<string, FsaRealWorldRoute>? NewRoutes = null, IReadOnlyCollection<string>? Avoid = null,
     string? EndAt = null, IReadOnlyCollection<string>? AlreadyVisited = null,
-    IReadOnlyCollection<int>? FirstLegIds = null)
+    IReadOnlyCollection<int>? FirstLegIds = null, Func<string, FsaRunwayInfo?>? Runway = null)
 {
     // FirstLegIds: the routes the pilot may book from where they are now (FS Airlines' bookable list), for the first
     // flight only, the one booked straight away. That list holds only flights from the pilot's own airport, so it
@@ -250,6 +250,7 @@ public static class FsaRoster
             if (ctx.Booked.Contains(r.Number.Trim())) continue;                             // another pilot has it
             if (r.AircraftId > 0 && r.AircraftId != ac.Id) continue;                                // tied to another aircraft
             if (!FsaFlyNext.Allowed(r, ac)) continue;
+            if (q.Runway != null && !FsaAirportFit.Suits(ac.Icao, q.Runway(r.Arr))) continue;   // no A321 into London City
             double? d = q.DistanceNm(r.Dep, r.Arr);
             if (d is double nm && !FsaAircraftRange.CanFly(ac.Icao, nm)) continue;
             int minutes = d == null && r.DurationMinutes <= 0 ? 0 : FsaScheduleTimes.FlightMinutes(r, ac.Icao, d);
@@ -260,6 +261,7 @@ public static class FsaRoster
             foreach (var rw in ctx.NewByDep[icao.Trim().ToUpperInvariant()])
             {
                 if (scheduledPairs.Contains(rw.Arr) || Same(rw.Arr, icao)) continue;   // the airline has it already
+                if (q.Runway != null && !FsaAirportFit.Suits(ac.Icao, q.Runway(rw.Arr))) continue;
                 if (q.DistanceNm(rw.Dep, rw.Arr) is not double nm || nm < 60 || !FsaAircraftRange.CanFly(ac.Icao, nm)) continue;
                 int minutes = FsaScheduleTimes.EstimateMinutes(nm, ac.Icao);
                 if (minutes < MinLegMinutes) continue;

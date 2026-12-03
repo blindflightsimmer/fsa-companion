@@ -58,6 +58,10 @@ public sealed partial class FsAirlinesForm
         _rosterAddSelected.Click += async (_, _) => await SafelyAsync(AddSelectedRouteToRosterAsync);
     }
 
+    /// <summary>Each airport's longest runway, for a roster's airports to suit its aircraft (null: not judged).</summary>
+    private static Func<string, FsaRunwayInfo?>? RosterRunways(NavData.IAirportDataProvider? db) =>
+        db?.LongestRunways() is { } all ? icao => all.TryGetValue(icao, out var r) ? r : null : null;
+
     private const int RosterKind = 5;
     private readonly FlowLayoutPanel _rosterBookPanel = Section();
     private readonly Label _rosterBookText = new() { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 6) };
@@ -351,7 +355,7 @@ public sealed partial class FsAirlinesForm
             var db = _svc.Airports;
             var request = new FsaRosterRequest(start, _askFlights, minutes, _askHome, aircraft, pool, booked, DateTime.UtcNow,
                 FsaRoster.Distances(icao => db?.GetAirport(icao) is { } x ? (x.Latitude, x.Longitude) : null),
-                real, FirstLegIds: Same(start, here) ? firstIds : null);
+                real, FirstLegIds: Same(start, here) ? firstIds : null, Runway: RosterRunways(db));
             var plan = await PreviewRosterAsync(request, "Your roster", realNote, Same(start, here) ? "" : $"The roster starts at {Place(start)}, where {chosen!.Registration} is; booking the first flight offers you a move there.");
             if (plan == null) return;
             if (plan.Value.plan == null) continue;   // Change what I asked
@@ -564,7 +568,7 @@ public sealed partial class FsAirlinesForm
         var request = new FsaRosterRequest(start, rest.Count, minutes, s.FinishHere, aircraft, routes, booked, DateTime.UtcNow,
             FsaRoster.Distances(icao => db?.GetAirport(icao) is { } x ? (x.Latitude, x.Longitude) : null),
             NewRoutes: s.RealWorld ? await _svc.RealWorldRoutesAsync() : null,
-            EndAt: s.FinishHere ? s.Here : null, AlreadyVisited: visited, FirstLegIds: firstIds);
+            EndAt: s.FinishHere ? s.Here : null, AlreadyVisited: visited, FirstLegIds: firstIds, Runway: RosterRunways(db));
         var plan = await PreviewRosterAsync(request, "Rest of your roster", why + " Here is the rest of the day built again:", "", replacing: true);
         if (plan?.plan is not { } p) { SayResult("Your roster is unchanged. Press Book next roster flight to try again, or Cancel rest of my roster."); return; }
         s.ReplaceRest(p.Legs);

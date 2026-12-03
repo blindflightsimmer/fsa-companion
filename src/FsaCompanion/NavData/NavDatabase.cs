@@ -19,6 +19,9 @@ public interface IAirportDataProvider
     /// <summary>The airport's parking positions (empty when unknown, and for providers without them).</summary>
     List<NavStand> GetStands(string icao) => new();
 
+    /// <summary>Every airport's longest runway, read once; null for providers without it (then not judged).</summary>
+    IReadOnlyDictionary<string, Services.FsaRunwayInfo>? LongestRunways() => null;
+
     /// <summary>Every airport's position by ICAO code (and by ident), read in ONE query: for work over thousands of
     /// routes, where <see cref="GetAirport"/> is a full table scan each (11 ms on 84,000 airports). Null when not offered.</summary>
     IReadOnlyDictionary<string, (double lat, double lon)>? AllPositions() => null;
@@ -89,6 +92,39 @@ public sealed class NavDatabase : IAirportDataProvider
         catch (Exception ex)
         {
             Log.Warn("NavData", $"AllPositions: {ex.Message}");
+            return null;
+        }
+    }
+
+    private Dictionary<string, Services.FsaRunwayInfo>? _longest;
+
+    /// <summary>Every airport's longest runway (length and width in feet, surface code), by ICAO code and ident,
+    /// read once. Null when the database cannot be read.</summary>
+    public IReadOnlyDictionary<string, Services.FsaRunwayInfo>? LongestRunways()
+    {
+        if (_longest != null) return _longest;
+        if (!DatabaseExists) return null;
+        try
+        {
+            var d = new Dictionary<string, Services.FsaRunwayInfo>(StringComparer.OrdinalIgnoreCase);
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT ident, icao, longest_runway_length, longest_runway_width, longest_runway_surface FROM airport";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (r["longest_runway_length"] is DBNull) continue;
+                var info = new Services.FsaRunwayInfo(D(r["longest_runway_length"]), r["longest_runway_width"] is DBNull ? 0 : D(r["longest_runway_width"]),
+                    r["longest_runway_surface"] as string ?? "");
+                if (r["icao"] is string icao && icao.Length > 0) d.TryAdd(icao, info);
+                if (r["ident"] is string ident && ident.Length > 0) d.TryAdd(ident, info);
+            }
+            return _longest = d;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"LongestRunways: {ex.Message}");
             return null;
         }
     }
