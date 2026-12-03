@@ -314,7 +314,7 @@ public sealed partial class FsAirlinesForm
         string? type = ch != null ? TypeFor(ch.Goal) : null;
         if (ch?.Goal.Aircraft is { Length: > 0 })
             SayResult($"Only {string.Join(", ", ch.Goal.Aircraft.Select(a => AircraftFamily(a)))} counts for {title}: choose one in the aircraft list.");
-        if (await FlyRouteCoreAsync(o.Route, null, $"Challenge: {title}", false, type) && o.Then != null)
+        if (await FlyRouteCoreAsync(o.Route, null, $"Challenge: {title}", false, type, "") && o.Then != null)
             SayResult($"After this flight, book {o.Then.Number} from {AirportLabel(o.Then.Dep)} to {AirportLabel(o.Then.Arr)} to finish it.");
     }
 

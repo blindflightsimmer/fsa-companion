@@ -56,6 +56,14 @@ public sealed partial class FsaWebsite
         }
     }
 
+    /// <summary>Every crew-centre page read (pilot id asked for, query, page): its menu says whether there are
+    /// unread messages (FsaMessages), at no cost. Raised on the thread that read it.</summary>
+    public event Action<int, string, string>? PageRead;
+
+    /// <summary>The Messages page: every message, newest first. Opening it marks the unread ones read on the site.</summary>
+    public Task<(string? html, string? error)> GetMessagesPageAsync(int vaId, int pilotId, Func<Task<bool>> signIn) =>
+        GetPageAsync(vaId, pilotId, "status=messages", signIn);
+
     private async Task<(string? html, string? error)> GetPageAsync(int vaId, int pilotId, string query, Func<Task<bool>> signIn)
     {
         for (int attempt = 0; attempt < 2; attempt++)
@@ -70,6 +78,8 @@ public sealed partial class FsaWebsite
                     _signedIn = false;
                     continue;
                 }
+                try { PageRead?.Invoke(pilotId, query, html); }
+                catch (Exception ex) { Log.Warn("fsairlines", $"page read hook: {ex.Message}"); }
                 return (html, null);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

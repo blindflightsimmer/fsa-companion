@@ -1184,6 +1184,7 @@ public sealed partial class FsAirlinesForm : Form
         var earnings = new Button { Text = "&Estimate earnings", AutoSize = true };
         earnings.Click += async (_, _) => await SafelyAsync(EstimateSelectedRouteAsync);
         buttons.Controls.Add(book); buttons.Controls.Add(earnings); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
+        AddRosterScheduleButtons(buttons);
         col.Controls.Add(buttons);
 
         // ---- charter: the website's own wizard, driven from here ----
@@ -2165,7 +2166,7 @@ internal sealed class FsaPickDialog : Form
     /// Ignore...): other ways on from the same step. <paramref name="showOk"/> false leaves only those (a list that is
     /// just a message).</param>
     public FsaPickDialog(string title, string listName, IReadOnlyList<string> items, string okText, int initialIndex = 0,
-        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true)
+        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true, string cancelText = "Cancel")
     {
         Text = title;
         StartPosition = FormStartPosition.CenterParent;
@@ -2174,7 +2175,7 @@ internal sealed class FsaPickDialog : Form
         _list.SetLines(items);
         if (items.Count > 0) _list.SelectedIndex = initialIndex >= 0 && initialIndex < items.Count ? initialIndex : 0;
         var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom, Visible = showOk };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
+        var cancel = new Button { Text = cancelText, DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
         Controls.Add(_list);
         Controls.Add(ok);
         foreach (var (text, result) in extra ?? Array.Empty<(string, DialogResult)>())

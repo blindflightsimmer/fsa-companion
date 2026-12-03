@@ -24,7 +24,7 @@ public class FsaBookedPilotsTests
     {
         var pilots = FsaBookedPilots.ParsePilotList(PilotTable)!;
         Assert.Equal(3, pilots.Count);
-        Assert.Equal(new FsaPilotState(107418, "BVI106", "bob sample", "Douala", "Flight booked"), pilots[1]);
+        Assert.Equal(new FsaPilotState(107418, "BVI106", "bob sample", "Douala", "Flight booked") { Rank = "Manager", LastActive = "Dec 03, 07:10" }, pilots[1]);
         Assert.True(pilots[0].HasBooked);   // "Flight booked PLATINUM Account"
         Assert.False(pilots[2].HasBooked);
     }
@@ -56,7 +56,7 @@ public class FsaBookedPilotsTests
         var bookings = new[] { new FsaProfileBooking(2, "CHARTER", "B752", "Douala", "Entebbe", "FKKD") };
         var fleet = new[] { Ac(10, "B752", "N752AA", "FKKD", "Booked"), Ac(11, "B752", "N752BB", "FKKD", "Free For Booking"), Ac(12, "B752", "N752CC", "EKCH", "Booked") };
         var by = FsaBookedPilots.Match(rows, bookings, Names, fleet)[FsaBookedPilots.Key(rows[0])];
-        Assert.Equal(new FsaBookedBy("bob sample", "B752", "N752AA"), by);
+        Assert.Equal(new FsaBookedBy("bob sample", "B752", "N752AA") { PilotId = 2 }, by);
         Assert.Equal("CHARTER, Douala to Entebbe, scheduled 19:04 UTC, booked by bob sample, 757-200 N752AA, in the hangar (not started yet)",
             FsaLiveFlights.BookedLine(rows[0], by, _ => "757-200"));
     }
@@ -100,4 +100,50 @@ public class FsaBookedPilotsTests
         var by = FsaBookedPilots.Match(rows, bookings, Names, fleet)[FsaBookedPilots.Key(rows[0])];
         Assert.Equal(("bob sample", "B752", ""), (by.Pilot, by.AircraftType, by.Registration));
     }
+}
+
+/// <summary>The Airline tab's Pilots list.</summary>
+public class FsaPilotListTests
+{
+    private static readonly DateTime Now = new(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
+
+    private static FsaPilotState P(int id, string name, string rank, string at, string state, string last) =>
+        new(id, "BVI" + id, name, at, state) { Rank = rank, LastActive = last };
+
+    [Fact]
+    public void Flying_first_then_booked_then_most_recently_active()
+    {
+        var pilots = new[]
+        {
+            P(1, "Ann Example", "CEO", "Kastrup", "Hanging around GOLD Account", "Dec 03, 08:34"),
+            P(2, "bob sample", "Manager", "Douala", "Flight booked PLATINUM Account", "Dec 03, 07:10"),
+            P(3, "Cara Test", "Trainee", "Ibiza", "Hanging around", "08 Jul 2026"),
+            P(4, "Dan Demo", "Captain", "", "Enroute", "Dec 03, 08:50"),
+            P(5, "Eve Echo", "Captain", "Heathrow", "Hanging around", "Dec 02, 22:25"),
+        };
+        var lines = FsaPilotList.Lines(pilots, 1, Now,
+            p => p.Name == "Dan Demo" ? "BVI0805, Memphis to Toronto, 757-200" : null,
+            p => p.PilotId == 2 ? "CHARTER, Douala to Entebbe, 757-200 N752AA" : null);
+        Assert.Equal(new[]
+        {
+            "Dan Demo, Captain, flying BVI0805, Memphis to Toronto, 757-200, last active Dec 03, 08:50",
+            "bob sample, Manager, booked CHARTER, Douala to Entebbe, 757-200 N752AA, at Douala, last active Dec 03, 07:10",
+            "Ann Example (you), CEO, on the ground, at Kastrup, last active Dec 03, 08:34",
+            "Eve Echo, Captain, on the ground, at Heathrow, last active Dec 02, 22:25",
+            "Cara Test, Trainee, on the ground, at Ibiza, last active 08 Jul 2026",
+        }, lines);
+    }
+
+    [Fact]
+    public void A_date_without_a_year_in_the_future_is_last_years()
+    {
+        Assert.Equal(new DateTime(2025, 12, 30, 10, 0, 0, DateTimeKind.Utc), FsaPilotList.LastActive("Dec 30, 10:00", new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(new DateTime(2026, 7, 8, 0, 0, 0, DateTimeKind.Utc), FsaPilotList.LastActive("08 Jul 2026", Now));
+        Assert.Null(FsaPilotList.LastActive("", Now));
+    }
+
+    [Fact]
+    public void A_booked_pilot_whose_flight_was_not_matched_still_says_flight_booked() =>
+        Assert.Equal("bob sample, Manager, flight booked, at Douala, last active Dec 03, 07:10",
+            FsaPilotList.Lines(new[] { P(2, "bob sample", "Manager", "Douala", "Flight booked", "Dec 03, 07:10") }, 0, Now, _ => null, _ => null).Single());
 }

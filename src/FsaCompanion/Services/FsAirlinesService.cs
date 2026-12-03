@@ -146,6 +146,7 @@ public sealed partial class FsAirlinesService : IDisposable
         Live.ProfilePage = async id => HasLogin && Pilot != null ? (await Web.GetProfilePageAsync(Credentials().vaId, id, WebSignIn)).html : null;
         Live.Fleet = async since => (await FleetFromWebsiteAsync(refresh: _fleetCsvAt < since).ConfigureAwait(true)) ?? Api.ParseKeptAircraftList();
         Live.Own = () => (Pilot?.PilotId ?? 0, Booked?.AircraftId ?? 0, Booked?.Aircraft?.Registration ?? "");
+        StartMessageWatch();
         Live.FlightsChanged += OnAirlineFlightsChanged;
         Live.OtherFlightsEnded += OnOtherFlightsEnded;
         Stands = new StandAdvisor(airports, sim, SayAfterListsSettle,
@@ -2395,6 +2396,10 @@ public sealed partial class FsAirlinesService : IDisposable
     /// The airline's aircraft from the website's export (FsaAircraftCsv: status, fleet name and last flight included),
     /// with the website sign-in — none of the shared API allowance. Kept 10 minutes; null when the website cannot be read.
     /// </summary>
+    /// <summary>A flight was filed: its aircraft has moved, so the next look at the export reads it again (a website
+    /// page, none of the API allowance).</summary>
+    public void ForgetFleetExport() => _fleetCsvAt = DateTime.MinValue;
+
     public async Task<List<FsaAircraft>?> FleetFromWebsiteAsync(bool refresh = false)
     {
         if (!refresh && _fleetCsv != null && (DateTime.UtcNow - _fleetCsvAt).TotalMinutes < 10) return _fleetCsv;
@@ -2746,6 +2751,7 @@ public sealed partial class FsAirlinesService : IDisposable
         FsaClientWindow.KeepTrackingContinuously(IntPtr.Zero);
         _timer.Stop();
         _timer.Dispose();
+        _messageTimer?.Dispose();
         Live.Dispose();
         _sim.FsaGuardDataReceived -= OnGuardFrame;
         StopGuard();

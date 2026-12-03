@@ -229,8 +229,9 @@ public sealed partial class FsAirlinesForm
     /// gives its cost), the booking with this aircraft chosen in the aircraft list (any that can fly it is still
     /// offered), then the offer to plan it in SimBrief. Shared by Where to fly next and the training welcome.
     /// </summary>
-    private Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false, string? preferIcao = null) =>
-        FlyRouteCoreAsync(route, aircraft, title, training, preferIcao);
+    private Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false, string? preferIcao = null, string lead = "",
+        bool aircraftJustLanded = false) =>
+        FlyRouteCoreAsync(route, aircraft, title, training, preferIcao, lead, aircraftJustLanded);
 
     /// <summary>
     /// Everything a scheduled flight needs before it is booked, in the order that pays for nothing unused: is an
@@ -239,12 +240,16 @@ public sealed partial class FsAirlinesForm
     /// free (its own price question); only then the pilot's move. False when the pilot said No or something failed
     /// (already said). <paramref name="aircraft"/>: the one suggested, if any; returned: the one to book, if known.
     /// </summary>
-    private async Task<(bool ready, FsaAircraft? aircraft)> PrepareDepartureAsync(FsaRoute route, FsaAircraft? aircraft, string why, bool training = false, string? preferIcao = null)
+    /// <param name="aircraftJustLanded">The aircraft is known to be at the departure: the pilot's last flight
+    /// landed it there (a roster). The fleet list, kept ten minutes, may still show it where it took off from.</param>
+    private async Task<(bool ready, FsaAircraft? aircraft)> PrepareDepartureAsync(FsaRoute route, FsaAircraft? aircraft, string why, bool training = false, string? preferIcao = null,
+        bool aircraftJustLanded = false)
     {
         bool Fits(FsaAircraft a) => a.FreeForBooking && FsaFlyNext.Allowed(route, a)
                                     && (!training || FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition);
         var fleet = await _svc.FleetListAsync();
-        if (aircraft != null && fleet?.FirstOrDefault(a => a.Id == aircraft.Id) is { } now)
+        if (aircraft != null && aircraftJustLanded) aircraft = aircraft with { Location = route.Dep };
+        else if (aircraft != null && fleet?.FirstOrDefault(a => a.Id == aircraft.Id) is { } now)
             aircraft = now.FreeForBooking && Same(now.Location, route.Dep) ? now : null;   // where it is now, not when suggested
         else if (aircraft != null && !Same(aircraft.Location, route.Dep)) aircraft = null;
         bool aircraftThere = aircraft != null
@@ -272,15 +277,16 @@ public sealed partial class FsAirlinesForm
         return (true, aircraft);
     }
 
-    private async Task<bool> FlyRouteCoreAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training, string? preferIcao)
+    private async Task<bool> FlyRouteCoreAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training, string? preferIcao, string lead,
+        bool aircraftJustLanded = false)
     {
         try
         {
             if (!BookingOpen()) return false;
-            var (ready, there) = await PrepareDepartureAsync(route, aircraft, $"{route.Number} leaves from {route.Dep}.", training, preferIcao ?? aircraft?.Icao);
+            var (ready, there) = await PrepareDepartureAsync(route, aircraft, lead + $"{route.Number} leaves from {route.Dep}.", training, preferIcao ?? aircraft?.Icao, aircraftJustLanded);
             if (!ready) return false;
             aircraft = there ?? aircraft;
-            if (!await BookRouteAsync(route, aircraft?.Icao ?? preferIcao, aircraft?.Id, trainingAircraftOnly: training)) return false;
+            if (!await BookRouteAsync(route, aircraft?.Icao ?? preferIcao, aircraft?.Id, lead, trainingAircraftOnly: training)) return false;
             if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 await PlanInSimBriefAsync();

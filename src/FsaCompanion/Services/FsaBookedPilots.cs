@@ -8,6 +8,11 @@ namespace FsaCompanion.Services;
 public sealed record FsaPilotState(int PilotId, string VaId, string Name, string Location, string State)
 {
     public bool HasBooked => State.StartsWith("Flight booked", StringComparison.OrdinalIgnoreCase);
+    public bool Flying => State.StartsWith("Enroute", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The airline rank ("Manager", "Trainee"); empty when not known.</summary>
+    public string Rank { get; init; } = "";
+    /// <summary>"Dec 03, 07:10" or "08 Jul 2026" as the site writes it; empty when not known.</summary>
+    public string LastActive { get; init; } = "";
 }
 
 /// <summary>A pilot's booked flight as their profile page shows it (the "Booked flight" box): number ("BVI0805" or
@@ -16,7 +21,11 @@ public sealed record FsaProfileBooking(int PilotId, string Number, string Aircra
 
 /// <summary>Who booked one of the hangar list's flights and with what. <see cref="Registration"/> is empty when the
 /// aircraft could not be told apart from the airline's other aircraft (only its type is known then).</summary>
-public sealed record FsaBookedBy(string Pilot, string AircraftType, string Registration, bool Mine = false);
+public sealed record FsaBookedBy(string Pilot, string AircraftType, string Registration, bool Mine = false)
+{
+    /// <summary>The pilot's FS Airlines id (two pilots can share a name: BVI has two of one name).</summary>
+    public int PilotId { get; init; }
+}
 
 /// <summary>
 /// Who booked the flights in the Flight Monitor's hangar list, from the airline's own website pages (never the API).
@@ -57,7 +66,11 @@ public static class FsaBookedPilots
                 if (TitleAttr.Match(c.Groups[1].Value) is { Success: true } t && t.Groups[1].Value.Trim().Length > 0) { state = FsaLiveFlights.Clean(t.Groups[1].Value); break; }
             list.Add(new FsaPilotState(int.Parse(link.Groups[1].Value, CultureInfo.InvariantCulture),
                 FsaLiveFlights.Clean(cells[0].Groups[2].Value), FsaLiveFlights.Clean(cells[1].Groups[2].Value),
-                FsaLiveFlights.Clean(cells[3].Groups[2].Value), state));
+                FsaLiveFlights.Clean(cells[3].Groups[2].Value), state)
+            {
+                Rank = FsaLiveFlights.Clean(cells[2].Groups[2].Value),
+                LastActive = FsaLiveFlights.Clean(cells[4].Groups[2].Value),
+            });
         }
         return list;
     }
@@ -116,7 +129,7 @@ public static class FsaBookedPilots
         {
             if (b.PilotId == ownPilotId && ownPilotId > 0)
             {
-                result[key] = new FsaBookedBy(pilotNames.TryGetValue(b.PilotId, out var me) ? me : "", b.AircraftType, ownRegistration, Mine: true);
+                result[key] = new FsaBookedBy(pilotNames.TryGetValue(b.PilotId, out var me) ? me : "", b.AircraftType, ownRegistration, Mine: true) { PilotId = b.PilotId };
                 continue;
             }
             var candidates = bookedHere.Where(a => Same(a.Icao, b.AircraftType) && b.LocationIcao.Length > 0 && Same(a.Location, b.LocationIcao)).ToList();
@@ -124,7 +137,7 @@ public static class FsaBookedPilots
             int sameTypeHere = matched.Count(m => m.b.PilotId != ownPilotId && Same(m.b.AircraftType, b.AircraftType) && Same(m.b.LocationIcao, b.LocationIcao));
             string reg = candidates.Count == 1 && sameTypeHere == 1 ? candidates[0].Registration : "";
             string name = pilotNames.TryGetValue(b.PilotId, out var n) ? n : "";
-            if (name.Length > 0) result[key] = new FsaBookedBy(name, b.AircraftType, reg);
+            if (name.Length > 0) result[key] = new FsaBookedBy(name, b.AircraftType, reg) { PilotId = b.PilotId };
         }
         return result;
     }

@@ -295,6 +295,14 @@ public sealed class FsaApiClient
         return Rows(d.RootElement.Clone()).Select(ParseAircraft).ToList();
     }
 
+    /// <summary>The schedule kept on disk from its last answer, without asking FS Airlines; null when none is kept.</summary>
+    public List<FsaRoute>? ParseKeptRouteList()
+    {
+        if (Gate.Peek("getRouteList", new Dictionary<string, string>()) is not { } json) return null;
+        using var d = JsonDocument.Parse(json);
+        return Rows(d.RootElement.Clone()).Select(ParseRoute).ToList();
+    }
+
     /// <summary>The airline's log kept on disk from its last answer, without asking FS Airlines; null when none is kept.</summary>
     public List<FsaAirlineFlight>? ParseKeptAirlineLog()
     {

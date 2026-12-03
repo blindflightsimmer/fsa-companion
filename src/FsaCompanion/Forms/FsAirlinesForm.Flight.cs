@@ -47,6 +47,7 @@ public sealed partial class FsAirlinesForm
         var col = _flightCol;
         col.Controls.Add(Heading("Status"));
         col.Controls.Add(_flightStatus);
+        BuildRosterPanel(col);
         BuildDebriefPanel(_debriefPanel);
         col.Controls.Add(_debriefPanel);
         BuildBookPanel(_bookPanel);
@@ -88,6 +89,7 @@ public sealed partial class FsAirlinesForm
             if (_pendingPolicyExitNote != null) BeginInvoke(new Action(ShowPolicyExitNote));
             else if (_notices.Count > 0) BeginInvoke(new Action(ShowNextNotice));
         };
+        _svc.MessagesArrived += list => OnUi(() => ShowNewMessages(list));
         _svc.FlightReportUploaded += () => OnUi(async () =>
         {
             // the pilot is somewhere new and has a new flight on record: lists that depend on either read again
@@ -98,13 +100,24 @@ public sealed partial class FsAirlinesForm
             _reports = null;
             _careerList.Items.Clear();
             _debriefShown = true;
+            var flown = _svc.Booked;   // the flight just filed, before the refresh forgets it
+            _svc.ForgetFleetExport();
             await RefreshFlightAsync();
             await Task.Delay(3000);   // the report reaches the airline's list a moment after the client's upload
-            await LoadDebriefAsync();
+            _lastReport = null;
+            try { await LoadDebriefAsync(); }
+            catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }   // the roster still moves on
+            // the roster moves on: by the report (where it really landed) when it is this flight's, else by the booking
+            if (_lastReport is { } rep && (flown == null || Same(rep.Dep, flown.Dep)) && _roster?.Counted(rep.Id) != true)
+                AfterFlightForRoster(rep.Id, rep.Dep, rep.Arr);
+            else if (flown != null)
+                AfterFlightForRoster(0, flown.Dep, flown.Arr);   // the list has not caught up yet (or showed an older one)
         });
     }
 
     private string? _pendingPolicyExitNote;
+    /// <summary>The report LoadDebriefAsync read last (the roster checks it against the flight just filed).</summary>
+    private FsaReportSummary? _lastReport;
 
     private void ShowPolicyExitNote()
     {
@@ -667,6 +680,7 @@ public sealed partial class FsAirlinesForm
         var last = await _svc.NewestReportAsync();
         if (IsDisposed) return;
         if (last == null) { _debriefList.SetLines(new[] { "The report is not available yet. Open the Logbook tab later." }); return; }
+        _lastReport = last;
         var detail = await _svc.Api.GetReportDetailAsync(last.Id);
         if (IsDisposed) return;
         var report = detail.Ok && detail.Data is { } d ? ReportLines(d)

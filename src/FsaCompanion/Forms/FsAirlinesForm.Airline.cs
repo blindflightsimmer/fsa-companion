@@ -18,6 +18,7 @@ public sealed partial class FsAirlinesForm
     private readonly DisplayListBox _bankList = List("The bank", 150);
     private readonly DisplayListBox _standingsList = List("Standings", 150);
     private readonly DisplayListBox _airlineRecentList = List("Latest flights", 170);
+    private readonly DisplayListBox _pilotsList = List("Pilots", 200);
     private List<FsaAirlineFlight>? _airlineFlights;
     private DateTime _airlineFlightsAt = DateTime.MinValue;
 
@@ -45,9 +46,16 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(_airlineRecentList);
         col.Controls.Add(Heading("Challenges completed (running now)"));
         col.Controls.Add(_airlineChallengesList);
+        col.Controls.Add(Heading("Pilots (flying, booked, then by when they were last active)"));
+        col.Controls.Add(_pilotsList);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadAirlineAsync(refresh: true); };
-        col.Controls.Add(refresh);
+        var messages = new Button { Text = "Read my &messages", AutoSize = true };
+        messages.Click += async (_, _) => await SafelyAsync(ReadMessagesAsync);
+        var buttons = Row();
+        buttons.Controls.Add(refresh);
+        buttons.Controls.Add(messages);
+        col.Controls.Add(buttons);
         page.Controls.Add(col);
         _airlinePeriod.Items.AddRange(new object[] { "This week", "Last week", "This month" });
         _airlinePeriod.SelectedIndex = 0;
@@ -94,6 +102,68 @@ public sealed partial class FsAirlinesForm
         _airlineStatus.Text = $"{view.Flights} flight{(view.Flights == 1 ? "" : "s")} {periodName}.";
         await LoadBankAsync(from, to, periodName, refresh);
         await RenderAirlineChallengesAsync();
+        await LoadPilotsAsync();
+    }
+
+    /// <summary>The airline's pilots from the airline page (a website page), with the flight each is flying and the
+    /// hangar flight each booked, from what the Live flights tracker already holds.</summary>
+    private async Task LoadPilotsAsync()
+    {
+        if (!_svc.HasLogin) { _pilotsList.SetLines(new[] { "Sign in to FS Airlines on the Client tab to see the airline's pilots." }); return; }
+        var (pilots, error) = await _svc.PilotListAsync();
+        if (IsDisposed) return;
+        if (pilots == null) { _pilotsList.SetLines(new[] { (error ?? "The pilot list could not be read") + "." }); return; }
+        var live = _svc.Live;
+        var flights = live.Flights ?? Array.Empty<FsaLiveFlights.Placed>();
+        var rows = (live.Booked ?? Array.Empty<FsaBookedLive>()).ToDictionary(FsaBookedPilots.Key, r => r);
+        static bool SameName(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+        // the Flight Monitor names pilots, not ids: a flight is given only to a pilot the site marks as flying whose
+        // name no other flying pilot shares (BVI has two pilots of one name)
+        string? Flying(FsaPilotState p)
+        {
+            if (!p.Flying || pilots.Count(o => o.Flying && SameName(o.Name, p.Name)) != 1) return null;
+            return flights.FirstOrDefault(x => SameName(x.Flight.Pilot, p.Name)) is { } x
+                ? string.Join(", ", new[] { x.Flight.Number, $"{x.Flight.From} to {x.Flight.To}", FsaLiveTracker.ShortTypeName(x.Flight.AircraftType), x.Where }.Where(s => s.Length > 0))
+                : null;
+        }
+        string? Booked(FsaPilotState p)
+        {
+            foreach (var (key, by) in live.BookedBy)
+                if (by.PilotId == p.PilotId && rows.TryGetValue(key, out var r))
+                    return $"{r.Number}, {r.From} to {r.To}, " + string.Join(" ", new[] { FsaLiveTracker.ShortTypeName(by.AircraftType), by.Registration }.Where(s => s.Length > 0));
+            return null;
+        }
+        var lines = FsaPilotList.Lines(pilots, _svc.Pilot?.PilotId ?? 0, DateTime.UtcNow, Flying, Booked);
+        _pilotsList.SetLines(lines.Count > 0 ? lines : new List<string> { "No pilots listed." });
+        _pilotsList.AccessibleName = $"Pilots, {pilots.Count}";
+    }
+
+    /// <summary>Every crew-centre message, newest first, in a window (reading them marks the new ones read).</summary>
+    private async Task ReadMessagesAsync()
+    {
+        _airlineStatus.Text = "Reading your messages...";
+        var (all, error) = await _svc.AllMessagesAsync();
+        if (IsDisposed) return;
+        if (all == null) { _airlineStatus.Text = (error ?? "The messages could not be read") + "."; SayResult(_airlineStatus.Text); return; }
+        int fresh = all.Count(m => m.Unread);
+        _airlineStatus.Text = all.Count == 0 ? "You have no messages." : $"{all.Count} messages, {fresh} new.";
+        if (all.Count == 0) { SayResult(_airlineStatus.Text); return; }
+        var shown = all.Take(60).ToList();
+        var lines = shown.SelectMany((m, i) => FsaMessages.Lines(m, i, shown.Count)).ToList();
+        if (all.Count > shown.Count) lines.Add($"The {all.Count - shown.Count} older messages are on the crew centre's Messages page.");
+        using var dlg = new FsaNoticeDialog(fresh > 0 ? $"Messages, {fresh} new" : "Messages", "Messages", lines);
+        dlg.ShowDialog(this);
+    }
+
+    /// <summary>New messages arrived (FsAirlinesService.MessagesArrived): a window when FSA Companion is in front,
+    /// else spoken now and the window waits until it is brought up — never over the simulator.</summary>
+    private void ShowNewMessages(List<FsaMessage> fresh)
+    {
+        if (fresh.Count == 0 || IsDisposed) return;
+        var lines = fresh.SelectMany((m, i) => FsaMessages.Lines(m, i, fresh.Count)).ToList();
+        string title = fresh.Count == 1 ? $"Message from {fresh[0].From}" : $"{fresh.Count} new messages";
+        if (!PostNotice(title, "Messages", lines))
+            _announcer.AnnounceQueued(FsaMessages.Spoken(fresh) + (fresh.Count == 1 ? " It is shown when you bring up FSA Companion." : " They are shown when you bring up FSA Companion."));
     }
 
     /// <summary>The bank's net change over the period: gained or lost, money in and out, and each kind of spending

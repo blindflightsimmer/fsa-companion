@@ -26,7 +26,9 @@ public class BookedPilotsLiveProbe(ITestOutputHelper output)
         using var http = new HttpClient();
         var rows = FsaLiveFlights.ParseBooked(await http.GetStringAsync(FsaLiveFlights.TableUrl(va)), va)!;
         output.WriteLine($"hangar rows: {rows.Count} ({sw.ElapsedMilliseconds} ms)");
-        var pilots = FsaBookedPilots.ParsePilotList((await web.GetAirlinePageAsync(va, me, signIn)).html)!;
+        string airlinePage = (await web.GetAirlinePageAsync(va, me, signIn)).html ?? "";
+        var pilots = FsaBookedPilots.ParsePilotList(airlinePage)!;
+        output.WriteLine($"unread messages in the menu: {FsaMessages.UnreadCount(airlinePage)?.ToString() ?? "no menu"}");
         output.WriteLine($"pilots: {pilots.Count}, booked: {string.Join(", ", pilots.Where(p => p.HasBooked).Select(p => p.Name))} ({sw.ElapsedMilliseconds} ms)");
         var profiles = await Task.WhenAll(pilots.Where(p => p.HasBooked).Select(async p =>
             FsaBookedPilots.ParseProfileBooking(p.PilotId, (await web.GetProfilePageAsync(va, p.PilotId, signIn)).html)));
@@ -36,5 +38,8 @@ public class BookedPilotsLiveProbe(ITestOutputHelper output)
         output.WriteLine($"fleet: {fleet?.Count.ToString() ?? error} ({sw.ElapsedMilliseconds} ms)");
         var by = FsaBookedPilots.Match(rows, profiles.OfType<FsaProfileBooking>().ToList(), pilots.ToDictionary(p => p.PilotId, p => p.Name), fleet, me);
         foreach (var r in rows) output.WriteLine(FsaLiveFlights.BookedLine(r, by.GetValueOrDefault(FsaBookedPilots.Key(r)), FsaLiveTracker.ShortTypeName));
+        string? Booked(FsaPilotState p) => by.FirstOrDefault(kv => kv.Value.PilotId == p.PilotId) is { Value: not null } kv && rows.FirstOrDefault(r => FsaBookedPilots.Key(r) == kv.Key) is { } row
+            ? $"{row.Number}, {row.From} to {row.To}, {FsaLiveTracker.ShortTypeName(kv.Value.AircraftType)} {kv.Value.Registration}".Trim() : null;
+        foreach (var line in FsaPilotList.Lines(pilots, me, DateTime.UtcNow, _ => null, Booked)) output.WriteLine("pilot: " + line);
     }
 }

@@ -27,6 +27,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location and who leads the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _liveNotices = new() { Text = "Say when another pilot of the airline starts a flight or lands", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _competition = new() { Text = "Speak and show the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts, in a window as well", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
+    private readonly CheckBox _messages = new() { Text = "Show new crew-centre messages in a window when they arrive (spoken when FSA Companion is not in front)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _stands = new() { Text = "Suggest a stand the booked aircraft fits, at departure and on arrival", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimAtc = new() { Text = "Say which airports have ATC online on VATSIM when I book, and suggest flights to them in Where to fly next", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimStands = new() { Text = "Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
@@ -80,6 +81,7 @@ public sealed class SettingsForm : Form
         _updates.Checked = _settings.CheckForUpdates;
         _welcome.Checked = _settings.SpeakWelcome;
         _competition.Checked = _settings.SpeakCompetitionNews;
+        _messages.Checked = _settings.ShowCrewCentreMessages;
         _liveNotices.Checked = _settings.SpeakLiveFlightNotices;
         _stands.Checked = _settings.SuggestStands;
         _vatsimStands.Checked = _settings.CheckVatsimStands;
@@ -118,6 +120,7 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_welcome);
         flow.Controls.Add(_competition);
         flow.Controls.Add(_liveNotices);
+        flow.Controls.Add(_messages);
         flow.Controls.Add(_stands);
         flow.Controls.Add(_vatsimStands);
         flow.Controls.Add(_vatsimAtc);
@@ -180,6 +183,7 @@ public sealed class SettingsForm : Form
         _settings.CheckForUpdates = _updates.Checked;
         _settings.SpeakWelcome = _welcome.Checked;
         _settings.SpeakCompetitionNews = _competition.Checked;
+        _settings.ShowCrewCentreMessages = _messages.Checked;
         _settings.SpeakLiveFlightNotices = _liveNotices.Checked;
         _settings.SuggestStands = _stands.Checked;
         _settings.CheckVatsimStands = _vatsimStands.Checked;

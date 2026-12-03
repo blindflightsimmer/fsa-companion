@@ -16,6 +16,8 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [The window](#the-window)
 - [Stand suggestions](#stand-suggestions)
 - [Challenges](#challenges)
+- [Rosters](#rosters)
+- [Crew-centre messages](#crew-centre-messages)
 - [ACARS messages](#acars-messages)
 - [Destination weather](#destination-weather)
 - [On time](#on-time)
@@ -158,7 +160,7 @@ Every copy of FSA Companion shares the airline's one FS Airlines key, and FS Air
 
 ### Flight
 
-The Flight tab follows your flight, so it always shows what to do next. It starts with a **Status** box that says where you are: no flight booked, booked, or flying. What is below it changes with that.
+The Flight tab follows your flight, so it always shows what to do next. It starts with a **Status** box that says where you are: no flight booked, booked, or flying. What is below it changes with that. When you have a roster, **Your roster** comes straight after the status, whether a flight is booked or not (see [Rosters](#rosters)).
 
 #### No flight booked: booking
 
@@ -345,6 +347,8 @@ The Airline tab shows the airline's big hitters, from every pilot's flights. Cho
 - **The bank**: for airline managers, what the airline's bank did over the period, from its Finances page: how much it gained or lost, money in and out, then each kind (flight revenue, aircraft sold, A-checks, seat changes and so on). Pilots who cannot open the airline's finances do not see this part.
 - **Standings**: every pilot, by time in the air.
 - **Latest flights**: the airline's most recent flights, with the pilot, route, time, rating, what the flight earned the airline and landing rate.
+- **Pilots**: every pilot of the airline, those flying first, then those with a flight booked, then by when they were last active, for example *"Tyler Rodick, Trainee, booked BVI0124, Atlanta to Miami, A320 F-AQNZ, at Hartsfield - Jackson Atlanta I, last active Nov 30, 23:31"*. A pilot in the air shows the flight and where it is, from the Live flights list. It comes from the airline page on the FS Airlines website, never from the shared API allowance.
+- **Read my messages**, a button below the lists, opens your crew-centre messages, newest first (see [Crew-centre messages](#crew-centre-messages)).
 - **Challenges completed (running now)**: each challenge running now that someone in the airline has completed, with who and when, first first, for example *"Christmas Run (until 24 December): Gus Pacleb (3 December), Robin Kipp (9 December)."* The last line counts the challenges nobody has completed yet. See [Challenges](#challenges).
 
 ### The friendly competition
@@ -499,6 +503,58 @@ Each line gives the title, how hard it is (easy, medium, hard or epic), how long
 
 **New challenges** need no new version of FSA Companion: the list is kept on FSA Companion's GitHub page, and the app reads the latest copy at most twice a day.
 
+## Rosters
+
+A roster is a day of flights, one after another, each leaving from where the last one landed. FS Airlines lets you book only one flight at a time, so FSA Companion keeps the roster on your computer and, each time a report is filed, offers to book the next flight for you. Rosters come after training: a pilot still in training flies the training flights first.
+
+### Making a roster
+
+On the Flight tab, choose **Airline schedule** in **How do you want to book**, then press **Create roster** (it says **Create a new roster** when you already have one). The **Create roster** window asks **How do you want to make your roster**:
+
+- **Build it for me from the airline's schedule**. Then fill in:
+  - **How many flights today**: 1 to 8.
+  - **Time you have today, in hours**: 1 to 18, in half hours. This is the whole day: the flights and a 45-minute turnaround between each one. The roster never goes over it.
+  - **Aircraft**: any free aircraft where you are, or one particular aircraft, here or at another airport. With one at another airport the roster starts there, and booking the first flight offers you a move there first (you hear the cost).
+  - **End the day back where it starts**: ticked by the standard.
+  - **Also use real-world routes the airline does not fly yet**: only for pilots who may add routes to the airline's schedule. See below.
+
+  Press **Create roster**. The roster window lists each flight, with the time it might leave and land if you start in about half an hour. Press **Accept, book the first flight**, **Show another roster** (never the same one twice), **Change what I asked**, or **Cancel**. Accept saves the roster and takes you straight into booking the first flight, the same steps as booking any flight: a move if you are somewhere else, the aircraft list (starting on the roster's aircraft), and SimBrief.
+
+  A built roster uses one aircraft all day. It only uses flights that aircraft may fly (its type allowed on the route and within its range), never a training flight, never a flight another pilot has booked, and never the same route twice. It prefers flights the schedule runs today, flights of similar length, and somewhere new at each stop. If the number of flights you asked for does not fit the time, you are told and given fewer. If no roster can end back where it started, you are told and given one that ends elsewhere.
+
+- **I'll pick the flights myself, one after another**. Press **Start picking flights**. A list shows the airline's flights from where you are. Choose one and press **Add, then pick the next**: it goes on your roster, and the list then shows flights from where that one lands, so the day follows on. The last line of the list, **Flights from another airport**, asks for an airport's ICAO code instead. Press **Done** when you have them all; you are asked whether to book the first one now.
+
+You can also add a flight while browsing the schedule: choose it in the **Routes** list and press **Add selected flight to roster**. If it does not leave from where your roster ends, you are asked first. The **From** box then moves to where it lands, so the list carries on from there.
+
+### Your roster
+
+When you have a roster, **Your roster** shows on the Flight tab, booked or not. The first line says which flight is next and how many are flown, for example *"Flight 2 of 4 next: BVI1624, Kennedy Intl (KJFK) to Ft Lauderdale-Hollywood Intl (KFLL). 1 flown."* Then a summary, then each flight; flown ones say *"Flown."*
+
+- **Delete** on a flight in the list takes it off the roster. A flight already flown stays.
+- **Book next roster flight** books the next one.
+- **Add flights to roster** opens the same list as picking the flights yourself, starting from where your roster ends.
+- **Clear roster** asks first, then removes the whole roster. A flight you have already booked stays booked.
+
+### After each flight
+
+When your report is filed, the roster moves on and a window **Roster: flight 2 of 4** shows the rest of the day with three buttons: **Book the next flight** (straight into booking it), **Cancel the rest of my roster**, and **Later** (it waits for **Book next roster flight**). The window appears only when FSA Companion is in front, never over the simulator; until then you hear what the next flight is.
+
+- If you diverted, the flight still counts. When the next roster flight leaves from somewhere else, you are told and booking it offers a move.
+- A flight that is not on your roster does not move it on; you hear that the next roster flight is still the same one.
+- A report filed while FSA Companion was closed is caught up from your flight history the next time you book a roster flight.
+- If the next flight has gone (booked by another pilot, or taken out of the schedule), FSA Companion builds the rest of the day again from where you are, still ending where the day started and away from airports you have already been to, and shows it for you to accept.
+- The last flight of the roster says *"Roster complete"* and the roster is put away. A roster more than two days old is put away at the next report.
+
+### Routes the airline does not fly yet
+
+With **Also use real-world routes the airline does not fly yet** ticked, a built roster may include a route real airlines fly between two airports but this airline does not, from the same real-world figures as [Where to fly next](#flight). The roster lists it as *"New route (you add it to the schedule)"*, and the schedule's own flights are always preferred. When you get to it, FSA Companion explains, then opens the same **Add to schedule** window as for a SimBrief plan, filled in. Check it and press **Add to schedule**; the new flight is then booked like any other. If your account may not add routes, the rest of the day is built again from the schedule instead.
+
+## Crew-centre messages
+
+Messages to you on the FS Airlines crew centre (from FS Airlines itself, such as maintenance updates and aircraft sales, from airline managers, or from other pilots) appear in a window when they arrive, for example *"From FS Airlines, Dec 03, 00:29. There is an update to the maintenance on your aircraft. Boeing 747-8F D-PRLT. Maintenance has started."* Each line of a message is its own line in the window. The window appears only when FSA Companion is in front, never over the simulator; until then you hear the message and it waits for you. Nothing is checked during a take-off or landing; it waits until that is over.
+
+FSA Companion notices new messages from the crew-centre pages it already reads, and otherwise looks every five minutes, all on the website, never using the shared API allowance. Reading them, here or on the website, marks them read on FS Airlines, and a message is never shown twice. **Read my messages** on the Airline tab shows your latest 60 messages, sent ones included (*"You to …"*). Turn the windows off in Settings, General tab.
+
 ## ACARS messages
 
 Airline pilots get their paperwork and reports by ACARS, a text link between the aircraft and the airline. FSA Companion does the same during your flight. Each message arrives in the **ACARS messages** list on the Flight tab, under the In flight list.
@@ -594,6 +650,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Check for a new version when FSA Companion starts**: on by default. The offer lists what is new; **Help, What's new** shows the whole changelog at any time. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, other pilots' reports and landing achievements as their flights come in, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).
 - **Say when another pilot of the airline starts a flight or lands**: on by default. See [What you will hear](#what-you-will-hear). The Live flights tab lists them either way.
+- **Show new crew-centre messages in a window when they arrive (spoken when FSA Companion is not in front)**: on by default. See [Crew-centre messages](#crew-centre-messages).
 - **Suggest a stand the booked aircraft fits, at departure and on arrival**: on by default. See [Stand suggestions](#stand-suggestions).
 - **Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested**: on by default. Without it, stands are suggested from the navigation database alone.
 - **Say which airports have ATC online on VATSIM when I book, and suggest flights to them in Where to fly next**: on by default. When you book a scheduled flight, the confirmation ends with who is controlling at each end, for example *"Ground and tower online on VATSIM at Heathrow (EGLL), with London Control above. No controller at Kastrup (EKCH), but Kobenhavn Control is covering it from above on VATSIM."*, or *"No ATC on VATSIM covering Kastrup (EKCH) right now."* It is a note, not a warning. See [VATSIM](#vatsim) for how coverage is worked out.

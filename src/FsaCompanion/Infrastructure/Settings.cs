@@ -100,6 +100,10 @@ public class UserSettings
     /// who passed you at start (FsaCompetition). Shown on the Flight and Airline tabs either way.</summary>
     public bool SpeakCompetitionNews { get; set; } = true;
 
+    /// <summary>New crew-centre messages (from FS Airlines, managers or other pilots) shown in a window when they
+    /// arrive, or spoken when FSA Companion is not in front (FsaMessages; website pages, none of the API).</summary>
+    public bool ShowCrewCentreMessages { get; set; } = true;
+
     /// <summary>Say when another pilot of the airline starts a flight or lands (FS Airlines' public Flight Monitor;
     /// no API calls). The Live flights tab lists them either way.</summary>
     public bool SpeakLiveFlightNotices { get; set; } = true;
