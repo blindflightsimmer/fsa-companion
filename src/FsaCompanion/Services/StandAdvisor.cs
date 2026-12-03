@@ -119,6 +119,9 @@ public sealed class StandAdvisor
         _saved.Departure.TryGetValue(key, out string? savedId);
         var keep = savedId == null ? null : stands.FirstOrDefault(s => s.Identity == savedId);
         var pick = StandPicker.Pick(stands, check.SpanM, IsCargo(b), b.Number + b.Dep, check.Blocked, check.UkStands, keep);
+        Log.Info("stands", $"departure check {b.Dep}: {(pick == null ? "none free" : pick.Stand.Identity)}" +
+                           (savedId == null ? " (first pick)" : savedId == pick?.Stand.Identity ? " (kept)" : $" (was {savedId})") +
+                           $" ({check.Blocked.Count} taken, vatsim {check.Vatsim})");
         if (pick == null)
             return $"Departure stand: no free stand at {b.Dep} fits {SizeWords(check)}.{check.VatsimNote}";
 

@@ -426,6 +426,10 @@ public sealed partial class FsAirlinesService : IDisposable
         {
             _tick++;
             if (_phaseSpeech.Tick(DateTime.UtcNow) is { } settled && S.FsAirlinesSpeakEvents) Say($"FS Airlines: {settled}.");
+            // the departure stand: checked against VATSIM every two minutes while a flight is booked and not started,
+            // whether or not the window is open (the Booked flight list used to be the only thing that rechecked it,
+            // so with FSA Companion in the tray a stand someone parked on was never noticed)
+            if (_tick % 120 == 0 && Booked is { InProgressState: null } dep && !Guard.FlightActive) _ = Stands.DepartureLineAsync(dep);
             IntPtr known = _client;
             bool look = known != IntPtr.Zero || _tick % 3 == 0;   // look for a closed client every 3 s
             if (!look) return;
