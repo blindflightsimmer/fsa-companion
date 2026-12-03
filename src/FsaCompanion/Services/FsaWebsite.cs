@@ -86,6 +86,11 @@ public sealed partial class FsaWebsite
     public Task<(string? html, string? error)> GetAirlinePageAsync(int vaId, int pilotId, Func<Task<bool>> signIn) =>
         GetPageAsync(vaId, pilotId, "status=va", signIn);
 
+    /// <summary>A pilot's profile page (crew centre, signed in): where they are and their booked flight, if any.
+    /// A website page, not an API call.</summary>
+    public Task<(string? html, string? error)> GetProfilePageAsync(int vaId, int profilePilotId, Func<Task<bool>> signIn) =>
+        GetPageAsync(vaId, profilePilotId, "status=profile", signIn);
+
     /// <summary>Every FS Airlines aircraft type (the crew centre's type database, one page, ~1,100 rows).</summary>
     public async Task<List<FsaAircraftType>?> GetAircraftTypesAsync(int vaId, int pilotId, Func<Task<bool>> signIn)
     {

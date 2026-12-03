@@ -290,12 +290,21 @@ public static class FsaLiveFlights
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { return false; }
     }
 
-    /// <summary>"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)". FS Airlines does
-    /// not say who booked a flight, and where pilots happen to be does not say it either, so no pilot is named.</summary>
-    public static string BookedLine(FsaBookedLive b)
+    /// <summary>"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, booked by marshall fairbrother, 757-200 N123AB, in the
+    /// hangar (not started yet)". Who booked comes from <see cref="FsaBookedPilots"/> (the pilot list's "Flight booked"
+    /// mark and that pilot's profile); without it no pilot is named, since where pilots happen to be says nothing.
+    /// <paramref name="typeName"/> names an ICAO type ("757-200").</summary>
+    public static string BookedLine(FsaBookedLive b, FsaBookedBy? by = null, Func<string, string>? typeName = null)
     {
         string when = Clock(b.DepTime) is { } dep ? $", scheduled {dep} UTC" : "";
-        return $"{b.Number}, {b.From} to {b.To}{when}, in the hangar (not started yet)";
+        string who = "";
+        if (by != null)
+        {
+            string type = by.AircraftType.Length > 0 ? (typeName?.Invoke(by.AircraftType) ?? by.AircraftType) : "";
+            string aircraft = string.Join(" ", new[] { type, by.Registration }.Where(x => x.Length > 0));
+            who = (by.Mine ? ", booked by you" : $", booked by {by.Pilot}") + (aircraft.Length > 0 ? $", {aircraft}" : "");
+        }
+        return $"{b.Number}, {b.From} to {b.To}{when}{who}, in the hangar (not started yet)";
     }
 
     /// <summary>"Declan Webster, Logan Intl (KBOS) to Chicago O'Hare International (KORD), 737-900 (B739), arrived Nov

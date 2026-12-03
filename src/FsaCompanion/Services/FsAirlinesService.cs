@@ -142,6 +142,10 @@ public sealed partial class FsAirlinesService : IDisposable
         Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
         Api.AirlineLogStillCurrent = AirlineLogStillCurrentAsync;
         Live.MyLivePhase = () => Guard.FlightActive ? _lastPhase : null;
+        // who booked the hangar flights: the pilots' profile pages and the aircraft export, website only (never the API)
+        Live.ProfilePage = async id => HasLogin && Pilot != null ? (await Web.GetProfilePageAsync(Credentials().vaId, id, WebSignIn)).html : null;
+        Live.Fleet = async since => (await FleetFromWebsiteAsync(refresh: _fleetCsvAt < since).ConfigureAwait(true)) ?? Api.ParseKeptAircraftList();
+        Live.Own = () => (Pilot?.PilotId ?? 0, Booked?.AircraftId ?? 0, Booked?.Aircraft?.Registration ?? "");
         Live.FlightsChanged += OnAirlineFlightsChanged;
         Live.OtherFlightsEnded += OnOtherFlightsEnded;
         Stands = new StandAdvisor(airports, sim, SayAfterListsSettle,

@@ -177,8 +177,10 @@ public sealed partial class FsAirlinesForm
         // planning and packages belong before Fly!; in the air they only lengthen the row. They come back with an
         // abort (IsFlying goes false) and when the client closes mid-flight
         bool underWay = flying && _svc.ClientRunning;
-        foreach (var btn in new[] { _simBriefButton, _loadPackagesButton, _unloadPackagesButton })
-            if (btn != null) btn.Visible = !underWay;
+        if (_simBriefButton != null) _simBriefButton.Visible = !underWay;
+        // the package buttons only when there may be something to do: from what was already read, never a new read
+        if (_loadPackagesButton != null) _loadPackagesButton.Visible = !underWay && PackagesMayBeWaiting();
+        if (_unloadPackagesButton != null) _unloadPackagesButton.Visible = !underWay && PackagesMayBeAboard();
         // in the air the In flight list leads and carries the booking's facts; the briefing folds into a button
         _bookedHeading.Visible = _flightList.Visible = _briefingHeading.Visible = _briefingList.Visible = !underWay;
         _detailsButton.Visible = underWay;
@@ -201,6 +203,18 @@ public sealed partial class FsAirlinesForm
             else _flightStatus.Focus();
         }
     }
+
+    /// <summary>False only when the booked flight's list says the booked aircraft carries no packages (read with the
+    /// booking): Unload would have nothing to unload. Not known yet: true, so the button is there.</summary>
+    private bool PackagesMayBeAboard() =>
+        !(_svc.Booked is { } b && b.AircraftId > 0 && _onBoardFor == b.AircraftId && _onBoardKg is >= 0 and < 1);
+
+    /// <summary>False only when the Packages tab's list, read at the departure within the last 15 minutes, has no
+    /// package for the booked flight's destination. Not read (or older): true, so the button is there.</summary>
+    private bool PackagesMayBeWaiting() =>
+        !(_svc.Booked is { } b && _pkgDestinations != null && _pkgIcao != null && Same(_pkgIcao, b.Dep)
+          && DateTime.UtcNow - _pkgAt <= TimeSpan.FromMinutes(15)
+          && !_pkgDestinations.Any(d => Same(d.Icao, b.Arr) && d.Count > 0));
 
     private Control? DeepFocused()
     {

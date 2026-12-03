@@ -63,7 +63,7 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
         }
         lines.Add("");
         lines.Add("BOOKED, IN THE HANGAR");
-        lines.AddRange(booked.Select(FsaLiveFlights.BookedLine));
+        lines.AddRange(booked.Select(b => FsaLiveFlights.BookedLine(b)));
         if (booked.Count == 0) lines.Add("No flights booked and waiting.");
         lines.Add("");
         lines.Add("LAST 5 FLIGHTS");

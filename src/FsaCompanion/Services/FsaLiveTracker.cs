@@ -66,6 +66,24 @@ public sealed class FsaLiveTracker : IDisposable
     public IReadOnlyList<FsaBookedLive>? Booked { get; private set; }
     /// <summary>The airline's last flights (its crew-centre page, signed in); null until read or without a sign-in.</summary>
     public IReadOnlyList<FsaRecentFlight>? Recent { get; private set; }
+    /// <summary>Who booked each hangar flight and with what, by <see cref="FsaBookedPilots.Key"/> (the airline page's
+    /// "Flight booked" pilots and their profiles); empty until read, and a flight is missing when it could not be told.</summary>
+    public IReadOnlyDictionary<string, FsaBookedBy> BookedBy { get; private set; } = new Dictionary<string, FsaBookedBy>();
+    /// <summary>Reads one pilot's profile page (website, signed in); set by the service. Null: who booked is not looked up.</summary>
+    public Func<int, Task<string?>>? ProfilePage { get; set; }
+    /// <summary>The airline's aircraft for telling which one a pilot booked, without the API (the website export, read
+    /// again when older than the given time, else the kept list); set by the service.</summary>
+    public Func<DateTime, Task<IReadOnlyList<FsaAircraft>?>>? Fleet { get; set; }
+    /// <summary>This pilot's own id and booked aircraft's registration (their own booking is named "you").</summary>
+    public Func<(int pilotId, int aircraftId, string registration)>? Own { get; set; }
+    private readonly Dictionary<int, (FsaProfileBooking? booking, DateTime at)> _profiles = new();
+    private HashSet<int> _bookedPilots = new();
+    private DateTime _bookedPilotsChangedAt = DateTime.MinValue;
+    private Dictionary<int, string> _pilotNames = new();
+    /// <summary>A profile whose booking matches no hangar flight is read again no sooner than this.</summary>
+    private static readonly TimeSpan ProfileAgainAfter = TimeSpan.FromSeconds(60);
+    /// <summary>A hangar flight nobody could be matched to reads the airline page again, but no sooner than this.</summary>
+    private static readonly TimeSpan PilotListAgainAfter = TimeSpan.FromSeconds(60);
     /// <summary>The airline's name ("BVI virtual"), from a flight or the airline's page; null until known.</summary>
     public string? AirlineName { get; private set; }
 
@@ -136,7 +154,6 @@ public sealed class FsaLiveTracker : IDisposable
         try
         {
             bool wantTable = TabShown && DateTime.UtcNow - _rowsAt >= TableEvery;
-            bool wantAirline = TabShown && DateTime.UtcNow - _airlinePageAt >= AirlinePageEvery;
             string? myName = _myName(), booked = _myBookedNumber();
             var db = _airports();
             var result = await Task.Run(async () =>
@@ -161,6 +178,11 @@ public sealed class FsaLiveTracker : IDisposable
             if (result.flights == null) { Fail("the Flight Monitor page did not have the expected map"); return; }
             if (result.rows != null) { _rows = result.rows; _rowsAt = DateTime.UtcNow; }
             if (result.booked != null) Booked = result.booked;
+            // a hangar flight nobody is matched to yet (just booked): the pilot list is read again sooner, so its
+            // "Flight booked" mark can say who
+            bool unmatched = ProfilePage != null && Booked is { Count: > 0 } bk && bk.Any(r => !BookedBy.ContainsKey(FsaBookedPilots.Key(r)));
+            bool wantAirline = TabShown && (DateTime.UtcNow - _airlinePageAt >= AirlinePageEvery
+                                            || (unmatched && DateTime.UtcNow - _airlinePageAt >= PilotListAgainAfter));
             if (wantAirline)
             {
                 _airlinePageAt = DateTime.UtcNow;
@@ -170,6 +192,7 @@ public sealed class FsaLiveTracker : IDisposable
                     {
                         if (FsaLiveFlights.ParseRecent(page) is { } recent) Recent = recent;
                         if (FsaLiveFlights.ParseAirlineName(page, va) is { } name) AirlineName = name;
+                        if (await Task.Run(() => FsaBookedPilots.ParsePilotList(page)).ConfigureAwait(true) is { } pilots) TakePilotList(pilots);
                     }
                     else _airlinePageAt = DateTime.MinValue;   // not signed in yet: try again on the next read
                 }
@@ -234,6 +257,14 @@ public sealed class FsaLiveTracker : IDisposable
             if (started.Count + ended.Count > 0) Log.Info("live", $"started {started.Count}, ended {ended.Count}, flying {placed.Count}");
             if (othersEnded.Count > 0) OtherFlightsEnded?.Invoke(othersEnded);
             Raise();
+            // who booked the hangar flights: after the flights are shown, so the live list never waits for the
+            // profile pages (a first look reads one per booked pilot, a few seconds; later ones only what changed)
+            if (TabShown && result.booked != null && !_disposed)
+            {
+                try { await UpdateBookedByAsync().ConfigureAwait(true); }
+                catch (Exception ex) { Log.Info("live", $"booked by: {ex.Message}"); }
+                Raise();
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -246,6 +277,53 @@ public sealed class FsaLiveTracker : IDisposable
             Log.Warn("live", $"read: {ex.Message}");
         }
         finally { _busy = false; }
+    }
+
+    /// <summary>The pilot list just read: who has a flight booked now. A pilot no longer booked is forgotten.</summary>
+    private void TakePilotList(List<FsaPilotState> pilots)
+    {
+        _pilotNames = pilots.GroupBy(p => p.PilotId).ToDictionary(g => g.Key, g => g.First().Name);
+        var booked = pilots.Where(p => p.HasBooked).Select(p => p.PilotId).ToHashSet();
+        if (!booked.SetEquals(_bookedPilots)) _bookedPilotsChangedAt = DateTime.UtcNow;
+        _bookedPilots = booked;
+        foreach (int id in _profiles.Keys.Where(id => !booked.Contains(id)).ToList()) _profiles.Remove(id);
+    }
+
+    /// <summary>
+    /// Works out who booked each hangar flight: reads the profile of every "Flight booked" pilot not yet read, or whose
+    /// booking matched no hangar flight a minute or more ago (it may have changed), four at a time, off the UI thread;
+    /// then the aircraft from the fleet (website export, read again when a pilot booked since it was read). Website
+    /// pages only, never the API, and only while the Live flights tab is shown.
+    /// </summary>
+    private async Task UpdateBookedByAsync()
+    {
+        if (ProfilePage is not { } read || Booked is not { } rows) return;
+        if (rows.Count == 0) { BookedBy = new Dictionary<string, FsaBookedBy>(); return; }
+        var now = DateTime.UtcNow;
+        var toRead = _bookedPilots.Where(id => !_profiles.TryGetValue(id, out var p)
+                                               || (now - p.at >= ProfileAgainAfter && (p.booking is not { } b || !rows.Any(r => FsaBookedPilots.Matches(r, b)))))
+            .Take(12).ToList();
+        if (toRead.Count > 0)
+        {
+            using var gate = new SemaphoreSlim(4);
+            var read1 = await Task.Run(() => Task.WhenAll(toRead.Select(async id =>
+            {
+                await gate.WaitAsync().ConfigureAwait(false);
+                try { return (id, booking: FsaBookedPilots.ParseProfileBooking(id, await read(id).ConfigureAwait(false)), ok: true); }
+                catch (Exception ex) { Log.Info("live", $"profile {id}: {ex.Message}"); return (id, booking: (FsaProfileBooking?)null, ok: false); }
+                finally { gate.Release(); }
+            }))).ConfigureAwait(true);
+            foreach (var r in read1.Where(r => r.ok)) _profiles[r.id] = (r.booking, DateTime.UtcNow);
+            Log.Info("live", $"booked pilots: read {read1.Count(r => r.ok)} profiles, {read1.Count(r => r.booking != null)} with a booked flight");
+        }
+        var bookings = _profiles.Values.Select(p => p.booking).OfType<FsaProfileBooking>().ToList();
+        IReadOnlyList<FsaAircraft>? fleet = null;
+        if (Fleet is { } f && bookings.Count > 0)
+            try { fleet = await f(_bookedPilotsChangedAt).ConfigureAwait(true); }
+            catch (Exception ex) { Log.Info("live", $"fleet for bookings: {ex.Message}"); }
+        var own = Own?.Invoke() ?? (0, 0, "");
+        var names = _pilotNames;
+        BookedBy = await Task.Run(() => FsaBookedPilots.Match(rows, bookings, names, fleet, own.pilotId, own.aircraftId, own.registration)).ConfigureAwait(true);
     }
 
     private void Fail(string why)

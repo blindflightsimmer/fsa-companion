@@ -71,6 +71,7 @@ public sealed partial class FsAirlinesForm
         _pkgAt = DateTime.UtcNow;
         ApplyPackageFilter();
         _pkgStatus.Text = FormattableString.Invariant($"{r.Data.Sum(d => d.Count):N0} packages waiting at {here}, for {r.Data.Count:N0} destinations.");
+        if (_hasFlight) ApplyStage();   // the Flight tab's Load packages button follows what is waiting
     }
 
     private void ApplyPackageFilter()
@@ -203,7 +204,28 @@ public sealed partial class FsAirlinesForm
         // the packages left on the aircraft)
         if (!ok && beforeCancel) { SayResult(message.TrimEnd('.') + ". The booking was not cancelled."); return (false, true); }
         SayResult(message);
+        if (ok) await AfterUnloadAsync(b);
         return (true, true);
+    }
+
+    /// <summary>After an unload: the booked flight's "Packages on board" line and the Unload button follow what the
+    /// aircraft carries now — the answer the unload's own check just read, kept, so no new call.</summary>
+    private async Task AfterUnloadAsync(FsaBookedFlight b)
+    {
+        if (b.AircraftId <= 0 || _svc.Booked?.AircraftId != b.AircraftId) return;
+        FsaResult<List<FsaLoadedPackage>> onBoard;
+        using (FsaCallGate.Kept()) onBoard = await _svc.Api.GetAircraftPackagesAsync(b.AircraftId);
+        if (IsDisposed || !onBoard.Ok || onBoard.Data == null) return;
+        var forHere = onBoard.Data.Where(p => p.Arrival == b.Arr).ToList();
+
+        _onBoardLine = onBoard.Data.Count == 0 ? "Packages on board: none"
+            : FormattableString.Invariant($"Packages on board: {onBoard.Data.Count} ({FsaWeight.Text(onBoard.Data.Sum(p => p.SizeKg))}), {forHere.Count} for {b.Arr} paying {forHere.Sum(p => p.Payment):N0} v$");
+        _onBoardFor = b.AircraftId;
+        _onBoardKg = onBoard.Data.Sum(p => p.SizeKg);
+        var lines = _flightList.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
+        int at = lines.FindIndex(l => l.StartsWith("Packages on board:", StringComparison.Ordinal));
+        if (at >= 0 && lines[at] != _onBoardLine) { lines[at] = _onBoardLine; _flightList.SetLines(lines); }
+        ApplyStage();
     }
 
     private async Task CharterToAsync(string? icao)

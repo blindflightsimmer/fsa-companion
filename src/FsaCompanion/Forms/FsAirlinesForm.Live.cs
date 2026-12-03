@@ -36,7 +36,7 @@ public sealed partial class FsAirlinesForm
         row.Controls.Add(details);
         row.Controls.Add(refresh);
         col.Controls.Add(row);
-        col.Controls.Add(Heading("Booked, in the hangar (not started yet, so no details until they fly)"));
+        col.Controls.Add(Heading("Booked, in the hangar (not started yet), with who booked and the aircraft"));
         col.Controls.Add(_bookedLiveList);
         col.Controls.Add(Heading("Last 5 flights"));
         col.Controls.Add(_recentLiveList);
@@ -110,7 +110,7 @@ public sealed partial class FsAirlinesForm
     {
         var live = _svc.Live;
         var booked = live.Booked is { } b
-            ? b.Select(FsaLiveFlights.BookedLine).ToList()
+            ? b.Select(x => FsaLiveFlights.BookedLine(x, live.BookedBy.GetValueOrDefault(FsaBookedPilots.Key(x)), FsaLiveTracker.ShortTypeName)).ToList()
             : new List<string> { "Not read yet." };
         if (booked.Count == 0) booked.Add("No flights booked and waiting.");
         _bookedLiveList.SetLines(booked);
