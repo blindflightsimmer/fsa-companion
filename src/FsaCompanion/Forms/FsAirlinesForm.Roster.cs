@@ -263,9 +263,17 @@ public sealed partial class FsAirlinesForm
             SayResult("Rosters come after training. Fly your training flights first: Where to fly next lists them.");
             return;
         }
-        // the flights this pilot may book (their rank), with the full schedule's times; else the whole schedule
+        // the whole schedule is the pool; FS Airlines' bookable list holds only the flights from where the pilot is
+        // now, so it decides the first flight alone (a route it names that the kept schedule lacks is added)
         var bookable = await _svc.PilotCallAsync(p => _svc.Api.GetBookableRoutesAsync(p));
-        var pool = bookable.Ok && bookable.Data is { Count: > 0 } b ? FsaRouteDetails.FillFrom(b, routes) : routes;
+        HashSet<int>? firstIds = null;
+        var pool = routes;
+        if (bookable.Ok && bookable.Data is { Count: > 0 } b)
+        {
+            var filled = FsaRouteDetails.FillFrom(b, routes);
+            firstIds = filled.Select(r => r.Id).ToHashSet();
+            pool = routes.Concat(filled.Where(r => routes.All(x => x.Id != r.Id))).ToList();
+        }
         var free = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition).ToList();
         var freeHere = free.Where(a => Same(a.Location, here)).OrderBy(a => _svc.TypeName(a)).ThenBy(a => a.Registration).ToList();
         var freeAway = free.Where(a => !Same(a.Location, here)).OrderBy(a => Place(a.Location)).ThenBy(a => _svc.TypeName(a)).ToList();
@@ -319,7 +327,7 @@ public sealed partial class FsAirlinesForm
             var db = _svc.Airports;
             var request = new FsaRosterRequest(start, _askFlights, minutes, _askHome, aircraft, pool, booked, DateTime.UtcNow,
                 FsaRoster.Distances(icao => db?.GetAirport(icao) is { } x ? (x.Latitude, x.Longitude) : null),
-                real);
+                real, FirstLegIds: Same(start, here) ? firstIds : null);
             var plan = await PreviewRosterAsync(request, "Your roster", realNote, Same(start, here) ? "" : $"The roster starts at {Place(start)}, where {chosen!.Registration} is; booking the first flight offers you a move there.");
             if (plan == null) return;
             if (plan.Value.plan == null) continue;   // Change what I asked

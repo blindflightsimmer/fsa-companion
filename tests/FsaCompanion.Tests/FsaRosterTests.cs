@@ -50,6 +50,36 @@ public class FsaRosterTests
     }
 
     [Fact]
+    public void The_bookable_list_decides_only_the_first_flight()
+    {
+        // FS Airlines' bookable list holds only flights from where the pilot is (2026-12-03: EKCH, 3 flights in 12
+        // hours came out as one): the rest of the day still comes from the whole schedule
+        var net = Network();
+        var fromHere = net.Where(x => x.Dep == "EKCH").Select(x => x.Id).ToList();
+        var r = FsaRoster.Build(Q(net, 3, 8 * 60) with { FirstLegIds = fromHere });
+        Assert.Equal(3, r.Plan!.Legs.Count);
+        Assert.Null(r.Note);
+        // and a first flight it does not list is never chosen
+        int london = net.Single(x => x.Dep == "EKCH" && x.Arr == "EGLL").Id;
+        var p = FsaRoster.Build(Q(net, 3, 8 * 60) with { FirstLegIds = new[] { london } }).Plan!;
+        Assert.Equal("EGLL", p.Legs[0].Arr);
+        Assert.Equal(3, p.Legs.Count);
+    }
+
+    [Fact]
+    public void A_short_roster_says_which_flight_would_not_fit()
+    {
+        // one long flight out, and the only way on takes longer than the time left
+        var net = new List<FsaRoute> { R("EKCH", "OTHH", 900, 1500), R("OTHH", "EKCH", 1600, 2200) };
+        Func<string, string, double?> far = (a, b) => a == b ? 0 : 2_700;   // a 6-hour flight is believable at this distance
+        var r = FsaRoster.Build(Q(net, 3, 12 * 60) with { DistanceNm = far });
+        Assert.Single(r.Plan!.Legs);
+        Assert.EndsWith("The shortest flight on from OTHH, to EKCH (6 hours), would make the day 12 h 45 min, over the 12 hours you have.", r.Note);
+        var none = FsaRoster.Build(Q(new List<FsaRoute> { R("EKCH", "OTHH", 900, 1500) }, 3, 12 * 60) with { DistanceNm = far });
+        Assert.EndsWith("The airline's schedule has no flight on from OTHH that this aircraft can fly.", none.Note);
+    }
+
+    [Fact]
     public void Ending_back_home_ends_back_home()
     {
         var p = FsaRoster.Build(Q(Network(), 3, 8 * 60, home: true)).Plan!;

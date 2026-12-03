@@ -38,8 +38,13 @@ public sealed record FsaRosterRequest(
     IReadOnlyList<FsaAircraft> Aircraft, IReadOnlyList<FsaRoute> Routes, IReadOnlyCollection<string> BookedNumbers,
     DateTime NowUtc, Func<string, string, double?> DistanceNm,
     IReadOnlyDictionary<string, FsaRealWorldRoute>? NewRoutes = null, IReadOnlyCollection<string>? Avoid = null,
-    string? EndAt = null, IReadOnlyCollection<string>? AlreadyVisited = null)
+    string? EndAt = null, IReadOnlyCollection<string>? AlreadyVisited = null,
+    IReadOnlyCollection<int>? FirstLegIds = null)
 {
+    // FirstLegIds: the routes the pilot may book from where they are now (FS Airlines' bookable list), for the first
+    // flight only, the one booked straight away. That list holds only flights from the pilot's own airport, so it
+    // can never be the pool for the rest of the day (2026-12-03: EKCH, 3 flights in 12 hours gave one flight).
+
     /// <summary>Where the day ends when it ends at home.</summary>
     public string Home => EndAt is { Length: > 0 } e ? e : Here;
 }
@@ -106,7 +111,8 @@ public static class FsaRoster
             }
             if (best == null) continue;
             string? note = n < flights
-                ? $"Only {Count(n)} fit{(n == 1 ? "s" : "")} {Hours(q.AvailableMinutes)}" + (q.FinishHere ? $" ending at {q.Home}" : "") + $" from the airline's schedule, so the roster has {Count(n)}."
+                ? $"Only {Count(n)} fit{(n == 1 ? "s" : "")} {Hours(q.AvailableMinutes)}" + (q.FinishHere ? $" ending at {q.Home}" : "") + $" from the airline's schedule, so the roster has {Count(n)}." +
+                  WhyNoMore(q, ctx, aircraft.FirstOrDefault(a => a.Id == best.AircraftId) ?? aircraft[0], best)
                 : null;
             return new(best, note);
         }
@@ -114,6 +120,21 @@ public static class FsaRoster
             ? "No other roster fits what you asked for. Try more time, fewer flights, or another aircraft."
             : $"No roster of flights fits {Hours(q.AvailableMinutes)} from {q.Here}" + (q.FinishHere ? $" ending at {q.Home}" : "") +
               ". Try more time, fewer flights" + (q.FinishHere ? ", not ending back home" : "") + ", or another aircraft.");
+    }
+
+    /// <summary>
+    /// Why the roster stops short of what was asked, as a sentence (with its leading space): the shortest flight on
+    /// from where it ends and how far past the time it would take the day; or that the schedule has no flight on from
+    /// there this aircraft can fly. Empty when the day must end at home (the way home decides that, not one flight).
+    /// </summary>
+    private static string WhyNoMore(FsaRosterRequest q, Ctx ctx, FsaAircraft ac, FsaRosterPlan plan)
+    {
+        if (q.FinishHere || plan.Legs.Count == 0) return "";
+        string at = plan.Legs[^1].Arr;
+        var onward = Options(q, ctx, ac, at).Where(l => !plan.Legs.Any(x => Same(x.Dep, l.Dep) && Same(x.Arr, l.Arr))).OrderBy(l => l.Minutes).FirstOrDefault();
+        if (onward == null) return $" The airline's schedule has no flight on from {at} that this aircraft can fly.";
+        int day = plan.DutyMinutes + TurnaroundMinutes + onward.Minutes;
+        return $" The shortest flight on from {at}, to {onward.Arr} ({Hours(onward.Minutes)}), would make the day {Hours(day)}, over the {Hours(q.AvailableMinutes)} you have.";
     }
 
     /// <summary>The schedule indexed once: by departure, the routes running today, the numbers others have booked.</summary>
@@ -141,6 +162,7 @@ public static class FsaRoster
             {
                 int turn = s.Legs.Count > 0 ? TurnaroundMinutes : 0;
                 var fits = From(s.At)
+                    .Where(l => depth > 0 || q.FirstLegIds == null || l.IsNew || q.FirstLegIds.Contains(l.RouteId))
                     .Where(l => s.Used + turn + l.Minutes + after * (TurnaroundMinutes + MinLegMinutes) <= q.AvailableMinutes)
                     .Where(l => !s.Legs.Any(x => Same(x.Dep, l.Dep) && Same(x.Arr, l.Arr)))
                     .Where(l => !last || !q.FinishHere || Same(l.Arr, q.Home))
