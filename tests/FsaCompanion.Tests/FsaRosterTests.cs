@@ -123,6 +123,36 @@ public class FsaRosterTests
     }
 
     [Fact]
+    public void A_diversion_offers_the_flight_on_to_where_it_was_going()
+    {
+        var plan = FsaRoster.Build(Q(Network(), 3, 8 * 60)).Plan!;
+        var s = FsaRosterState.From(plan, "EKCH", false, 480, Wed);
+        var first = s.Next!;
+        // diverted: the flight on is offered, and the roster is not finished while it is
+        var (moved, _) = s.AfterFlight(first.Dep, "EDDH");
+        Assert.True(moved);
+        Assert.Equal(new FsaCarryOn("EDDH", first.Arr), s.CarryOn);
+        // accepted: it is the next roster flight, and flying it moves the roster on to the planned second flight
+        var second = s.Next!;
+        s.AcceptCarryOn(new FsaRosterLeg("EDDH", first.Arr, 60, 0, "", Charter: true));
+        Assert.Null(s.CarryOn);
+        Assert.True(s.Next!.Charter);
+        Assert.False(s.Next!.IsNew);
+        Assert.True(s.AfterFlight("EDDH", first.Arr).advanced);
+        Assert.Equal(second, s.Next);
+        // a diversion on the last flight keeps the roster until the flight on is answered
+        var last = FsaRosterState.From(plan with { Legs = plan.Legs.Take(1).ToList() }, "EKCH", false, 480, Wed);
+        last.AfterFlight(first.Dep, "EDDH");
+        Assert.False(last.Finished);
+        last.DeclineCarryOn();
+        Assert.True(last.Finished);
+        // diverted to where the next flight leaves from anyway: nothing to offer
+        var chain = new FsaRosterState { Legs = new() { new("EKCH", "ESSA", 70, 1, "BVI0001"), new("EFHK", "EKCH", 100, 3, "BVI0003") } };
+        Assert.True(chain.AfterFlight("EKCH", "EFHK").advanced);
+        Assert.Null(chain.CarryOn);
+    }
+
+    [Fact]
     public void A_short_roster_says_which_flight_would_not_fit()
     {
         // one long flight out, and the only way on takes longer than the time left
@@ -278,6 +308,8 @@ public class FsaRosterTests
         var (div, why) = s.AfterFlight("ESSA", "ENGM");
         Assert.True(div);
         Assert.Contains("leaves from EFHK", why);
+        Assert.Equal(new FsaCarryOn("ENGM", "EFHK"), s.CarryOn);   // the flight on to Helsinki is offered
+        s.DeclineCarryOn();
         Assert.True(s.AfterFlight("EFHK", "EKCH").advanced);
         Assert.True(s.Finished);
         Assert.Null(s.Next);

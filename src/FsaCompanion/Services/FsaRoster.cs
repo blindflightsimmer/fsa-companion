@@ -7,10 +7,14 @@ namespace FsaCompanion.Services;
 
 /// <summary>One flight of a roster: a scheduled route, or (<see cref="RouteId"/> 0) a real-world route the airline does
 /// not fly yet, which the pilot adds to the schedule when they come to it.</summary>
-public sealed record FsaRosterLeg(string Dep, string Arr, int Minutes, int RouteId, string Number, int RealFlights = 0)
+public sealed record FsaRosterLeg(string Dep, string Arr, int Minutes, int RouteId, string Number, int RealFlights = 0, bool Charter = false)
 {
-    [JsonIgnore] public bool IsNew => RouteId <= 0;
+    /// <summary>A route the airline does not fly yet (added to the schedule when it comes up); never a charter.</summary>
+    [JsonIgnore] public bool IsNew => RouteId <= 0 && !Charter;
 }
+
+/// <summary>After a diversion: the flight on from where the aircraft landed to where it was going, offered once.</summary>
+public sealed record FsaCarryOn(string At, string To);
 
 /// <summary>A day's flights in one aircraft, each leaving from where the one before arrives.</summary>
 public sealed record FsaRosterPlan(int AircraftId, string AircraftIcao, string Registration, int TypeId, IReadOnlyList<FsaRosterLeg> Legs, double Score)
@@ -298,7 +302,7 @@ public static class FsaRoster
         for (int i = 0; i < p.Legs.Count; i++)
         {
             var l = p.Legs[i];
-            string head = $"{i + 1}. " + (l.IsNew ? "New route (you add it to the schedule)" : l.Number) + $", {place(l.Dep)} to {place(l.Arr)}, {Hours(l.Minutes)}";
+            string head = $"{i + 1}. " + (l.Charter ? "Charter" : l.IsNew ? "New route (you add it to the schedule)" : l.Number) + $", {place(l.Dep)} to {place(l.Arr)}, {Hours(l.Minutes)}";
             if (i < done) { lines.Add(head + ". Flown."); continue; }
             var land = t.AddMinutes(l.Minutes);
             lines.Add(head + $", off about {t:HH:mm}, landing about {land:HH:mm} UTC." + (i == done && done > 0 ? " Next." : ""));
@@ -345,8 +349,12 @@ public sealed class FsaRosterState
     /// <summary>Built with real-world routes the airline does not fly yet: the rest, built again, may use them too.</summary>
     public bool RealWorld { get; set; }
 
-    /// <summary>Every flight on it flown (a roster with none on it is not finished: flights are still to be added).</summary>
-    [JsonIgnore] public bool Finished => Legs.Count > 0 && Done >= Legs.Count;
+    /// <summary>After a diversion, the flight on to where the aircraft was going: offered until the pilot says yes or no.</summary>
+    public FsaCarryOn? CarryOn { get; set; }
+
+    /// <summary>Every flight on it flown (a roster with none on it is not finished: flights are still to be added), and
+    /// no flight on from a diversion still to be offered.</summary>
+    [JsonIgnore] public bool Finished => Legs.Count > 0 && Done >= Legs.Count && CarryOn == null;
     [JsonIgnore] public FsaRosterLeg? Next => Done >= 0 && Done < Legs.Count ? Legs[Done] : null;
 
     public FsaRosterPlan AsPlan() => new(AircraftId, AircraftIcao, Registration, TypeId, Legs, 0);
@@ -368,6 +376,8 @@ public sealed class FsaRosterState
         if (Same(leg.Dep, dep))
         {
             Done++;
+            // the flight on to where it was going is offered, unless the next roster flight leaves from here anyway
+            CarryOn = Next is { } nx && Same(nx.Dep, arr) ? null : new FsaCarryOn(arr.Trim().ToUpperInvariant(), leg.Arr);
             return (true, Next is { } n && !Same(n.Dep, arr)
                 ? $"You landed at {arr}, not {leg.Arr}; your next roster flight leaves from {n.Dep}, so you will be offered a move there."
                 : $"You landed at {arr}, not {leg.Arr}.");
@@ -392,6 +402,16 @@ public sealed class FsaRosterState
         }
         return moved;
     }
+
+    /// <summary>The flight on from a diversion, as the next roster flight.</summary>
+    public void AcceptCarryOn(FsaRosterLeg leg)
+    {
+        Legs.Insert(Math.Min(Done, Legs.Count), leg);
+        CarryOn = null;
+    }
+
+    /// <summary>The flight on from a diversion not wanted: the roster carries on from its next flight.</summary>
+    public void DeclineCarryOn() => CarryOn = null;
 
     /// <summary>A flight added at the end.</summary>
     public void Append(FsaRosterLeg leg) => Legs.Add(leg);

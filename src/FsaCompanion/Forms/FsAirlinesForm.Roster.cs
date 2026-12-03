@@ -92,7 +92,7 @@ public sealed partial class FsAirlinesForm
         bool on = s != null;
         _rosterPanel.Visible = on;
         _rosterAddSelected.Visible = on;
-        _rosterNext.Visible = s?.Next != null;
+        _rosterNext.Visible = s?.Next != null || s?.CarryOn != null;
         _rosterCreate.Text = on ? "Create a new ro&ster" : "Create ro&ster";
         UpdateRosterBookText();
         if (s == null) return;
@@ -106,6 +106,8 @@ public sealed partial class FsAirlinesForm
             Add(s.Next is { } leg
                 ? $"Flight {s.Done + 1} of {s.Legs.Count} next: {LegName(leg)}, {Place(leg.Dep)} to {Place(leg.Arr)}." + (s.Done > 0 ? $" {s.Done} flown." : "")
                 : $"All {FsaRoster.Count(s.Legs.Count)} flown. Add more flights, or clear the roster.", -1);
+            if (s.CarryOn is { } co)
+                Add($"You diverted to {Place(co.At)}. Book next roster flight asks whether to fly on to {Place(co.To)} first.", -1);
             var body = RosterLines(s.AsPlan(), s.Done);
             for (int i = 0; i < body.Count; i++) Add(body[i], i >= 1 && i <= s.Legs.Count ? i - 1 : -1);
         }
@@ -116,7 +118,7 @@ public sealed partial class FsAirlinesForm
         if (lines.Count > 0) _rosterList.SelectedIndex = Math.Clamp(keep, 0, lines.Count - 1);
     }
 
-    private static string LegName(FsaRosterLeg l) => l.IsNew ? (l.Number.Length > 0 ? l.Number : "a new route") : l.Number;
+    private static string LegName(FsaRosterLeg l) => l.Charter ? "a charter" : l.IsNew ? (l.Number.Length > 0 ? l.Number : "a new route") : l.Number;
     private string Place(string icao) => FsAirlinesService.AirportName(_svc.Airports, icao);
     private static DateTime NextStart() { var t = DateTime.UtcNow.AddMinutes(30); return t.AddMinutes(5 - t.Minute % 5).AddSeconds(-t.Second); }
 
@@ -423,6 +425,16 @@ public sealed partial class FsAirlinesForm
     /// the schedule first; a flight that has gone is replaced with the rest of the day built again.</summary>
     private async Task BookRosterLegCoreAsync(int depth = 0)
     {
+        // after a diversion left for later: fly on to where the aircraft was going, or not, asked first
+        if (_roster is { CarryOn: { } co } cs && BookingOpen())
+        {
+            var answer = MessageBox.Show(this, $"You diverted to {Place(co.At)}. Fly on to {Place(co.To)} next, as a flight on your roster?" +
+                    (cs.Next == null ? " Your roster is otherwise complete." : $" Otherwise your next roster flight is {LegName(cs.Next)}, {Place(cs.Next.Dep)} to {Place(cs.Next.Arr)}."),
+                "Roster", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (answer == DialogResult.Cancel) return;
+            if (answer == DialogResult.Yes) { if (!await AcceptCarryOnAsync(cs, co)) return; }
+            else if (DeclineCarryOn(cs)) return;   // that was the last of it
+        }
         if (_roster is not { } s || s.Next == null) { UpdateRosterUi(); SayResult("You have no roster flight to book."); return; }
         if (!BookingOpen()) return;
         // flights filed while FSA Companion was closed: counted now from the pilot's kept flight list (no new call)
@@ -447,6 +459,13 @@ public sealed partial class FsAirlinesForm
         var leg = s.Next!;
         int index = s.Done;
         string lead = $"Roster flight {index + 1} of {s.Legs.Count}. ";
+        if (leg.Charter)
+        {
+            // the flight on from a diversion, where the airline has no scheduled flight: a charter, in the roster's aircraft
+            Log.Info("roster", $"booking leg {index + 1}/{s.Legs.Count} charter {leg.Dep}-{leg.Arr}");
+            await CharterBetweenAsync(leg.Dep, leg.Arr, $"Roster flight {index + 1} of {s.Legs.Count}", s.AircraftIcao);
+            return;
+        }
         var routes = await _svc.RoutesAsync();
         FsaRoute? route;
         if (!leg.IsNew)
@@ -599,6 +618,13 @@ public sealed partial class FsAirlinesForm
         }
         if (reportId > 0) s.CountedReportIds.Add(reportId);
         Log.Info("roster", $"flown {dep}-{arr}, {s.Done} of {s.Legs.Count}");
+        if (s.CarryOn is { } co)
+        {
+            s.Save();
+            UpdateRosterUi();
+            OfferCarryOn(s, co, note);
+            return;
+        }
         if (s.Finished)
         {
             var summary = new List<string> { $"Roster complete: {FsaRoster.Count(s.Legs.Count)}, {FsaRoster.Hours(s.Legs.Sum(l => l.Minutes))} flying. Well flown." };
@@ -635,5 +661,78 @@ public sealed partial class FsAirlinesForm
             return dlg;
         });
         if (!shown) _announcer.AnnounceQueued($"Next on your roster: {LegName(next)}, {Place(next.Dep)} to {Place(next.Arr)}. Bring up FSA Companion to book it.");
+    }
+
+    // ---------------- after a diversion ----------------
+
+    /// <summary>
+    /// A roster flight diverted: the flight on to where it was going is offered — Fly on (added as the next roster flight
+    /// and booked straight away), Skip it (the roster carries on from its next flight), Later (asked again at Book next
+    /// roster flight), Cancel the rest. The flight on is a scheduled one where the airline has it, else a charter in the
+    /// roster's aircraft. Shown when FSA Companion is in front, never over the simulator.
+    /// </summary>
+    private void OfferCarryOn(FsaRosterState s, FsaCarryOn co, string note)
+    {
+        var lines = new List<string> { $"You diverted to {Place(co.At)} instead of {Place(co.To)}." };
+        lines.Add(s.Next is { } n
+            ? $"Fly on to {Place(co.To)} as your next roster flight, then carry on with {LegName(n)}, {Place(n.Dep)} to {Place(n.Arr)}. Or skip it and fly {LegName(n)} next."
+            : $"Fly on to {Place(co.To)} to finish your roster there, or skip it and finish your roster now.");
+        if (note.Length > 0 && s.Next is { } nn && !Same(nn.Dep, co.At)) lines.Add($"Skipping it, {LegName(nn)} leaves from {Place(nn.Dep)}, so you will be offered a move there.");
+        bool shown = PostWindow(() =>
+        {
+            var dlg = new FsaPickDialog("Roster: diverted", "Roster", lines, $"&Fly on to {co.To}", 0,
+                new[] { ("&Skip it", DialogResult.Ignore), ("Cancel the &rest of my roster", DialogResult.Abort) }, cancelText: "&Later");
+            dlg.FormClosed += (_, _) =>
+            {
+                var r = dlg.DialogResult;
+                BeginInvoke(new Action(async () =>
+                {
+                    if (_roster != s || s.CarryOn != co) return;   // answered already
+                    if (r == DialogResult.OK) await SafelyAsync(async () => { if (await AcceptCarryOnAsync(s, co)) await BookRosterLegAsync(); });
+                    else if (r == DialogResult.Ignore) { if (!DeclineCarryOn(s)) SayResult($"Skipped. Next on your roster: {LegName(s.Next!)}, {Place(s.Next!.Dep)} to {Place(s.Next!.Arr)}. Press Book next roster flight when you are ready."); }
+                    else if (r == DialogResult.Abort) ClearRoster("Cancel rest of my roster");
+                    else SayResult($"You will be asked about flying on to {co.To} when you press Book next roster flight, at the top of the Flight tab.");
+                }));
+            };
+            return dlg;
+        });
+        if (!shown) _announcer.AnnounceQueued($"You diverted to {Place(co.At)}. Bring up FSA Companion to fly on to {Place(co.To)} as your next roster flight, or skip it.");
+    }
+
+    /// <summary>The flight on from a diversion added as the next roster flight: the airline's scheduled flight between
+    /// the two airports where there is one free to book, else a charter. False when the roster has changed meanwhile.</summary>
+    private async Task<bool> AcceptCarryOnAsync(FsaRosterState s, FsaCarryOn co)
+    {
+        if (_roster != s || s.CarryOn != co) return false;
+        var routes = await _svc.RoutesAsync() ?? new List<FsaRoute>();
+        var booked = (_svc.Live.Booked ?? Array.Empty<FsaBookedLive>()).Select(b => b.Number.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var db = _svc.Airports;
+        double? nm = db?.GetAirport(co.At) is { } a && db.GetAirport(co.To) is { } b ? FsaFuelCheck.Nm(a.Latitude, a.Longitude, b.Latitude, b.Longitude) : null;
+        var route = routes.FirstOrDefault(r => Same(r.Dep, co.At) && Same(r.Arr, co.To) && r.State == 0 && r.FlightType != 1 && !booked.Contains(r.Number.Trim()));
+        var leg = route != null
+            ? new FsaRosterLeg(co.At, co.To, FsaScheduleTimes.FlightMinutes(route, s.AircraftIcao, nm), route.Id, route.Number)
+            : new FsaRosterLeg(co.At, co.To, nm is double d ? FsaScheduleTimes.EstimateMinutes(d, s.AircraftIcao) : 30, 0, "", Charter: true);
+        s.AcceptCarryOn(leg);
+        s.Save();
+        Log.Info("roster", $"carry-on {co.At}-{co.To} added as {(route != null ? route.Number : "a charter")}");
+        UpdateRosterUi();
+        return true;
+    }
+
+    /// <summary>The flight on from a diversion skipped. True when that finished the roster (said).</summary>
+    private bool DeclineCarryOn(FsaRosterState s)
+    {
+        s.DeclineCarryOn();
+        if (s.Finished)
+        {
+            _roster = null;
+            FsaRosterState.Clear();
+            UpdateRosterUi();
+            SayResult($"Roster complete: {FsaRoster.Count(s.Done)} flown.");
+            return true;
+        }
+        s.Save();
+        UpdateRosterUi();
+        return false;
     }
 }

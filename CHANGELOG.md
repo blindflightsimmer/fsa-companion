@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.6 - unreleased
+- After a diverted roster flight, a window offers the flight on to where you were going: fly on (booked straight away as your next roster flight), skip it, decide later, or cancel the rest of the roster. It is the airline's scheduled flight between the two airports when there is one, otherwise a charter in the roster's aircraft.
+
 ## 1.26.5 - 3 December 2026
 - Rosters only go to airports that suit the aircraft: a long enough, hard runway, and a wide enough one for an A380 or 747-8. No more A321 into London City or A380 into a regional airport. This uses your navigation database and needs nothing from you.
 - The real-world route figures now cover every airport in the airline's schedule, arrivals as well as departures, kept within a week; an airport newly added to the schedule is read the next day. With what is left of each day's allowance they also cover the busiest airports real airlines fly to that the airline does not serve yet, so rosters and Where to fly next can use routes on from them. The daily job also no longer misses a day when OpenSky's allowance is a little late coming back.
