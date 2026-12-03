@@ -7,8 +7,11 @@ name: Real-world routes
 
 on:
   schedule:
-    # OpenSky's daily credits come back 24 hours after they were used, not at midnight: one run a day at a fixed time
+    # OpenSky's 4,000 daily credits come back once a day at about 12:41 UTC (its rate-limit answers on 2 and 3 December
+    # both said so). The 13:30 run spends them all (about 130 airports); the 18:30 one is a spare for a day GitHub
+    # skips or delays the first, and costs nothing when the credits are already spent (it stops at the first answer).
     - cron: "30 13 * * *"
+    - cron: "30 18 * * *"
   workflow_dispatch:
 
 permissions:
