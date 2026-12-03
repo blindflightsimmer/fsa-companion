@@ -1,7 +1,8 @@
 """Nightly real-world routes for FSA Companion's Where to fly next (FsaRealWorldRoutes reads the output).
 
-Run daily by .github/workflows/realworld-routes.yml. For a share of the airports BVI virtual flies from (all of them
-over 5 days), it reads the previous day's departures from the OpenSky Network, keeps airline flights only (an ICAO
+Run daily by .github/workflows/realworld-routes.yml. For as many of BVI's airports as OpenSky's daily allowance reads
+(every airport in the schedule, departure or arrival, so a route added to a new airport brings that airport in the
+next day; never-read airports first, then the longest unread), it reads the previous day's departures from the OpenSky Network, keeps airline flights only (an ICAO
 airline callsign: three letters then a digit), counts them per destination with their aircraft types, and writes
 one JSON file. Callsigns are dropped: no airline is ever named. Airports not read tonight keep their last data.
 
@@ -34,6 +35,8 @@ AIRCRAFT_DB_URLS = [
 FSA_ENDPOINT = "https://www.fsairlines.net/va_interface2.php"
 VA_ID = 47011
 PER_RUN = 160                   # tried a run; the daily allowance (4,000 credits, ~30 an airport) stops it at ~130
+EXTRA_AIRPORTS = 300            # the busiest real-world destinations the airline does not serve yet, read with what is left
+FRESH_DAYS = 7                  # a schedule airport read within this many days waits behind the extra airports
 MAX_WAIT_S = 3 * 3600           # OpenSky asks to wait (credits come back 24 h after use): wait this long, at most, then stop
 AIRLINE_CALLSIGN = re.compile(r"^[A-Z]{3}\d")
 UA = {"User-Agent": "FSACompanion-realworld"}
@@ -49,12 +52,19 @@ def http_json(url, headers=None, data=None, timeout=60):
         return json.loads(r.read().decode("utf-8"))
 
 
-def bvi_departure_airports(key):
+def bvi_airports(key):
+    """Every airport in BVI's schedule, departure or arrival."""
     q = urllib.parse.urlencode({"function": "getRouteList", "va_id": VA_ID, "apikey": key, "format": "json"})
     d = http_json(f"{FSA_ENDPOINT}?{q}")
     if d.get("status") != "SUCCESS":
         raise RuntimeError(f"FS Airlines answered {d.get('status')}")
-    return sorted({r["dep"].strip().upper() for r in d["data"] if len(r.get("dep", "").strip()) == 4})
+    found = set()
+    for r in d["data"]:
+        for k in ("dep", "arr"):
+            code = (r.get(k) or "").strip().upper()
+            if len(code) == 4:
+                found.add(code)
+    return sorted(found)
 
 
 def opensky_token(client_id, secret):
@@ -140,12 +150,31 @@ def main():
         except (OSError, json.JSONDecodeError):
             previous = {}
     fixture = json.load(open(fixture_path, encoding="utf-8")) if fixture_path else None
-    airports = sorted(fixture) if fixture is not None else bvi_departure_airports(os.environ["FSA_API_KEY"])
-    log(f"{len(airports)} departure airports in BVI's schedule")
+    airports = sorted(fixture) if fixture is not None else bvi_airports(os.environ["FSA_API_KEY"])
+    log(f"{len(airports)} airports in BVI's schedule")
 
-    per_night = min(PER_RUN, len(airports))
-    start = int(previous.get("cursor", 0)) % len(airports) if airports else 0
-    tonight = [airports[(start + i) % len(airports)] for i in range(min(per_night, len(airports)))]
+    # the order of reading, so the file grows without the airline's own airports going stale:
+    #   1. schedule airports never read or older than a week (a newly scheduled airport is read the next day)
+    #   2. the busiest real-world destinations the airline does not serve yet, never read first, then oldest: where a
+    #      new route leads, so a roster can carry on from there
+    #   3. the rest of the schedule airports, oldest first
+    old = previous.get("airports", {})
+    sched = set(airports)
+    flights_to = {}
+    for v in old.values():
+        for r in v.get("routes", []):
+            to = r.get("to", "")
+            if len(to) == 4 and to not in sched:
+                flights_to[to] = flights_to.get(to, 0) + int(r.get("n", 0))
+    extras = sorted(flights_to, key=lambda a: (-flights_to[a], a))[:EXTRA_AIRPORTS]
+    stale_before = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=FRESH_DAYS)).isoformat()
+    day_of = lambda a: old.get(a, {}).get("day", "")
+    tier1 = sorted((a for a in airports if day_of(a) < stale_before), key=lambda a: (day_of(a), a))
+    tier2 = sorted(extras, key=lambda a: (day_of(a), -flights_to[a], a))
+    tier3 = sorted((a for a in airports if day_of(a) >= stale_before), key=lambda a: (day_of(a), a))
+    order = tier1 + tier2 + tier3
+    tonight = order[:min(PER_RUN, len(order))]
+    log(f"{len(tier1)} schedule airports due, {len(extras)} extra airports, {len(tier3)} schedule airports fresh")
 
     day = datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)
     begin = int(datetime.datetime(day.year, day.month, day.day, tzinfo=datetime.timezone.utc).timestamp())
@@ -153,7 +182,7 @@ def main():
     token = opensky_token(cid, secret) if fixture is None else ""
     types = aircraft_types(os.environ.get("AIRCRAFT_DB", "aircraftDatabase.csv")) if fixture is None else {}
 
-    kept = {k: v for k, v in previous.get("airports", {}).items() if k in set(airports)}
+    kept = {k: v for k, v in previous.get("airports", {}).items() if k in sched or k in set(extras)}
     done = 0
     waited = 0
     stopped = False
@@ -179,13 +208,13 @@ def main():
     result = {
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": "OpenSky Network (opensky-network.org), departures seen by its receivers",
-        "cursor": (start + done) % len(airports) if airports else 0,
         "airports": dict(sorted(kept.items())),
     }
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, separators=(",", ":"))
-    log(f"read {done} of {len(tonight)} airports{' (allowance used)' if stopped else ''}; {len(kept)} of {len(airports)} airports in the file")
+    log(f"read {done} of {len(tonight)} airports{' (allowance used)' if stopped else ''}; {len(kept)} airports in the file "
+        f"({sum(1 for k in kept if k in sched)} of {len(airports)} schedule airports, {sum(1 for k in kept if k not in sched)} more)")
     if done == 0 and fixture is None:
         return 2   # nothing new: keep the published file as it is
     return 0

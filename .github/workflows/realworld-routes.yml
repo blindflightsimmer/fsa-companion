@@ -1,5 +1,7 @@
-# Every day at 13:30 UTC: the previous day's real-world departures (OpenSky Network) for as many of BVI's airports as the
-# daily allowance reads (about 130, all 536 within about 4 days; it waits up to 3 hours when the allowance is not back yet),
+# Every day at 13:30 UTC: the previous day's real-world departures (OpenSky Network) for as many of BVI's airports
+# (every airport in its schedule, departure or arrival, kept within a week; then up to 300 of the busiest destinations
+# the airline does not serve yet, so new routes have somewhere to go on from) as the
+# daily allowance reads (about 130 a day, all ~600 within about 5 days; it waits up to 3 hours when the allowance is not back yet),
 # as realworld-routes.json on the realworld-data branch, which FSA Companion downloads for Where to fly next.
 # Needs the repository secrets OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET (an OpenSky API client) and FSA_API_KEY
 # (already set for releases). Without the OpenSky ones it does nothing.
