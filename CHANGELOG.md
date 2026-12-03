@@ -2,7 +2,7 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
-## 1.26.6 - unreleased
+## 1.26.6 - 3 December 2026
 - After a diverted roster flight, a window offers the flight on to where you were going: fly on (booked straight away as your next roster flight), skip it, decide later, or cancel the rest of the roster. It is the airline's scheduled flight between the two airports when there is one, otherwise a charter in the roster's aircraft.
 
 ## 1.26.5 - 3 December 2026
