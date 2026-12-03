@@ -2,6 +2,18 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.4 - 3 December 2026
+- Rosters have their own place: choose Roster in How do you want to book on the Flight tab, where Create roster now sits with a short explanation. Add selected flight to roster stays with the Airline schedule.
+- Fixed: a roster was built only from the flights FS Airlines lets you book where you are, so from Copenhagen 3 flights in 12 hours gave one six-hour flight to Doha. Only the first flight has to be bookable from where you are; the rest come from the whole schedule. The same request now gives three flights ending back in Copenhagen.
+- A roster that has fewer flights than you asked for says why: the shortest flight onward and how long that would make the day, or that no flight goes on from there.
+- Rosters never use light aircraft (the general aviation fleet, or types such as a Cessna 172 or Mooney elsewhere).
+- With any aircraft, a roster prefers an airliner sized for the day: a 737 or A220 for two-hour hops rather than a 747. A business jet is used only when you choose it.
+- Of several flight numbers for the same route, a roster takes one that runs today.
+- Show another roster, once it has shown every roster of the full length, says so instead of claiming fewer flights fit.
+- Taking a flight out of the middle of a roster says it leaves a gap; taking off the next flight while it is booked says it stays booked.
+- When a roster's next flight has gone and the rest is built again, its first flight is one you can book from where you are, and a roster made with real-world routes may use them again.
+- The message after Later now says Book next roster flight is at the top of the Flight tab (it said the Book tab).
+
 ## 1.26.3 - 3 December 2026
 - When FS Airlines logs a landing over the maximum landing weight, you now hear by how much: FS Airlines' own maximum for the aircraft, what your simulator had it at on touchdown, and the difference. FS Airlines judges by its own maximum for the type, which can differ from your SimBrief airframe's and cannot be changed by pilots. When your simulator had the aircraft under that maximum, you hear so, and that FS Airlines counted a heavier weight than your simulator did.
 - The Ready list warns when your SimBrief plan lands over the maximum landing weight, and by how much: FS Airlines' own maximum for the type once its client has shown it on a flight in that type (FSA Companion remembers it), otherwise the SimBrief airframe's.

@@ -51,13 +51,35 @@ public sealed partial class FsAirlinesForm
         UpdateRosterUi();
     }
 
-    /// <summary>Create roster and Add selected flight to roster, beside Book selected flight.</summary>
+    /// <summary>Add selected flight to roster, beside Book selected flight (shown while there is a roster).</summary>
     private void AddRosterScheduleButtons(FlowLayoutPanel row)
     {
-        row.Controls.Add(_rosterCreate);
         row.Controls.Add(_rosterAddSelected);
-        _rosterCreate.Click += async (_, _) => await SafelyAsync(CreateRosterAsync);
         _rosterAddSelected.Click += async (_, _) => await SafelyAsync(AddSelectedRouteToRosterAsync);
+    }
+
+    private const int RosterKind = 5;
+    private readonly FlowLayoutPanel _rosterBookPanel = Section();
+    private readonly Label _rosterBookText = new() { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 6) };
+    private bool RosterShown => _bookKind.SelectedIndex == RosterKind;
+
+    /// <summary>"Roster" in How do you want to book: what a roster is, and Create roster.</summary>
+    private void BuildRosterBookPanel(FlowLayoutPanel tabCol)
+    {
+        _rosterBookPanel.Controls.Add(Heading("Roster"));
+        _rosterBookPanel.Controls.Add(_rosterBookText);
+        _rosterBookPanel.Controls.Add(_rosterCreate);
+        _rosterCreate.Click += async (_, _) => await SafelyAsync(CreateRosterAsync);
+        tabCol.Controls.Add(_rosterBookPanel);
+        UpdateRosterBookText();
+    }
+
+    private void UpdateRosterBookText()
+    {
+        _rosterBookText.Text = _roster is { } s && s.Next is { } next
+            ? $"You have a roster: flight {s.Done + 1} of {s.Legs.Count} next, {LegName(next)}, {Place(next.Dep)} to {Place(next.Arr)}. It is at the top of this tab. Create a new roster to replace it."
+            : "A roster is a day of flights in one aircraft, each leaving from where the last one lands. FSA Companion builds it from the airline's schedule for the flights and time you give, or you pick the flights yourself. It books one flight at a time, and offers the next after each report.";
+        _rosterCreate.AccessibleDescription = _rosterBookText.Text;
     }
 
     private void UpdateRosterUi()
@@ -68,6 +90,7 @@ public sealed partial class FsAirlinesForm
         _rosterAddSelected.Visible = on;
         _rosterNext.Visible = s?.Next != null;
         _rosterCreate.Text = on ? "Create a new ro&ster" : "Create ro&ster";
+        UpdateRosterBookText();
         if (s == null) return;
         var lines = new List<string>();
         var legOf = new List<int>();
@@ -113,7 +136,12 @@ public sealed partial class FsAirlinesForm
         Log.Info("roster", $"removed leg {leg + 1} {l.Dep}-{l.Arr}");
         SaveRoster();
         int left = s.Legs.Count - s.Done;
-        SayResult($"Removed {LegName(l)}, {Place(l.Dep)} to {Place(l.Arr)}. {(left == 0 ? "No flights left to fly" : FsaRoster.Count(left) + " left to fly")}.");
+        // a flight taken out of the middle leaves a gap: the one after it no longer leaves from where the one before lands
+        string gap = leg > 0 && leg < s.Legs.Count && !Same(s.Legs[leg - 1].Arr, s.Legs[leg].Dep)
+            ? $" {LegName(s.Legs[leg])} leaves from {Place(s.Legs[leg].Dep)}, but the flight before it lands at {Place(s.Legs[leg - 1].Arr)}; you will be offered a move when you get to it."
+            : "";
+        string stillBooked = leg == s.Done && _svc.Booked is { } bk && Same(bk.Dep, l.Dep) && Same(bk.Arr, l.Arr) ? " It is still booked with FS Airlines." : "";
+        SayResult($"Removed {LegName(l)}, {Place(l.Dep)} to {Place(l.Arr)}. {(left == 0 ? "No flights left to fly" : FsaRoster.Count(left) + " left to fly")}.{gap}{stillBooked}");
     }
 
     private void ClearRoster(string title)
@@ -197,13 +225,9 @@ public sealed partial class FsAirlinesForm
         await OfferFirstRosterBookingAsync();
     }
 
-    /// <summary>The flight time for a roster line: the schedule's, unless it cannot be right (then the distance's).</summary>
-    private static int LegMinutes(FsaRoute r, Func<string, string, double?> distance)
-    {
-        double? d = distance(r.Dep, r.Arr);
-        if (r.DurationMinutes > 0 && !FsaScheduleTimes.IsJunk(r.DepTime, r.ArrTime, d)) return r.DurationMinutes;
-        return d is double nm ? FsaScheduleTimes.EstimateMinutes(nm) : r.DurationMinutes;
-    }
+    /// <summary>The flight time for a roster line in the roster's aircraft (<see cref="FsaScheduleTimes.FlightMinutes"/>).</summary>
+    private int LegMinutes(FsaRoute r, Func<string, string, double?> distance) =>
+        FsaScheduleTimes.FlightMinutes(r, _roster?.AircraftIcao ?? "", distance(r.Dep, r.Arr));
 
     /// <summary>The flight chosen in the Airline schedule list added to the roster; the list then shows flights from
     /// its arrival, so the next pick carries on from there.</summary>
@@ -274,7 +298,7 @@ public sealed partial class FsAirlinesForm
             firstIds = filled.Select(r => r.Id).ToHashSet();
             pool = routes.Concat(filled.Where(r => routes.All(x => x.Id != r.Id))).ToList();
         }
-        var free = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition).ToList();
+        var free = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && !FsaRoster.IsGeneralAviation(a) && a.Condition >= FsaFlyNext.MinCondition).ToList();
         var freeHere = free.Where(a => Same(a.Location, here)).OrderBy(a => _svc.TypeName(a)).ThenBy(a => a.Registration).ToList();
         var freeAway = free.Where(a => !Same(a.Location, here)).OrderBy(a => Place(a.Location)).ThenBy(a => _svc.TypeName(a)).ToList();
         var choices = new List<FsaAircraft?> { null };
@@ -333,6 +357,7 @@ public sealed partial class FsAirlinesForm
             if (plan.Value.plan == null) continue;   // Change what I asked
             var p = plan.Value.plan;
             _roster = FsaRosterState.From(p, start, _askHome, minutes, DateTime.UtcNow);
+            _roster.RealWorld = real != null;
             _roster.Save();
             Log.Info("roster", $"created {p.Signature} ({p.DutyMinutes} of {minutes} min)");
             UpdateRosterUi();
@@ -528,14 +553,18 @@ public sealed partial class FsAirlinesForm
         if (routes == null || fleet == null) { SayResult(why + " FS Airlines could not be reached to find another flight. Try Book next roster flight in a moment."); return; }
         var aircraft = fleet.Where(a => a.Id == s.AircraftId && Same(a.Location, start)).ToList();
         if (aircraft.Count == 0)
-            aircraft = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition && Same(a.Location, start))
+            aircraft = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && !FsaRoster.IsGeneralAviation(a) && a.Condition >= FsaFlyNext.MinCondition && Same(a.Location, start))
                 .OrderByDescending(a => Same(a.Icao, s.AircraftIcao)).ToList();
         var booked = (_svc.Live.Booked ?? Array.Empty<FsaBookedLive>()).Select(x => x.Number).ToList();
         var db = _svc.Airports;
         var visited = s.Legs.Take(s.Done).SelectMany(l => new[] { l.Dep, l.Arr }).Append(s.Here).ToList();
+        // its first flight is booked straight away: one the pilot may book from here (FS Airlines' list, as at creation)
+        var bookable = Same(start, _svc.Pilot?.Location ?? "") ? await _svc.PilotCallAsync(p => _svc.Api.GetBookableRoutesAsync(p)) : null;
+        HashSet<int>? firstIds = bookable is { Ok: true, Data: { Count: > 0 } bl } ? bl.Select(r => r.Id).ToHashSet() : null;
         var request = new FsaRosterRequest(start, rest.Count, minutes, s.FinishHere, aircraft, routes, booked, DateTime.UtcNow,
             FsaRoster.Distances(icao => db?.GetAirport(icao) is { } x ? (x.Latitude, x.Longitude) : null),
-            EndAt: s.FinishHere ? s.Here : null, AlreadyVisited: visited);
+            NewRoutes: s.RealWorld ? await _svc.RealWorldRoutesAsync() : null,
+            EndAt: s.FinishHere ? s.Here : null, AlreadyVisited: visited, FirstLegIds: firstIds);
         var plan = await PreviewRosterAsync(request, "Rest of your roster", why + " Here is the rest of the day built again:", "", replacing: true);
         if (plan?.plan is not { } p) { SayResult("Your roster is unchanged. Press Book next roster flight to try again, or Cancel rest of my roster."); return; }
         s.ReplaceRest(p.Legs);
@@ -596,7 +625,7 @@ public sealed partial class FsAirlinesForm
                 {
                     if (r == DialogResult.OK) await SafelyAsync(BookRosterLegAsync);
                     else if (r == DialogResult.Abort) ClearRoster("Cancel rest of my roster");
-                    else SayResult("Your next roster flight waits: Book next roster flight on the Book tab, Airline schedule.");
+                    else SayResult("Your next roster flight waits: Book next roster flight, at the top of the Flight tab.");
                 }));
             };
             return dlg;

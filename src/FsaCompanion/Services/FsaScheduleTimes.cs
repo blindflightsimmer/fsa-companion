@@ -28,6 +28,23 @@ public static class FsaScheduleTimes
     public static int EstimateMinutes(double distanceNm) =>
         distanceNm <= 0 ? 0 : (int)(Math.Round(FsaFlyNext.MinutesFor(distanceNm) / 5.0) * 5);
 
+    /// <summary>
+    /// The flight time of a scheduled route in a given type: the schedule's when it is sound, from the distance when it
+    /// is not; and, for a type slower than an airliner (<see cref="FsaAircraftRange.SlowCruiseKts"/>), always from the
+    /// distance at its own speed plus 25 minutes, since the schedule's times are an airliner's. 0 when nothing is known.
+    /// </summary>
+    public static int FlightMinutes(FsaRoute r, string icao, double? distanceNm)
+    {
+        if (distanceNm is double nm && nm > 0 && FsaAircraftRange.SlowCruiseKts(icao) is int kt)
+            return (int)(Math.Round((nm / kt * 60 + 25) / 5.0) * 5);
+        if (r.DurationMinutes > 0 && !IsJunk(r.DepTime, r.ArrTime, distanceNm)) return r.DurationMinutes;
+        return distanceNm is double d ? EstimateMinutes(d) : r.DurationMinutes;
+    }
+
+    /// <summary>The flight time the distance needs in a given type (its own speed when slower than an airliner).</summary>
+    public static int EstimateMinutes(double distanceNm, string icao) =>
+        distanceNm > 0 && FsaAircraftRange.SlowCruiseKts(icao) is int kt ? (int)(Math.Round((distanceNm / kt * 60 + 25) / 5.0) * 5) : EstimateMinutes(distanceNm);
+
     /// <summary>Not a time, or (with a distance) a block time under half or over twice what the distance needs.</summary>
     public static bool IsJunk(int dep, int arr, double? distanceNm)
     {

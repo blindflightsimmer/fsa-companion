@@ -509,28 +509,28 @@ A roster is a day of flights, one after another, each leaving from where the las
 
 ### Making a roster
 
-On the Flight tab, choose **Airline schedule** in **How do you want to book**, then press **Create roster** (it says **Create a new roster** when you already have one). The **Create roster** window asks **How do you want to make your roster**:
+On the Flight tab, choose **Roster** in **How do you want to book**, then press **Create roster** (it says **Create a new roster** when you already have one). The **Create roster** window asks **How do you want to make your roster**:
 
 - **Build it for me from the airline's schedule**. Then fill in:
   - **How many flights today**: 1 to 8.
   - **Time you have today, in hours**: 1 to 18, in half hours. This is the whole day: the flights and a 45-minute turnaround between each one. The roster never goes over it.
-  - **Aircraft**: any free aircraft where you are, or one particular aircraft, here or at another airport. With one at another airport the roster starts there, and booking the first flight offers you a move there first (you hear the cost).
+  - **Aircraft**: any free airliner where you are, or one particular aircraft, here or at another airport. Light aircraft (the general aviation fleet, and types such as a Cessna 172 or Mooney wherever they are) are never used for a roster. With one at another airport the roster starts there, and booking the first flight offers you a move there first (you hear the cost).
   - **End the day back where it starts**: ticked by the standard.
   - **Also use real-world routes the airline does not fly yet**: only for pilots who may add routes to the airline's schedule. See below.
 
   Press **Create roster**. The roster window lists each flight, with the time it might leave and land if you start in about half an hour. Press **Accept, book the first flight**, **Show another roster** (never the same one twice), **Change what I asked**, or **Cancel**. Accept saves the roster and takes you straight into booking the first flight, the same steps as booking any flight: a move if you are somewhere else, the aircraft list (starting on the roster's aircraft), and SimBrief.
 
-  A built roster uses one aircraft all day. It only uses flights that aircraft may fly (its type allowed on the route and within its range), never a training flight, never a flight another pilot has booked, and never the same route twice. It prefers flights the schedule runs today, flights of similar length, and somewhere new at each stop. If the number of flights you asked for does not fit the time, you are told and given fewer. If no roster can end back where it started, you are told and given one that ends elsewhere.
+  A built roster uses one aircraft all day. It only uses flights that aircraft may fly (its type allowed on the route and within its range), never a training flight, never a flight another pilot has booked, and never the same route twice. Its first flight is always one FS Airlines lets you book from where you are; the flights after it can be any in the schedule. It prefers flights the schedule runs today, flights of similar length, somewhere new at each stop, and, with any aircraft, an airliner sized for the day (a 737 for two-hour hops rather than a 747). A business jet flies a roster only when you choose it. If the number of flights you asked for does not fit the time, you are told and given fewer, with the reason: the shortest flight onward and how long that would make the day, or that no flight goes on from where the roster ends. If no roster can end back where it started, you are told and given one that ends elsewhere.
 
 - **I'll pick the flights myself, one after another**. Press **Start picking flights**. A list shows the airline's flights from where you are. Choose one and press **Add, then pick the next**: it goes on your roster, and the list then shows flights from where that one lands, so the day follows on. The last line of the list, **Flights from another airport**, asks for an airport's ICAO code instead. Press **Done** when you have them all; you are asked whether to book the first one now.
 
-You can also add a flight while browsing the schedule: choose it in the **Routes** list and press **Add selected flight to roster**. If it does not leave from where your roster ends, you are asked first. The **From** box then moves to where it lands, so the list carries on from there.
+You can also add a flight while browsing the schedule (**Airline schedule** in **How do you want to book**): choose it in the **Routes** list and press **Add selected flight to roster**. If it does not leave from where your roster ends, you are asked first. The **From** box then moves to where it lands, so the list carries on from there.
 
 ### Your roster
 
 When you have a roster, **Your roster** shows on the Flight tab, booked or not. The first line says which flight is next and how many are flown, for example *"Flight 2 of 4 next: BVI1624, Kennedy Intl (KJFK) to Ft Lauderdale-Hollywood Intl (KFLL). 1 flown."* Then a summary, then each flight; flown ones say *"Flown."*
 
-- **Delete** on a flight in the list takes it off the roster. A flight already flown stays.
+- **Delete** on a flight in the list takes it off the roster. A flight already flown stays. Taking a flight out of the middle leaves a gap; you are told, and booking the flight after it offers you a move. If the flight you take off is already booked, it stays booked with FS Airlines.
 - **Book next roster flight** books the next one.
 - **Add flights to roster** opens the same list as picking the flights yourself, starting from where your roster ends.
 - **Clear roster** asks first, then removes the whole roster. A flight you have already booked stays booked.
@@ -542,7 +542,7 @@ When your report is filed, the roster moves on and a window **Roster: flight 2 o
 - If you diverted, the flight still counts. When the next roster flight leaves from somewhere else, you are told and booking it offers a move.
 - A flight that is not on your roster does not move it on; you hear that the next roster flight is still the same one.
 - A report filed while FSA Companion was closed is caught up from your flight history the next time you book a roster flight.
-- If the next flight has gone (booked by another pilot, or taken out of the schedule), FSA Companion builds the rest of the day again from where you are, still ending where the day started and away from airports you have already been to, and shows it for you to accept.
+- If the next flight has gone (booked by another pilot, or taken out of the schedule), FSA Companion builds the rest of the day again from where you are, still ending where the day started and away from airports you have already been to, and shows it for you to accept. A roster made with real-world routes may use them again here.
 - The last flight of the roster says *"Roster complete"* and the roster is put away. Otherwise it stays, however long you take: pressing **Later**, or closing FSA Companion, keeps it for when you come back, until you clear it.
 
 ### Routes the airline does not fly yet

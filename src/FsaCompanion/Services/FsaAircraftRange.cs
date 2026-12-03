@@ -33,6 +33,18 @@ public static class FsaAircraftRange
     /// <summary>The type's range in nautical miles, or null when not known.</summary>
     public static int? Of(string icao) => Nm.TryGetValue(icao.Trim(), out int nm) ? nm : null;
 
+    /// <summary>Typical cruise speeds (knots, true) of the types slower than an airliner: pistons, turboprops. The
+    /// schedule's times are written for airliners, so a Cessna 182 was given 50 minutes for Newcastle to Frankfurt.</summary>
+    private static readonly Dictionary<string, int> SlowKts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["C152"] = 95, ["C172"] = 115, ["PA28"] = 120, ["C182"] = 140, ["SR22"] = 175, ["DA42"] = 160, ["DA62"] = 180,
+        ["BE58"] = 195, ["C208"] = 170, ["DHC6"] = 160, ["PC12"] = 275, ["TBM8"] = 310, ["TBM9"] = 320, ["B350"] = 300,
+        ["B190"] = 270, ["SF34"] = 270, ["JS41"] = 270, ["AT75"] = 275, ["AT76"] = 275, ["DH8D"] = 330,
+    };
+
+    /// <summary>The type's cruise speed when it is slower than an airliner; null for an airliner or an unknown type.</summary>
+    public static int? SlowCruiseKts(string icao) => SlowKts.TryGetValue(icao.Trim(), out int kt) ? kt : null;
+
     /// <summary>The type can fly this far: within 95 percent of its range (reserves), or its range is not known.</summary>
     public static bool CanFly(string icao, double distanceNm) => distanceNm <= 0 || distanceNm <= (Of(icao) ?? UnknownTypeMaxNm) * 0.95;
 }

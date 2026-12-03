@@ -67,6 +67,42 @@ public class FsaRosterTests
     }
 
     [Fact]
+    public void Light_aircraft_never_fly_a_roster()
+    {
+        var cessna = Ac(2, "C172", 9);
+        var r = FsaRoster.Build(Q(Network(), 2, 8 * 60, ac: new[] { cessna }));
+        Assert.Null(r.Plan);
+        Assert.StartsWith("Rosters are flown in the airline's airliners", r.Note);
+        // the airline's general aviation fleet, whatever the type
+        var gaFleet = Ac(3, "B350", 9) with { FleetName = "general aviation" };
+        Assert.True(FsaRoster.IsGeneralAviation(gaFleet));
+        Assert.False(FsaRoster.IsGeneralAviation(Ac(4, "B738", 10)));
+        // with an airliner beside it, the airliner flies
+        Assert.Equal(1, FsaRoster.Build(Q(Network(), 2, 8 * 60, ac: new[] { cessna, Ac(1, "B752", 7) })).Plan!.AircraftId);
+    }
+
+    [Fact]
+    public void Any_aircraft_takes_one_sized_for_the_day()
+    {
+        // short hops: a 737 rather than a 747
+        var r = FsaRoster.Build(Q(Network(), 3, 8 * 60, ac: new[] { Ac(1, "B744", 7), Ac(2, "B738", 8) }));
+        Assert.Equal("B738", r.Plan!.AircraftIcao);
+        // and an airliner rather than a business jet, which flies only when picked
+        Assert.Equal("A320", FsaRoster.Build(Q(Network(), 3, 8 * 60, ac: new[] { Ac(1, "C25C", 7), Ac(2, "A320", 8) })).Plan!.AircraftIcao);
+        Assert.Equal("C25C", FsaRoster.Build(Q(Network(), 3, 8 * 60, ac: new[] { Ac(1, "C25C", 7) })).Plan!.AircraftIcao);
+    }
+
+    [Fact]
+    public void Of_two_numbers_for_one_route_the_one_flying_today_is_taken()
+    {
+        var net = Network();
+        var notToday = R("EKCH", "EGLL", 900, 1100) with { Id = 900, Number = "BVI0900", Days = "0000000" };
+        net.Insert(0, notToday);
+        var p = FsaRoster.Build(Q(net, 3, 8 * 60)).Plan!;
+        Assert.DoesNotContain(p.Legs, l => l.RouteId == 900);
+    }
+
+    [Fact]
     public void A_short_roster_says_which_flight_would_not_fit()
     {
         // one long flight out, and the only way on takes longer than the time left

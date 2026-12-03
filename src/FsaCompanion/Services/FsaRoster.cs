@@ -69,6 +69,32 @@ public static class FsaRoster
     public const int MaxFlights = 8;
     private const int Beam = 400;
     private const int BranchPerState = 40;
+    /// <summary>An aircraft whose range is more than this many times the day's longest flight counts as too big for it,
+    /// each doubling beyond costing <see cref="OversizePenalty"/>: "any aircraft" then takes the right-sized one.</summary>
+    private const double OversizeFactor = 2.5, OversizePenalty = 0.3;
+
+    /// <summary>Light aircraft are not airline flying, so never on a roster: the airline's "general aviation"
+    /// fleet, and the light types wherever they are (a training fleet's Mooney).</summary>
+    public static bool IsGeneralAviation(FsaAircraft a) =>
+        a.FleetName.Contains("general aviation", StringComparison.OrdinalIgnoreCase) || GaTypes.Contains(a.Icao.Trim());
+
+    private static readonly HashSet<string> GaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "C150", "C152", "C162", "C172", "C177", "C182", "C206", "C210", "C208", "PA18", "PA28", "PA32", "PA34", "PA44", "PA46",
+        "SR20", "SR22", "DA20", "DA40", "DA42", "DA62", "BE33", "BE35", "BE36", "BE55", "BE58", "M20P", "M20T", "TBM7", "TBM8",
+        "TBM9", "PC6", "PC12", "P28A", "P28R", "C82R", "B350", "BE20", "BE9L", "KODI", "EPIC",
+    };
+
+    /// <summary>Business jets: flown on a roster when the pilot picks one, never taken for "any aircraft" while an
+    /// airliner is free (sized-for-the-day scoring otherwise preferred a Citation for two-hour hops).</summary>
+    public static bool IsBusinessJet(FsaAircraft a) => BizTypes.Contains(a.Icao.Trim());
+
+    private static readonly HashSet<string> BizTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "C25A", "C25B", "C25C", "C25M", "C510", "C525", "C550", "C560", "C56X", "C680", "C68A", "C700", "C750", "E50P", "E55P",
+        "LJ35", "LJ45", "LJ60", "LJ75", "H25B", "CL30", "CL35", "CL60", "F2TH", "F900", "FA7X", "FA8X", "F7X", "FA50", "GLF4",
+        "GLF5", "GLF6", "G280", "GLEX", "GL5T", "GL7T", "PC24", "HDJT", "SF50",
+    };
 
     public static FsaRosterResult Build(FsaRosterRequest q)
     {
@@ -88,10 +114,15 @@ public static class FsaRoster
         if (q.Flights < 1) return new(null, "Ask for at least one flight.");
         int flights = Math.Min(q.Flights, MaxFlights);
         if (q.AvailableMinutes < MinLegMinutes) return new(null, "That is not enough time for a flight.");
-        var aircraft = q.Aircraft.Where(a => a.Id > 0)
+        var aircraft = q.Aircraft.Where(a => a.Id > 0 && !IsGeneralAviation(a))
             .GroupBy(a => a.TypeId > 0 ? $"T{a.TypeId}" : a.Icao.ToUpperInvariant())
             .Select(g => g.OrderByDescending(a => a.Condition).First()).ToList();
-        if (aircraft.Count == 0) return new(null, $"No aircraft of the airline is free at {q.Here}, so there is nothing to fly the roster in.");
+        // "any aircraft": an airliner when there is one; a business jet only when it is all there is (or was picked)
+        if (aircraft.Any(a => !IsBusinessJet(a))) aircraft = aircraft.Where(a => !IsBusinessJet(a)).ToList();
+        if (aircraft.Count == 0)
+            return new(null, q.Aircraft.Any(a => a.Id > 0)
+                ? $"Rosters are flown in the airline's airliners, and the only aircraft free at {q.Here} are light aircraft."
+                : $"No aircraft of the airline is free at {q.Here}, so there is nothing to fly the roster in.");
         var avoid = new HashSet<string>(q.Avoid ?? Array.Empty<string>());
         string today = ((int)q.NowUtc.DayOfWeek == 0 ? 7 : (int)q.NowUtc.DayOfWeek).ToString(CultureInfo.InvariantCulture);
         var ctx = new Ctx(
@@ -110,10 +141,12 @@ public static class FsaRoster
                 if (plan != null && (best == null || plan.Score > best.Score)) best = plan;
             }
             if (best == null) continue;
-            string? note = n < flights
-                ? $"Only {Count(n)} fit{(n == 1 ? "s" : "")} {Hours(q.AvailableMinutes)}" + (q.FinishHere ? $" ending at {q.Home}" : "") + $" from the airline's schedule, so the roster has {Count(n)}." +
-                  WhyNoMore(q, ctx, aircraft.FirstOrDefault(a => a.Id == best.AircraftId) ?? aircraft[0], best)
-                : null;
+            // short because every roster of the full length has been shown already, not because none fits
+            bool shownAll = n < flights && avoid.Count > 0 && aircraft.Any(ac => Search(q, ctx, ac, flights, new HashSet<string>()) != null);
+            string? note = n >= flights ? null
+                : shownAll ? $"No other roster of {Count(flights)} fits what you asked; this one has {Count(n)}."
+                : $"Only {Count(n)} fit{(n == 1 ? "s" : "")} {Hours(q.AvailableMinutes)}" + (q.FinishHere ? $" ending at {q.Home}" : "") + $" from the airline's schedule, so the roster has {Count(n)}." +
+                  WhyNoMore(q, ctx, aircraft.FirstOrDefault(a => a.Id == best.AircraftId) ?? aircraft[0], best);
             return new(best, note);
         }
         return new(null, avoid.Count > 0
@@ -134,6 +167,7 @@ public static class FsaRoster
         var onward = Options(q, ctx, ac, at).Where(l => !plan.Legs.Any(x => Same(x.Dep, l.Dep) && Same(x.Arr, l.Arr))).OrderBy(l => l.Minutes).FirstOrDefault();
         if (onward == null) return $" The airline's schedule has no flight on from {at} that this aircraft can fly.";
         int day = plan.DutyMinutes + TurnaroundMinutes + onward.Minutes;
+        if (day <= q.AvailableMinutes) return "";   // it would fit: this is not the reason, so say nothing rather than something false
         return $" The shortest flight on from {at}, to {onward.Arr} ({Hours(onward.Minutes)}), would make the day {Hours(day)}, over the {Hours(q.AvailableMinutes)} you have.";
     }
 
@@ -179,13 +213,17 @@ public static class FsaRoster
             if (next.Count == 0) return null;
             beam = next.OrderByDescending(s => s.Score).Take(Beam).ToList();
         }
-        // the day: how much of the time it uses (the more the better, never over) and how even the flights are
+        // the day: how much of the time it uses (the more the better, never over) and how even the flights are; and an
+        // aircraft sized for its longest flight (a 747 on two-hour hops was the pick when "any aircraft" was asked)
+        double rangeNm = FsaAircraftRange.Of(ac.Icao) ?? FsaAircraftRange.UnknownTypeMaxNm;
         var plans = beam.Select(s =>
         {
+            double longest = s.Legs.Max(l => q.DistanceNm(l.Dep, l.Arr) ?? 0);
+            double oversize = longest > 0 ? Math.Max(0, Math.Log2(rangeNm / (longest * OversizeFactor))) : 0;
             double use = s.Used / (double)q.AvailableMinutes;
             double mean = s.Legs.Average(l => l.Minutes);
             double spread = s.Legs.Count > 1 ? Math.Sqrt(s.Legs.Average(l => (l.Minutes - mean) * (l.Minutes - mean))) / mean : 0;
-            return new FsaRosterPlan(ac.Id, ac.Icao, ac.Registration, ac.TypeId, s.Legs, s.Score / n + 2.5 * use - 0.6 * spread);
+            return new FsaRosterPlan(ac.Id, ac.Icao, ac.Registration, ac.TypeId, s.Legs, s.Score / n + 2.5 * use - 0.6 * spread - OversizePenalty * oversize);
         });
         return plans.Where(p => !avoid.Contains(p.Signature)).OrderByDescending(p => p.Score).FirstOrDefault();
     }
@@ -214,8 +252,7 @@ public static class FsaRoster
             if (!FsaFlyNext.Allowed(r, ac)) continue;
             double? d = q.DistanceNm(r.Dep, r.Arr);
             if (d is double nm && !FsaAircraftRange.CanFly(ac.Icao, nm)) continue;
-            int minutes = r.DurationMinutes > 0 && !FsaScheduleTimes.IsJunk(r.DepTime, r.ArrTime, d) ? r.DurationMinutes
-                : d is double dn ? FsaScheduleTimes.EstimateMinutes(dn) : 0;
+            int minutes = d == null && r.DurationMinutes <= 0 ? 0 : FsaScheduleTimes.FlightMinutes(r, ac.Icao, d);
             if (minutes < MinLegMinutes) continue;
             list.Add(new FsaRosterLeg(r.Dep.ToUpperInvariant(), r.Arr.ToUpperInvariant(), minutes, r.Id, r.Number));
         }
@@ -224,12 +261,14 @@ public static class FsaRoster
             {
                 if (scheduledPairs.Contains(rw.Arr) || Same(rw.Arr, icao)) continue;   // the airline has it already
                 if (q.DistanceNm(rw.Dep, rw.Arr) is not double nm || nm < 60 || !FsaAircraftRange.CanFly(ac.Icao, nm)) continue;
-                int minutes = FsaScheduleTimes.EstimateMinutes(nm);
+                int minutes = FsaScheduleTimes.EstimateMinutes(nm, ac.Icao);
                 if (minutes < MinLegMinutes) continue;
                 list.Add(new FsaRosterLeg(rw.Dep.ToUpperInvariant(), rw.Arr.ToUpperInvariant(), minutes, 0, "", rw.Flights));
             }
         // one flight per destination: the scheduled one (several numbers for the same pair are the same day)
-        return list.GroupBy(l => l.Arr, StringComparer.OrdinalIgnoreCase).Select(g => g.OrderBy(l => l.IsNew).First()).ToList();
+        // (of several numbers for one pair, one that runs today)
+        return list.GroupBy(l => l.Arr, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderBy(l => l.IsNew).ThenByDescending(l => ctx.RunsToday.Contains(l.RouteId)).First()).ToList();
     }
 
     /// <summary>A distance function over airport positions, each airport looked up once (a navigation-database
@@ -300,6 +339,9 @@ public sealed class FsaRosterState
 
     /// <summary>Made by hand (Create roster, "I'll pick the flights myself"): kept even with no flights on it yet.</summary>
     public bool Manual { get; set; }
+
+    /// <summary>Built with real-world routes the airline does not fly yet: the rest, built again, may use them too.</summary>
+    public bool RealWorld { get; set; }
 
     /// <summary>Every flight on it flown (a roster with none on it is not finished: flights are still to be added).</summary>
     [JsonIgnore] public bool Finished => Legs.Count > 0 && Done >= Legs.Count;
