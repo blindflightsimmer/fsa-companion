@@ -31,8 +31,6 @@ public sealed partial class FsAirlinesForm
     private decimal _askHours = 8;
     private bool _askHome = true, _askReal, _askManual;
     private int _askAircraft;
-    /// <summary>A roster older than this is put away at the next filed report rather than carried into another day.</summary>
-    private const double RosterStaleHours = 48;
 
     /// <summary>The roster on the Flight tab: the list (Delete removes a flight not flown yet), Book next roster
     /// flight, Add flights, Clear roster. Hidden while there is no roster.</summary>
@@ -551,14 +549,6 @@ public sealed partial class FsAirlinesForm
     {
         if (_roster is not { } s || s.Next == null) return;
         if (s.Counted(reportId)) return;
-        if ((DateTime.UtcNow - s.CreatedUtc).TotalHours > RosterStaleHours)
-        {
-            _roster = null;
-            FsaRosterState.Clear();
-            UpdateRosterUi();
-            _announcer.AnnounceQueued($"Your roster from {s.CreatedUtc:MMM d} was more than two days old, so it has been put away.");
-            return;
-        }
         var (moved, note) = s.AfterFlight(dep, arr);
         if (!moved)
         {

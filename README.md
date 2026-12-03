@@ -543,7 +543,7 @@ When your report is filed, the roster moves on and a window **Roster: flight 2 o
 - A flight that is not on your roster does not move it on; you hear that the next roster flight is still the same one.
 - A report filed while FSA Companion was closed is caught up from your flight history the next time you book a roster flight.
 - If the next flight has gone (booked by another pilot, or taken out of the schedule), FSA Companion builds the rest of the day again from where you are, still ending where the day started and away from airports you have already been to, and shows it for you to accept.
-- The last flight of the roster says *"Roster complete"* and the roster is put away. A roster more than two days old is put away at the next report.
+- The last flight of the roster says *"Roster complete"* and the roster is put away. Otherwise it stays, however long you take: pressing **Later**, or closing FSA Companion, keeps it for when you come back, until you clear it.
 
 ### Routes the airline does not fly yet
 
