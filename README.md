@@ -17,6 +17,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [Stand suggestions](#stand-suggestions)
 - [Challenges](#challenges)
 - [Rosters](#rosters)
+- [Tours](#tours)
 - [Crew-centre messages](#crew-centre-messages)
 - [ACARS messages](#acars-messages)
 - [Destination weather](#destination-weather)
@@ -155,7 +156,7 @@ The limit and the penalty exit can be changed or switched off in [Settings](#fs-
 
 ## The window
 
-The window has seven tabs: **Flight**, **Airline**, **Live flights**, **Packages**, **Fleet**, **Logbook** and **VATSIM**. Move between them with Ctrl+Tab. The window opens on Flight.
+The window has eight tabs: **Flight**, **Airline**, **Live flights**, **Packages**, **Fleet**, **Logbook**, **VATSIM** and **Tours**. Move between them with Ctrl+Tab. The window opens on Flight.
 
 Every copy of FSA Companion shares the airline's one FS Airlines key, and FS Airlines allows that key only a few hundred requests a day between all of you. So FSA Companion keeps what it fetches for a while, even across restarts, and fetches again only when something has changed: you book, cancel, move, press Fly! or file a report. If something changed elsewhere, for example you booked on the FS Airlines website, press F5 or a tab's Refresh button to fetch it now.
 
@@ -551,6 +552,93 @@ When your report is filed, the roster moves on and a window **Roster: flight 2 o
 ### Routes the airline does not fly yet
 
 With **Also use real-world routes the airline does not fly yet** ticked, a built roster may include a route real airlines fly between two airports but this airline does not, from the same real-world figures as [Where to fly next](#flight). The roster lists it as *"New route (you add it to the schedule)"*, and the schedule's own flights are always preferred. When you get to it, FSA Companion explains, then opens the same **Add to schedule** window as for a SimBrief plan, filled in. Check it and press **Add to schedule**; the new flight is then booked like any other. A new route can go to an airport the airline does not serve yet; the real-world figures also cover the busiest of those, so the roster can carry on from there. If your account may not add routes, the rest of the day is built again from the schedule instead.
+
+## Tours
+
+A tour is a set of flights flown in order, from airport to airport: the Nordic capitals in five flights, around the world in forty, the A380's great hubs, a 777 cargo run. There are more than 170, on the **Tours** tab, the last tab of the window.
+
+A tour is separate from any booking. Join one, fly a leg, fly something else for a week, and come back: the tour is where you left it. There is no time limit.
+
+Every airport on every tour has a full ILS, with a glideslope, and a runway long enough for the tour's aircraft. That was checked when the list was built, so it holds whether or not you have a navigation database.
+
+### Finding a tour
+
+- **Show** picks the list:
+  - **Featured this month** (the default): six tours picked for the month, the same six for every pilot, a new set each month. The first is the **tour of the month**. Tours in season come first, for example ski airports in winter.
+  - **My tours**: the tours you have joined and not finished, the newest first.
+  - **All tours**: the whole list, by kind.
+  - **Completed by me**: the tours you have finished.
+  - **Flown by other pilots**: the tours other pilots of the airline are seen flying.
+- **Kind** filters by kind of tour:
+  - *Geography*: a country, a region, a set of capitals or islands.
+  - *World*: around the world.
+  - *Aircraft*: flown in one aircraft type, such as the A350, the A380, the 747 or the 777.
+  - *Real world*: real flights and routes, such as the Alaska milk run.
+  - *Historic*: famous routes of the past, such as the Kangaroo Route or Imperial Airways to Brisbane.
+  - *Skill*: high airports, low visibility, hot weather.
+  - *Seasonal*: winter sun, Christmas markets, cherry blossom.
+  - *Fun*: football cities, the Grand Prix calendar and the like.
+  - *Airline*: built from the airline's own schedule, one country in depth or a hub and its spokes.
+- **Region** filters by part of the world.
+- **Length** filters by short (up to 6 flights), medium (7 to 14) or long (15 or more).
+- **Aircraft** filters by regional aircraft, narrow-body, wide-body, A380, tours flown in one aircraft type, or cargo tours.
+- **Search** finds a word in the name or description, an airport code such as EKCH, or an aircraft such as A350.
+
+Each line of the **Tours** list gives the tour's name, kind, region, number of flights, total distance and aircraft, then your own progress (*"you: 2 of 5 flown"*) and how many other pilots are flying it.
+
+### One tour
+
+Choose a tour and the list below it shows:
+
+- what the tour is, its length and its aircraft;
+- your own place in it: when you joined, how many flights are flown and which is next;
+- every flight, **Leg 1**, **Leg 2** and so on: the two airports, the distance, and whether the airline has a scheduled flight for it (*"scheduled as BVI0123"*) or not (*"no scheduled flight: a charter, or add it to the schedule"*). Flown legs say *flown*, and the next says *your next flight*;
+- the other pilots on the tour and how far each has got, and those who have completed it.
+
+Enter on a tour moves to this list.
+
+### Joining and flying
+
+- **Join this tour** starts the tour. Flights count from the moment you join. On a tour you have joined the button is **Leave this tour**, which asks first, because the flights you have flown on it stop counting. On a tour you have finished it is **Join this tour again**.
+- **Fly the next leg** books the tour's next flight. If you have not joined the tour, it joins it first. It then goes through the usual steps:
+  1. The airline's scheduled flights between the two airports are listed. Choose one and press **Book this flight**.
+  2. If there is none, or you would rather, press **Book a charter instead**. A pilot who may add routes also has **Add it to the airline schedule**, which opens the usual window with the two airports filled in.
+  3. If you are not at the departure airport, you are asked whether to move there, with the cost.
+  4. If no aircraft is free there, you are offered one of the airline's aircraft to move there, with the cost.
+  5. You choose the aircraft, the flight is booked, and you are offered SimBrief.
+
+A leg counts when you file a flight between its two airports, whatever its flight number, scheduled or charter, booked from the Tours tab or anywhere else in the app. Legs count in order. A diverted flight does not count, because it did not land at the leg's airport: fly the leg again.
+
+A tour flown in one aircraft type counts only in that type. An A350 tour flown in a 777 does not move on. Fly the next leg says so before you book and starts the aircraft list on the right type. Booked any other way in the wrong type, the booking's result and the Ready list say the flight will not count. A tour whose type the airline does not own is not joined.
+
+On a cargo tour, load packages for the flight when there are any. The tour itself does not check them.
+
+### After a flight
+
+When a flight you file is a tour leg, FSA Companion says so: *"That was leg 3 of 8 of the Nordic Capitals tour. Next: Stockholm to Oslo."* When it is the last, it congratulates you, and the tour moves to **Completed by me**.
+
+### Tours elsewhere in the app
+
+- The **Ready list** on the Flight tab starts with *"Tour: this flight is leg 3 of 8 of the Nordic Capitals tour"* when your booked flight is your next tour leg, and the booking's own result says the same.
+- **Latest flights** on the Airline tab adds the tour and leg to a flight that was one.
+- **Live flights** and **Booked, in the hangar** add it to a flight in the air or booked that is its pilot's next leg. Other pilots' flights are named there once the Airline or Tours tab has been opened, because the Live flights tab reads nothing from FS Airlines itself. They are matched by the pilot's name.
+- When another pilot's report comes in, the news adds *"That was leg 3 of 8 of the Nordic Capitals tour"* or *"Robin Kipp has completed the Nordic Capitals tour!"*
+
+### Other pilots on tours
+
+FS Airlines has nowhere to record that a pilot joined a tour, so FSA Companion works it out from the airline's logbook: a pilot is shown on a tour once they have flown its first two flights in order. One flight alone is too often a coincidence. A tour that starts out and back, such as a hub and its spokes, needs its first four, because an ordinary return trip would otherwise look like its start. A pilot who has joined a tour and flown fewer legs is therefore not shown yet. If more than 45 days pass between two of a pilot's legs, that run is taken as given up.
+
+Your own tours are exact: they are kept on your computer from the moment you join.
+
+### An aircraft another pilot may want
+
+When you book an aircraft whose last flight was a leg of another pilot's unfinished tour in the last 14 days, FSA Companion asks first: *"Robin Kipp last flew N123AB 2 days ago, on leg 3 of 8 of the Nordic Capitals tour, and may be coming back for it. Book N123AB anyway?"* No is the default: for a scheduled flight it takes you back to the aircraft list, and for a charter nothing is booked and you choose another aircraft. Yes books it. The same question is asked before you move such an aircraft to another airport.
+
+### New tours
+
+New tours need no new version of FSA Companion: the list is kept on FSA Companion's GitHub page, and the app reads the latest copy at most twice a day. A tour you have joined keeps the airports it had when you joined, even if the list changes later.
+
+Tours need no reads of their own from FS Airlines: they are worked out from the schedule, your flights and the airline's logbook, which the app reads anyway. Opening the Tours tab reads any of those that are out of date, as the other tabs do.
 
 ## Crew-centre messages
 

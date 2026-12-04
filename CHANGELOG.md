@@ -2,6 +2,17 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.27.0 - 4 December 2026
+- Tours: a new Tours tab with more than 170 tours, each a set of flights flown in order. There are capitals and island hops, around the world in forty flights, famous routes such as the Kangaroo Route, aircraft tours such as A350 Long Haul, A380 Hubs of the World and 777 Cargo Bonanza, and tours built from the airline's own schedule.
+- Every airport on every tour has an ILS and a runway long enough for the tour's aircraft.
+- Six tours are featured each month, the same six for every pilot, with a tour of the month. Filters find tours by kind, region, length and aircraft, and Search finds a name, an airport code or an aircraft.
+- Join a tour and Fly the next leg books its next flight through the usual steps: a scheduled flight, a charter or a new schedule route, your move to the departure, and an aircraft moved there when none is free.
+- A tour is separate from your bookings. Fly other flights and come back at any time; there is no time limit.
+- After a flight that was a tour leg you hear which leg it was and what comes next, and you are congratulated when the tour is complete.
+- You can see which other pilots are on each tour and how far they have got. This is worked out from the airline's logbook, so a pilot shows once they have flown a tour's first two flights in order (four for a tour that starts out and back).
+- Tour legs are named in the Ready list, in Latest flights on the Airline tab, in Live flights and in the news of other pilots' reports.
+- Booking an aircraft that another pilot last flew on an unfinished tour asks first, because they may be coming back for it. Moving such an aircraft asks too.
+
 ## 1.26.11 - 4 December 2026
 - Booking a flight that leaves from an airport you are not at now asks whether to move you there, with the cost. It used to say "No aircraft is available" at that airport even when aircraft were standing there. This happened after choosing "Book a flight with this aircraft" in Fleets for an aircraft elsewhere and answering No to the move. Answering No again now says the flight was not booked, because FS Airlines only books from the airport you are at.
 

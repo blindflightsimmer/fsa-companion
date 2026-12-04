@@ -101,7 +101,19 @@ public sealed partial class FsAirlinesForm
         _airlineTotalsList.SetLines(totals);
         _standingsList.SetLines(view.Standings);
         _standingsList.AccessibleName = $"Standings, {view.Standings.Count} pilots";
-        _airlineRecentList.SetLines(view.Recent);
+        // a flight that was a leg of a tour says which (the pilot's own tours exactly, other pilots' from the logbook)
+        var recentLines = view.Recent.ToList();
+        try
+        {
+            _tourBoard = await _svc.TourBoardAsync();
+            if (IsDisposed) return;
+            var recentFlights = _airlineFlights.OrderByDescending(f => f.When).Take(recentLines.Count).ToList();
+            for (int i = 0; i < recentFlights.Count && i < recentLines.Count; i++)
+                if (recentLines[i].Contains($"{recentFlights[i].Dep} to {recentFlights[i].Arr}", StringComparison.Ordinal) && ReportTourWords(recentFlights[i]) is { } tw)
+                    recentLines[i] += $", {tw}";
+        }
+        catch (Exception ex) { FsaCompanion.Infrastructure.Log.Warn("tours", ex.Message); }
+        _airlineRecentList.SetLines(recentLines);
         _airlineStatus.Text = $"{view.Flights} flight{(view.Flights == 1 ? "" : "s")} {periodName}.";
         await LoadBankAsync(from, to, periodName, refresh);
         await RenderAirlineChallengesAsync();

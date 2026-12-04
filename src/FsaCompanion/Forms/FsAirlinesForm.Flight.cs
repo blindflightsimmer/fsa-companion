@@ -107,6 +107,10 @@ public sealed partial class FsAirlinesForm
             _lastReport = null;
             try { await LoadDebriefAsync(); }
             catch (Exception ex) { Log.Warn("debrief", ex.ToString()); }   // the roster still moves on
+            // the pilot's tours move on by the report just filed: a leg flown, or the tour completed
+            var tourNews = await AfterFlightForToursAsync();
+            if (tourNews.Count > 0 && !PostNotice("Tours", "Your tour after this flight", tourNews))
+                _announcer.AnnounceWithQueue(string.Join(" ", tourNews));
             // the roster moves on: by the report (where it really landed) when it is this flight's, else by the booking
             if (_lastReport is { } rep && (flown == null || Same(rep.Dep, flown.Dep)) && _roster?.Counted(rep.Id) != true)
                 AfterFlightForRoster(rep.Id, rep.Dep, rep.Arr);
@@ -373,6 +377,13 @@ public sealed partial class FsAirlinesForm
         // the brief: what the flight is, after what is wrong with it (load, fuel, times, stand)
         lines.AddRange(FsaPreflightBrief.Lines(_briefing, _readyPlan, b, DateTime.UtcNow));
         if (IsDisposed || _svc.Booked != b) return;
+        // a flight that is the next leg of one of the pilot's tours says so first
+        if (b.Aircraft?.Icao is { Length: > 0 } tourType)
+        {
+            if (_svc.MyTourLegWords(b.Dep, b.Arr, tourType) is { } tourLeg) lines.Insert(0, $"Tour: this flight is {tourLeg}.");
+            else if (TourWrongTypeWords(b.Dep, b.Arr, tourType) is { Length: > 0 } wrong) lines.Insert(0, "Tour:" + wrong);
+        }
+        else if (FsaTours.NextLegWords(_svc.MyTourRuns().Where(r => r.tour.Types is not { Length: > 0 }), b.Dep, b.Arr) is { } anyLeg) lines.Insert(0, $"Tour: this flight is {anyLeg}.");
         _readyList.SetLines(lines);
         _readyList.AccessibleName = toCheck == 0 ? "Ready list, nothing to fix" : $"Ready list, {toCheck} to check";
     }

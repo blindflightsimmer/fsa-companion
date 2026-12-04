@@ -85,7 +85,8 @@ public sealed partial class FsAirlinesForm
             .ThenBy(p => p.Flight.Pilot, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Flight.Number, StringComparer.OrdinalIgnoreCase).ToList();
         var me = _svc.MySimPosition();
         string? schedule = _svc.OnTimeBrief();
-        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName, me, schedule)).ToList();
+        var lines = ordered.Select(p => FsaLiveFlights.ListLine(p, ReferenceEquals(p, mine), FsaLiveTracker.ShortTypeName, me, schedule)
+                                        + LiveTourWords(ReferenceEquals(p, mine), 0, p.Flight.Pilot, p.Flight.From, p.Flight.To)).ToList();
         // the line the pilot is on is not rewritten while it is still the same flight (the screen reader would read
         // it again every minute); it shows the new position when they move off it or press Enter
         int sel = _liveList.SelectedIndex;
@@ -106,11 +107,35 @@ public sealed partial class FsAirlinesForm
         RenderBookedAndRecent();
     }
 
+    /// <summary>", leg 3 of 8 of the Nordic Capitals tour" for a flight in the air or booked that is the next leg of
+    /// a tour its pilot is on (the pilot's own tours exactly; other pilots' as seen in the airline's logbook).</summary>
+    private string LiveTourWords(bool mine, int pilotId, string pilot, string from, string to)
+    {
+        try
+        {
+            static string Icao(string s)
+            {
+                s = s.Trim();
+                if (s.Length == 4) return s.ToUpperInvariant();
+                var m = System.Text.RegularExpressions.Regex.Match(s, @"\(([A-Za-z0-9]{4})\)");
+                return m.Success ? m.Groups[1].Value.ToUpperInvariant() : s;
+            }
+            string? words = mine ? _svc.MyTourLegWords(Icao(from), Icao(to))
+                : _svc.OtherTourLegWords(_svc.TourBoardKept, pilotId, pilot, Icao(from), Icao(to));
+            return words == null ? "" : $", {words}";
+        }
+        catch (Exception ex) { FsaCompanion.Infrastructure.Log.Warn("tours", ex.Message); return ""; }
+    }
+
     private void RenderBookedAndRecent()
     {
         var live = _svc.Live;
         var booked = live.Booked is { } b
-            ? b.Select(x => FsaLiveFlights.BookedLine(x, live.BookedBy.GetValueOrDefault(FsaBookedPilots.Key(x)), FsaLiveTracker.ShortTypeName)).ToList()
+            ? b.Select(x =>
+            {
+                var by = live.BookedBy.GetValueOrDefault(FsaBookedPilots.Key(x));
+                return FsaLiveFlights.BookedLine(x, by, FsaLiveTracker.ShortTypeName) + (by == null ? "" : LiveTourWords(by.Mine, by.PilotId, by.Pilot, x.From, x.To));
+            }).ToList()
             : new List<string> { "Not read yet." };
         if (booked.Count == 0) booked.Add("No flights booked and waiting.");
         _bookedLiveList.SetLines(booked);

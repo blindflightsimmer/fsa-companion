@@ -263,6 +263,12 @@ public sealed partial class FsAirlinesService : IDisposable
                     Log.Info("fsairlines", "other pilot's report: " + line);
                     string? challenge = await ChallengeNewsAsync(log.Data, report);
                     if (challenge != null) Log.Info("challenges", challenge);
+                    // a tour flight is part of the same news: which leg it was, or the tour finished
+                    if (await TourNewsAsync(log.Data, report) is { } tour)
+                    {
+                        Log.Info("tours", $"{report.Pilot}: {tour}");
+                        line = $"{line} {tour}";
+                    }
                     // in flight a message (the chime and "airline news"), not a long speech over the flying; a
                     // completed challenge is said in its own words either way
                     if (Enabled && S.SpeakCompetitionNews)

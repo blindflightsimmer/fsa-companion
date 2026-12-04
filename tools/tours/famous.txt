@@ -1,0 +1,25 @@
+# Researched well-known routes: Name | description | class words | airports in order. build_tours.py checks every stop.
+World Tour Grand | Eastbound round the world from London in about forty flights, every leg under 2,300 nautical miles | narrow-body | EGLL LIRF LGAV LTFM HECA OMDB OPKC VIDP VECC VTBS WSSS WIII WADD YPDN YBCS YSSY NZAA NFFN NSFA PHNL KSFO KLAX KLAS KDEN KDFW MMMX MPTO SKBO SEQM SPJC SCEL SAEZ SBGR SBGL SBRF GVAC GCLP GMMN LPPT LEMD LFPG EGLL
+Cargolux Round the World | The classic 747 freighter round-the-world rotation from Luxembourg | 747F cargo | ELLX UBBB ZHCC VHHH PANC KORD KJFK ELLX
+Global Freight Circuit | Round the world through the hubs of the big parcel carriers | 777F cargo | KMEM PANC RJBB ZSPD ZGGG VHHH OMDB EDDP EDDK EBLG LFPG KSDF KCVG KMEM
+Southern Cross Route | The 1950s Pacific route from Sydney to San Francisco, carried on to New York and London | wide-body | YSSY NFFN PHNL KSFO KJFK EGLL
+Wallaby Route | The Indian Ocean route from Sydney to Johannesburg by Perth and Mauritius | wide-body | YSSY YMML YPPH FIMP FAOR
+Imperial Airways London to Cape Town 1932 | The Empire route down Africa by the Nile and East Africa | narrow-body | EGLL LFPG LIBD LGAV HECA HELX HESN HSSK HJJJ HUEN HKJK HTKJ FLKK FVRG FVJN FAOR FACT
+KLM Amsterdam to Batavia | The 1930s route to the Dutch East Indies, then the longest air route in the world | narrow-body | EHAM EDDP LHBP LGAV HECA ORBI OIBB OPKC VIDP VECC VYYY VTBS WIMM WSSS WIPP WIII
+First Jet Service 1952 | The first jet airliner service, London to Johannesburg | narrow-body | EGLL LIRF OLBA HSSK HUEN FLHN FAOR
+Amy Johnson England to Australia 1930 | Her solo route from Croydon to Darwin, on modern airports | narrow-body | EGLL LOWW LTFM OSAP ORBI OIKB OPKC VIDP VECC VYYY VTBS VTSS WSSS WIII WARR YPDN
+MacRobertson Air Race 1934 | The England to Melbourne race, control point to control point | wide-body | EGSS ORBI VILK WSSS YPDN YBBN YMML
+Aeropostale Line | The mail route from Toulouse down Africa and across the South Atlantic to Santiago | narrow-body | LFBO LEBL LEAL LEMG GMTT GMMN GMAD GOBD SBRF SBSV SBGL SUMU SAEZ SAME SCEL
+Simplon Orient Express | The southern train route from London through the Alps and the Balkans | narrow-body | EGLL LFPG LSGG LIMC LIPZ LDZA LYBE LBSF LTFM
+Lufthansa A380 Cities | Frankfurt and Munich A380 cities past and present | A380 | EDDF KJFK KMIA KIAH KSFO KLAX RJAA ZBAA ZSPD VHHH WSSS VTBS VIDP EDDM
+Emirates A380 Showcase | The flagship A380 cities from Dubai, Auckland included | A380 | OMDB EGLL KJFK KLAX NZAA YSSY WSSS VTBS VHHH FIMP FAOR OMDB
+Ultra Long Haul | A chain of the world's longest nonstop flights | wide-body long haul | KEWR WSSS KJFK NZAA OTHH YPPH EGLL KDFW YSSY
+Capital Express | The 777 route linking three capitals | wide-body | WSSS YSCB NZWN NZAA
+Aleutian Chain | Anchorage out along the Aleutians | regional | PANC PAKN PACD PADU PADK
+Aerolineas Patagonia | Buenos Aires down the Atlantic coast to Ushuaia and back up the Andes | narrow-body | SAEZ SAZB SAVT SAVC SAWG SAWH SAWC SAZS SAZN SAME
+Trans-Canada Air Lines | The old coast to coast route, Vancouver to St. John's | narrow-body | CYVR CYYC CYQL CYQR CYWG CYYB CYYZ CYOW CYUL CYQM CYHZ CYYT
+Canadian Arctic | Ottawa across the high Arctic to Vancouver | narrow-body | CYOW CYFB CYRT CYRB CYCB CYZF CYEV CYXY CYVR
+Transcontinental Air Mail 1920 | The first coast to coast air mail route, New York to San Francisco | regional | KJFK KCLE KORD KCID KOMA KLBF KCYS KRKS KSLC KEKO KRNO KSFO
+Okinawa Island Chain | Tokyo down the Ryukyu islands | narrow-body | RJTT RJFK ROAH ROMY ROIG ROYN
+North Atlantic Stepping Stones | The old piston and ferry route from Scotland to New York | narrow-body | EGPK BIKF BGSF CYFB CYYR CYQX CYHZ KBOS KJFK
+Air Greenland | Copenhagen to Greenland's west coast and out by Iceland | regional | EKCH BGSF BGSS BGAA BGJN BGGH BGBW BGKK BIKF

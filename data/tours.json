@@ -1,0 +1,3659 @@
+{
+ "version": 1,
+ "generated": "2026-12-04",
+ "tours": [
+  {
+   "id": "nordic-capitals",
+   "name": "Nordic Capitals",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The five Nordic capitals in one loop.",
+   "airports": [
+    "EKCH",
+    "EFHK",
+    "ESSA",
+    "ENGM",
+    "BIKF",
+    "EKCH"
+   ],
+   "nm": 3024
+  },
+  {
+   "id": "baltic-ring",
+   "name": "Baltic Ring",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Around the Baltic Sea, city by city.",
+   "airports": [
+    "EKCH",
+    "EPGD",
+    "EYVI",
+    "EVRA",
+    "EETN",
+    "ESSA",
+    "EKCH"
+   ],
+   "nm": 1254
+  },
+  {
+   "id": "med-capitals",
+   "name": "Mediterranean Capitals",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Capital cities around the Mediterranean.",
+   "airports": [
+    "LEMD",
+    "LIRF",
+    "LGAV",
+    "LCLK",
+    "LLBG",
+    "HECA",
+    "DTTA",
+    "DAAG",
+    "GMMN",
+    "LEMD"
+   ],
+   "nm": 4707
+  },
+  {
+   "id": "western-capitals",
+   "name": "Capitals of Western Europe",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "London, Paris, Brussels, Amsterdam, Dublin and more, a short hop at a time.",
+   "airports": [
+    "EGLL",
+    "EHAM",
+    "EBBR",
+    "LFPG",
+    "ELLX",
+    "EDDB",
+    "EKCH",
+    "EIDW",
+    "EGLL"
+   ],
+   "nm": 2000
+  },
+  {
+   "id": "central-europe",
+   "name": "Heart of Europe",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Vienna, Prague, Budapest and the cities between.",
+   "airports": [
+    "LOWW",
+    "LHBP",
+    "EPWA",
+    "LKPR",
+    "EDDM",
+    "LSZH",
+    "LJLJ",
+    "LDZA",
+    "LOWW"
+   ],
+   "nm": 1443
+  },
+  {
+   "id": "balkan-run",
+   "name": "Balkan Run",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Through the Balkans, capital to capital.",
+   "airports": [
+    "LJLJ",
+    "LDZA",
+    "LYBE",
+    "LROP",
+    "LBSF",
+    "LWSK",
+    "LATI",
+    "LYPG",
+    "LQSA",
+    "LJLJ"
+   ],
+   "nm": 1227
+  },
+  {
+   "id": "iberia",
+   "name": "Iberian Circuit",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Spain and Portugal from the Atlantic to the Mediterranean.",
+   "airports": [
+    "LPPT",
+    "LPFR",
+    "LEZL",
+    "LEMG",
+    "LEAL",
+    "LEVC",
+    "LEBL",
+    "LEBB",
+    "LEST",
+    "LPPR",
+    "LPPT"
+   ],
+   "nm": 1489
+  },
+  {
+   "id": "british-isles",
+   "name": "British Isles",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "England, Scotland, Wales, Northern Ireland and the Republic.",
+   "airports": [
+    "EGLL",
+    "EGBB",
+    "EGNT",
+    "EGPH",
+    "EGAA",
+    "EIDW",
+    "EICK",
+    "EGFF",
+    "EGLL"
+   ],
+   "nm": 935
+  },
+  {
+   "id": "alpine-arc",
+   "name": "Alpine Arc",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Airports along the Alps, from France to Austria.",
+   "airports": [
+    "LFLL",
+    "LIMC",
+    "LIPZ",
+    "LOWW",
+    "LOWS",
+    "LOWI",
+    "LSZH",
+    "LFLL"
+   ],
+   "nm": 1049,
+   "months": [
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "italy",
+   "name": "Tour of Italy",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The length of Italy and back.",
+   "airports": [
+    "LIMC",
+    "LIPZ",
+    "LIPE",
+    "LIRP",
+    "LIRF",
+    "LIRN",
+    "LIBD",
+    "LICC",
+    "LICJ",
+    "LIEO",
+    "LIMC"
+   ],
+   "nm": 1506
+  },
+  {
+   "id": "france",
+   "name": "Tour de France",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Around France, the way the race goes.",
+   "airports": [
+    "LFPG",
+    "LFQQ",
+    "LFSB",
+    "LFLL",
+    "LFMN",
+    "LFML",
+    "LFBO",
+    "LFBD",
+    "LFRS",
+    "LFPG"
+   ],
+   "nm": 1365
+  },
+  {
+   "id": "germany",
+   "name": "German Circuit",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The big German airports in one loop.",
+   "airports": [
+    "EDDF",
+    "EDDK",
+    "EDDH",
+    "EDDB",
+    "EDDP",
+    "EDDN",
+    "EDDM",
+    "EDDS",
+    "EDDF"
+   ],
+   "nm": 878
+  },
+  {
+   "id": "scandinavia-north",
+   "name": "Scandinavian North",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Up the Norwegian coast to the Arctic and back through Sweden and Finland.",
+   "airports": [
+    "ENGM",
+    "ENBR",
+    "ENVA",
+    "ENBO",
+    "ENTC",
+    "EFRO",
+    "EFOU",
+    "ESPA",
+    "ESSA",
+    "ENGM"
+   ],
+   "nm": 1855,
+   "months": [
+    11,
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "greece-turkey",
+   "name": "Aegean Crossing",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Greece and Turkey, both sides of the Aegean.",
+   "airports": [
+    "LGAV",
+    "LTBJ",
+    "LTBS",
+    "LTAI",
+    "LTAC",
+    "LTFM",
+    "LGTS",
+    "LGAV"
+   ],
+   "nm": 1225
+  },
+  {
+   "id": "eastern-europe",
+   "name": "Eastern Europe",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Warsaw to the Black Sea and back.",
+   "airports": [
+    "EPWA",
+    "EPKK",
+    "LHBP",
+    "LBSF",
+    "LBWN",
+    "LROP",
+    "LUKK",
+    "EYVI",
+    "EPWA"
+   ],
+   "nm": 1816
+  },
+  {
+   "id": "us-coast-to-coast",
+   "name": "Coast to Coast",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "New York to Los Angeles, the scenic way.",
+   "airports": [
+    "KJFK",
+    "KPIT",
+    "KORD",
+    "KMCI",
+    "KDEN",
+    "KSLC",
+    "KLAS",
+    "KLAX"
+   ],
+   "nm": 2327
+  },
+  {
+   "id": "us-east-coast",
+   "name": "Eastern Seaboard",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Down the US east coast from Boston to Miami.",
+   "airports": [
+    "KBOS",
+    "KJFK",
+    "KPHL",
+    "KDCA",
+    "KRDU",
+    "KCHS",
+    "KJAX",
+    "KMCO",
+    "KMIA"
+   ],
+   "nm": 1193
+  },
+  {
+   "id": "us-west-coast",
+   "name": "Pacific Coast",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Seattle to San Diego along the Pacific.",
+   "airports": [
+    "KSEA",
+    "KPDX",
+    "KSFO",
+    "KLAX",
+    "KSAN"
+   ],
+   "nm": 979
+  },
+  {
+   "id": "us-sunbelt",
+   "name": "Sun Belt",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Across the southern United States.",
+   "airports": [
+    "KMIA",
+    "KTPA",
+    "KMSY",
+    "KIAH",
+    "KDFW",
+    "KABQ",
+    "KPHX",
+    "KSAN"
+   ],
+   "nm": 2103,
+   "months": [
+    11,
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "us-rockies",
+   "name": "Rocky Mountain High",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Mountain airports of the American West.",
+   "airports": [
+    "KDEN",
+    "KCOS",
+    "KABQ",
+    "KSLC",
+    "KBOI",
+    "KBZN",
+    "KJAC",
+    "KDEN"
+   ],
+   "nm": 1726
+  },
+  {
+   "id": "us-great-lakes",
+   "name": "Great Lakes",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Around the Great Lakes, both sides of the border.",
+   "airports": [
+    "KORD",
+    "KDTW",
+    "KCLE",
+    "CYYZ",
+    "KMSP",
+    "KORD"
+   ],
+   "nm": 1332
+  },
+  {
+   "id": "canada-across",
+   "name": "Trans-Canada",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Canada from the Atlantic to the Pacific.",
+   "airports": [
+    "CYYT",
+    "CYHZ",
+    "CYQB",
+    "CYUL",
+    "CYOW",
+    "CYYZ",
+    "CYWG",
+    "CYQR",
+    "CYYC",
+    "CYVR"
+   ],
+   "nm": 3056
+  },
+  {
+   "id": "alaska",
+   "name": "Last Frontier",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Seattle up to Alaska and around the state.",
+   "airports": [
+    "KSEA",
+    "PAKT",
+    "PAFA",
+    "PANC",
+    "KSEA"
+   ],
+   "nm": 2814
+  },
+  {
+   "id": "mexico",
+   "name": "Mexico Lindo",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Around Mexico's big cities, out to the Caribbean coast.",
+   "airports": [
+    "MMMX",
+    "MMGL",
+    "MMMY",
+    "MMUN",
+    "MMMD",
+    "MMMX"
+   ],
+   "nm": 2086
+  },
+  {
+   "id": "central-america",
+   "name": "Central American Bridge",
+   "kind": "Geography",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "From Mexico down the isthmus to Panama.",
+   "airports": [
+    "MMMX",
+    "MGGT",
+    "MSLP",
+    "MHLM",
+    "MNMG",
+    "MROC",
+    "MPTO"
+   ],
+   "nm": 1506
+  },
+  {
+   "id": "caribbean",
+   "name": "Caribbean Island Hop",
+   "kind": "Geography",
+   "region": "Caribbean",
+   "class": "narrow",
+   "blurb": "Miami out through the islands to Barbados.",
+   "airports": [
+    "KMIA",
+    "MYNN",
+    "MKJP",
+    "TJSJ",
+    "TFFR",
+    "TBPB"
+   ],
+   "nm": 1717,
+   "months": [
+    11,
+    12,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "caribbean-short",
+   "name": "Caribbean Hop",
+   "kind": "Geography",
+   "region": "Caribbean",
+   "class": "regional",
+   "blurb": "Short hops down the eastern Caribbean, San Juan to Barbados.",
+   "airports": [
+    "TJSJ",
+    "TIST",
+    "TFFR",
+    "TFFF",
+    "TBPB"
+   ],
+   "nm": 524,
+   "months": [
+    11,
+    12,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "andes",
+   "name": "Along the Andes",
+   "kind": "Geography",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "Down the spine of South America.",
+   "airports": [
+    "SKBO",
+    "SEQM",
+    "SPJC",
+    "SLLP",
+    "SCEL",
+    "SAME",
+    "SAEZ"
+   ],
+   "nm": 3342
+  },
+  {
+   "id": "south-america-loop",
+   "name": "South American Circuit",
+   "kind": "Geography",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "Around the continent's great cities.",
+   "airports": [
+    "SBGR",
+    "SBGL",
+    "SBBR",
+    "SBEG",
+    "SKBO",
+    "SEQM",
+    "SPJC",
+    "SCEL",
+    "SAEZ",
+    "SUMU",
+    "SBPA",
+    "SBGR"
+   ],
+   "nm": 6711
+  },
+  {
+   "id": "brazil",
+   "name": "Tour of Brazil",
+   "kind": "Geography",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "Brazil from the south to the Amazon.",
+   "airports": [
+    "SBGR",
+    "SBCT",
+    "SBPA",
+    "SBEG",
+    "SBBE",
+    "SBFZ",
+    "SBRF",
+    "SBSV",
+    "SBBR",
+    "SBCF",
+    "SBGL",
+    "SBGR"
+   ],
+   "nm": 5463
+  },
+  {
+   "id": "patagonia",
+   "name": "Patagonia",
+   "kind": "Geography",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "Buenos Aires south to the end of the world.",
+   "airports": [
+    "SAEZ",
+    "SAZS",
+    "SAVC",
+    "SAWC",
+    "SAWH",
+    "SCCI"
+   ],
+   "nm": 1804,
+   "months": [
+    11,
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "north-africa",
+   "name": "North African Coast",
+   "kind": "Geography",
+   "region": "Africa",
+   "class": "narrow",
+   "blurb": "Along the southern shore of the Mediterranean.",
+   "airports": [
+    "GMMN",
+    "GMMX",
+    "DAAG",
+    "DTTA",
+    "HLLT",
+    "HECA",
+    "HEGN"
+   ],
+   "nm": 2535
+  },
+  {
+   "id": "east-africa",
+   "name": "East African Safari",
+   "kind": "Geography",
+   "region": "Africa",
+   "class": "narrow",
+   "blurb": "Nairobi and the safari capitals.",
+   "airports": [
+    "HKJK",
+    "HTKJ",
+    "HKMO",
+    "HTDA",
+    "HRYR",
+    "HUEN",
+    "HAAB",
+    "HKJK"
+   ],
+   "nm": 2542
+  },
+  {
+   "id": "southern-africa",
+   "name": "Southern Africa",
+   "kind": "Geography",
+   "region": "Africa",
+   "class": "narrow",
+   "blurb": "Johannesburg, Cape Town and their neighbours.",
+   "airports": [
+    "FAOR",
+    "FBSK",
+    "FVHA",
+    "FLKK",
+    "FYWH",
+    "FACT",
+    "FAPE",
+    "FALE",
+    "FAOR"
+   ],
+   "nm": 3309
+  },
+  {
+   "id": "west-africa",
+   "name": "West African Coast",
+   "kind": "Geography",
+   "region": "Africa",
+   "class": "narrow",
+   "blurb": "Dakar down the coast to Lagos.",
+   "airports": [
+    "GOBD",
+    "GUCY",
+    "GLRB",
+    "DIAP",
+    "DGAA",
+    "DXXX",
+    "DNMM"
+   ],
+   "nm": 1477
+  },
+  {
+   "id": "cape-to-cairo",
+   "name": "Cape to Cairo",
+   "kind": "Historic",
+   "region": "Africa",
+   "class": "narrow",
+   "blurb": "The length of Africa, the dream of a continent.",
+   "airports": [
+    "FACT",
+    "FAOR",
+    "FVHA",
+    "FLKK",
+    "HTDA",
+    "HKJK",
+    "HAAB",
+    "HSSK",
+    "HECA"
+   ],
+   "nm": 4636
+  },
+  {
+   "id": "gulf",
+   "name": "Gulf Shuttle",
+   "kind": "Geography",
+   "region": "Middle East",
+   "class": "narrow",
+   "blurb": "The cities of the Gulf.",
+   "airports": [
+    "OMDB",
+    "OKKK",
+    "OERK",
+    "OBBI",
+    "OTHH",
+    "OMAA",
+    "OOMS",
+    "OMDB"
+   ],
+   "nm": 1598
+  },
+  {
+   "id": "middle-east",
+   "name": "Levant to Arabia",
+   "kind": "Geography",
+   "region": "Middle East",
+   "class": "narrow",
+   "blurb": "From the eastern Mediterranean down to the Arabian Sea.",
+   "airports": [
+    "LTFM",
+    "OLBA",
+    "OJAI",
+    "HECA",
+    "OEJN",
+    "OERK",
+    "OMDB",
+    "OOMS"
+   ],
+   "nm": 2709
+  },
+  {
+   "id": "india",
+   "name": "Incredible India",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Around India's great cities.",
+   "airports": [
+    "VIDP",
+    "VIJP",
+    "VAAH",
+    "VABB",
+    "VOGO",
+    "VOBL",
+    "VOMM",
+    "VOHS",
+    "VECC",
+    "VILK",
+    "VIDP"
+   ],
+   "nm": 2919
+  },
+  {
+   "id": "southeast-asia",
+   "name": "Southeast Asian Circuit",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Bangkok, Singapore and the capitals between.",
+   "airports": [
+    "VTBS",
+    "VYYY",
+    "VLVT",
+    "VVNB",
+    "RPLL",
+    "WBSB",
+    "WIII",
+    "WSSS",
+    "WMKK",
+    "VVTS",
+    "VDPP",
+    "VTBS"
+   ],
+   "nm": 5028
+  },
+  {
+   "id": "japan",
+   "name": "Tour of Japan",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Japan from Hokkaido to Okinawa.",
+   "airports": [
+    "RJCC",
+    "RJSS",
+    "RJTT",
+    "RJGG",
+    "RJBB",
+    "RJOA",
+    "RJFF",
+    "RJFK",
+    "ROAH"
+   ],
+   "nm": 1408
+  },
+  {
+   "id": "china",
+   "name": "Middle Kingdom",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "The great cities of China.",
+   "airports": [
+    "ZBAA",
+    "ZLXY",
+    "ZUUU",
+    "ZGGG",
+    "VHHH",
+    "ZSHC",
+    "ZSPD",
+    "ZBAA"
+   ],
+   "nm": 2847
+  },
+  {
+   "id": "korea-japan",
+   "name": "Sea of Japan",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Korea and Japan, back and forth across the water.",
+   "airports": [
+    "RKSI",
+    "RKPK",
+    "RJFF",
+    "RJBB",
+    "RJTT",
+    "RJCC",
+    "RKSI"
+   ],
+   "nm": 1992
+  },
+  {
+   "id": "indonesia",
+   "name": "Indonesian Archipelago",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Island to island across Indonesia.",
+   "airports": [
+    "WIMM",
+    "WIII",
+    "WARR",
+    "WADD",
+    "WAAA",
+    "WAMM"
+   ],
+   "nm": 2139
+  },
+  {
+   "id": "australia",
+   "name": "Around Australia",
+   "kind": "Geography",
+   "region": "Oceania",
+   "class": "narrow",
+   "blurb": "The whole way round the continent.",
+   "airports": [
+    "YSSY",
+    "YBBN",
+    "YBCS",
+    "YPDN",
+    "YPPH",
+    "YPAD",
+    "YMML",
+    "YMHB",
+    "YSCB",
+    "YSSY"
+   ],
+   "nm": 5903
+  },
+  {
+   "id": "australia-east",
+   "name": "East Coast Australia",
+   "kind": "Geography",
+   "region": "Oceania",
+   "class": "narrow",
+   "blurb": "Cairns down to Hobart.",
+   "airports": [
+    "YBCS",
+    "YBTL",
+    "YBBN",
+    "YSSY",
+    "YSCB",
+    "YMML",
+    "YMHB"
+   ],
+   "nm": 1875
+  },
+  {
+   "id": "new-zealand",
+   "name": "Aotearoa",
+   "kind": "Geography",
+   "region": "Oceania",
+   "class": "narrow",
+   "blurb": "New Zealand from north to south.",
+   "airports": [
+    "NZAA",
+    "NZWN",
+    "NZCH",
+    "NZDN"
+   ],
+   "nm": 601
+  },
+  {
+   "id": "pacific-islands",
+   "name": "South Pacific",
+   "kind": "Geography",
+   "region": "Oceania",
+   "class": "narrow",
+   "blurb": "Island nations of the South Pacific.",
+   "airports": [
+    "NZAA",
+    "NFFN",
+    "NSFA",
+    "NCRG",
+    "NTAA"
+   ],
+   "nm": 3261
+  },
+  {
+   "id": "central-asia",
+   "name": "The Stans",
+   "kind": "Geography",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "From the Caspian across Central Asia.",
+   "airports": [
+    "UBBB",
+    "UTAA",
+    "UTTT",
+    "UAAA",
+    "UACC"
+   ],
+   "nm": 1835
+  },
+  {
+   "id": "canaries",
+   "name": "Canary Islands",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "regional",
+   "blurb": "Island to island in the Canaries.",
+   "airports": [
+    "GCLP",
+    "GCTS",
+    "GCRR",
+    "GCFV",
+    "GCLP"
+   ],
+   "nm": 348,
+   "months": [
+    11,
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "hawaii",
+   "name": "Aloha",
+   "kind": "Geography",
+   "region": "Oceania",
+   "class": "narrow",
+   "blurb": "Around the Hawaiian islands.",
+   "airports": [
+    "PHNL",
+    "PHOG",
+    "PHKO",
+    "PHLI",
+    "PHNL"
+   ],
+   "nm": 477
+  },
+  {
+   "id": "scottish-islands",
+   "name": "Highlands and Islands",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "regional",
+   "blurb": "Scotland's northern and island airports.",
+   "airports": [
+    "EGPF",
+    "EGPH",
+    "EGPD",
+    "EGPA",
+    "EGPE",
+    "EGPF"
+   ],
+   "nm": 422
+  },
+  {
+   "id": "norway-coast",
+   "name": "Norwegian Coastal",
+   "kind": "Real world",
+   "region": "Europe",
+   "class": "regional",
+   "blurb": "Up the Norwegian coast in short hops, the way the coastal flights go.",
+   "airports": [
+    "ENBR",
+    "ENAL",
+    "ENML",
+    "ENVA",
+    "ENBO",
+    "ENEV",
+    "ENTC",
+    "ENAT",
+    "ENKR"
+   ],
+   "nm": 930
+  },
+  {
+   "id": "balearics",
+   "name": "Balearic Break",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Barcelona and the Balearic islands.",
+   "airports": [
+    "LEBL",
+    "LEMH",
+    "LEPA",
+    "LEIB",
+    "LEVC",
+    "LEBL"
+   ],
+   "nm": 530,
+   "months": [
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "id": "atlantic-islands",
+   "name": "Atlantic Islands",
+   "kind": "Geography",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Lisbon out to the Canaries and the Azores.",
+   "airports": [
+    "LPPT",
+    "GCLP",
+    "GCTS",
+    "LPPD",
+    "LPLA",
+    "LPPT"
+   ],
+   "nm": 2456
+  },
+  {
+   "id": "world-40",
+   "name": "Around the World in 40 Flights",
+   "kind": "World",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The whole way round the world, eastbound, in forty flights.",
+   "airports": [
+    "EGLL",
+    "EHAM",
+    "EDDB",
+    "EPWA",
+    "LROP",
+    "LTFM",
+    "OLBA",
+    "HECA",
+    "OEJN",
+    "OMDB",
+    "OPKC",
+    "VIDP",
+    "VECC",
+    "VTBS",
+    "WMKK",
+    "WSSS",
+    "WIII",
+    "WADD",
+    "YPDN",
+    "YBCS",
+    "YBBN",
+    "YSSY",
+    "NZAA",
+    "NFFN",
+    "NSFA",
+    "NTAA",
+    "PHNL",
+    "KSFO",
+    "KLAS",
+    "KDEN",
+    "KDFW",
+    "KMSY",
+    "KMIA",
+    "KDCA",
+    "KJFK",
+    "KBOS",
+    "CYHZ",
+    "CYYT",
+    "BIKF",
+    "EIDW",
+    "EGLL"
+   ],
+   "nm": 27227
+  },
+  {
+   "id": "world-wide",
+   "name": "Around the World, Wide-body",
+   "kind": "World",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Round the world in nine long-haul flights.",
+   "airports": [
+    "EGLL",
+    "OMDB",
+    "VIDP",
+    "WSSS",
+    "YSSY",
+    "NZAA",
+    "PHNL",
+    "KLAX",
+    "KJFK",
+    "EGLL"
+   ],
+   "nm": 22141
+  },
+  {
+   "id": "world-west",
+   "name": "Westbound Around the World",
+   "kind": "World",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Chasing the sun: round the world westbound.",
+   "airports": [
+    "KJFK",
+    "KLAX",
+    "PHNL",
+    "RJTT",
+    "VHHH",
+    "VTBS",
+    "VIDP",
+    "OMDB",
+    "LTFM",
+    "EGLL",
+    "KJFK"
+   ],
+   "nm": 18928
+  },
+  {
+   "id": "equator",
+   "name": "Around the Equator",
+   "kind": "World",
+   "region": "World",
+   "class": "wide",
+   "blurb": "A lap of the world as close to the equator as airliners go.",
+   "airports": [
+    "SEQM",
+    "SBEG",
+    "DNMM",
+    "HKJK",
+    "VRMM",
+    "WSSS",
+    "WAAA",
+    "NFFN",
+    "NTAA",
+    "SEQM"
+   ],
+   "nm": 21778
+  },
+  {
+   "id": "northern-lap",
+   "name": "Top of the World",
+   "kind": "World",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Round the northern latitudes.",
+   "airports": [
+    "ENGM",
+    "BIKF",
+    "CYYT",
+    "CYUL",
+    "CYVR",
+    "PANC",
+    "RJCC",
+    "UHWW",
+    "ZBAA",
+    "UAAA",
+    "UUEE",
+    "EFHK",
+    "ENGM"
+   ],
+   "nm": 14456,
+   "months": [
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  {
+   "id": "southern-lap",
+   "name": "Southern Hemisphere Lap",
+   "kind": "World",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Round the world without leaving the south.",
+   "airports": [
+    "FAOR",
+    "YPPH",
+    "YSSY",
+    "NZAA",
+    "SCEL",
+    "SAEZ",
+    "SBGR",
+    "FAOR"
+   ],
+   "nm": 18196
+  },
+  {
+   "id": "seven-continents",
+   "name": "Six Continents",
+   "kind": "World",
+   "region": "World",
+   "class": "wide",
+   "blurb": "One city on every continent an airliner can land on.",
+   "airports": [
+    "EGLL",
+    "HECA",
+    "VIDP",
+    "YSSY",
+    "SCEL",
+    "KMIA"
+   ],
+   "nm": 19638
+  },
+  {
+   "id": "a350-long-haul",
+   "name": "A350 Long Haul",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The ultra-long routes the A350 was built for.",
+   "airports": [
+    "WSSS",
+    "KEWR",
+    "EGLL",
+    "YPPH",
+    "WSSS"
+   ],
+   "nm": 21230,
+   "types": [
+    "A35"
+   ]
+  },
+  {
+   "id": "a350-pacific",
+   "name": "A350 Pacific Rim",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Around the Pacific in the A350.",
+   "airports": [
+    "VHHH",
+    "RJTT",
+    "KSFO",
+    "KLAX",
+    "NZAA",
+    "YSSY",
+    "WSSS",
+    "VHHH"
+   ],
+   "nm": 17947,
+   "types": [
+    "A35"
+   ]
+  },
+  {
+   "id": "a380-hubs",
+   "name": "A380 Hubs of the World",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "a380",
+   "blurb": "The great hubs the A380 calls home.",
+   "airports": [
+    "OMDB",
+    "EGLL",
+    "LFPG",
+    "EDDF",
+    "KJFK",
+    "KLAX",
+    "YSSY",
+    "WSSS",
+    "VHHH",
+    "OMDB"
+   ],
+   "nm": 23380,
+   "types": [
+    "A38"
+   ]
+  },
+  {
+   "id": "a380-kangaroo",
+   "name": "A380 Kangaroo Run",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "a380",
+   "blurb": "London to Sydney the modern way.",
+   "airports": [
+    "EGLL",
+    "OMDB",
+    "WSSS",
+    "YSSY",
+    "YMML"
+   ],
+   "nm": 9905,
+   "types": [
+    "A38"
+   ]
+  },
+  {
+   "id": "b777-cargo",
+   "name": "777 Cargo Bonanza",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The world's freight hubs in the triple seven. Load packages where you can.",
+   "airports": [
+    "KMEM",
+    "PANC",
+    "VHHH",
+    "OMDW",
+    "EDDP",
+    "EBLG",
+    "KSDF",
+    "KMEM"
+   ],
+   "nm": 17142,
+   "types": [
+    "B77"
+   ],
+   "cargo": true
+  },
+  {
+   "id": "b747-queen",
+   "name": "Queen of the Skies",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Classic jumbo routes.",
+   "airports": [
+    "EGLL",
+    "KJFK",
+    "KSFO",
+    "PHNL",
+    "RJTT",
+    "VHHH",
+    "EDDF",
+    "EGLL"
+   ],
+   "nm": 17522,
+   "types": [
+    "B74"
+   ]
+  },
+  {
+   "id": "b747-freight",
+   "name": "Jumbo Freighter",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "A freight dog's week in the 747.",
+   "airports": [
+    "PANC",
+    "RJAA",
+    "RKSI",
+    "ZSPD",
+    "VHHH",
+    "OMDW",
+    "ELLX",
+    "KORD",
+    "PANC"
+   ],
+   "nm": 16860,
+   "types": [
+    "B74"
+   ],
+   "cargo": true
+  },
+  {
+   "id": "b787-dream",
+   "name": "Dreamliner Routes",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Long thin routes the 787 made possible.",
+   "airports": [
+    "EGLL",
+    "YPPH",
+    "YMML",
+    "KLAX",
+    "EGLL"
+   ],
+   "nm": 20910,
+   "types": [
+    "B78"
+   ]
+  },
+  {
+   "id": "b757-atlantic",
+   "name": "757 Atlantic Narrow-body",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The 757 does what narrow-bodies were not meant to: cross the Atlantic.",
+   "airports": [
+    "KEWR",
+    "EGPH",
+    "EIDW",
+    "KBOS",
+    "BIKF",
+    "EGCC",
+    "KBOS",
+    "KEWR"
+   ],
+   "nm": 11499,
+   "types": [
+    "B75"
+   ]
+  },
+  {
+   "id": "md11-freight",
+   "name": "MD-11 Freight Run",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Three engines, a full hold.",
+   "airports": [
+    "KMEM",
+    "KIND",
+    "PANC",
+    "RJAA",
+    "KSDF",
+    "KMEM"
+   ],
+   "nm": 11886,
+   "types": [
+    "MD11"
+   ],
+   "cargo": true
+  },
+  {
+   "id": "a320-euro-day",
+   "name": "A320 Euro Crew Day",
+   "kind": "Aircraft",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "A real crew's day: four short sectors and home.",
+   "airports": [
+    "EKCH",
+    "EGLL",
+    "EKCH",
+    "EHAM",
+    "EKCH"
+   ],
+   "nm": 1741,
+   "types": [
+    "A31",
+    "A32",
+    "A20",
+    "A21"
+   ]
+  },
+  {
+   "id": "b737-us-day",
+   "name": "737 Southwest Day",
+   "kind": "Aircraft",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Point to point across the States, five sectors.",
+   "airports": [
+    "KDAL",
+    "KHOU",
+    "KMSY",
+    "KATL",
+    "KBNA",
+    "KDAL"
+   ],
+   "nm": 1566,
+   "types": [
+    "B73",
+    "B37",
+    "B38",
+    "B39"
+   ]
+  },
+  {
+   "id": "a330-atlantic",
+   "name": "A330 Atlantic Shuttle",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Back and forth across the pond.",
+   "airports": [
+    "EIDW",
+    "KJFK",
+    "EGLL",
+    "KBOS",
+    "LFPG",
+    "CYUL",
+    "EIDW"
+   ],
+   "nm": 17122,
+   "types": [
+    "A33"
+   ]
+  },
+  {
+   "id": "a220-city-hop",
+   "name": "A220 City Hopper",
+   "kind": "Aircraft",
+   "region": "Europe",
+   "class": "regional",
+   "blurb": "Short city pairs in the quiet one.",
+   "airports": [
+    "LSZH",
+    "EGLC",
+    "EHAM",
+    "LSGG",
+    "EDDB",
+    "LSZH"
+   ],
+   "nm": 1778,
+   "types": [
+    "BCS"
+   ]
+  },
+  {
+   "id": "regional-jet-east",
+   "name": "Regional Jet East Coast",
+   "kind": "Aircraft",
+   "region": "North America",
+   "class": "regional",
+   "blurb": "The regional shuttle life.",
+   "airports": [
+    "KDCA",
+    "KLGA",
+    "KBOS",
+    "KPHL",
+    "KPIT",
+    "KDCA"
+   ],
+   "nm": 999,
+   "types": [
+    "E17",
+    "E19",
+    "E75",
+    "E29",
+    "CRJ"
+   ]
+  },
+  {
+   "id": "turboprop-alps",
+   "name": "Turboprop Alpine Hop",
+   "kind": "Aircraft",
+   "region": "Europe",
+   "class": "regional",
+   "blurb": "Short and slow across the mountains.",
+   "airports": [
+    "LSZH",
+    "LOWI",
+    "LOWS",
+    "LOWK",
+    "LIPZ",
+    "LSZH"
+   ],
+   "nm": 580,
+   "types": [
+    "AT7",
+    "DH8"
+   ]
+  },
+  {
+   "id": "concorde",
+   "name": "Concorde Destinations",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Where Concorde flew in scheduled service.",
+   "airports": [
+    "EGLL",
+    "LFPG",
+    "KJFK",
+    "KIAD",
+    "TBPB",
+    "SBGL",
+    "GOBD",
+    "OBBI",
+    "WSSS"
+   ],
+   "nm": 17692
+  },
+  {
+   "id": "a340-long",
+   "name": "A340 Four-engine Long Haul",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Four engines for long haul.",
+   "airports": [
+    "EDDF",
+    "FAOR",
+    "SBGR",
+    "KJFK",
+    "EDDF"
+   ],
+   "nm": 16189,
+   "types": [
+    "A34"
+   ]
+  },
+  {
+   "id": "kangaroo-route",
+   "name": "The Kangaroo Route",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "London to Sydney in seven stops, after the 1947 service.",
+   "airports": [
+    "EGLL",
+    "LIRF",
+    "HECA",
+    "OPKC",
+    "VECC",
+    "WSSS",
+    "YPDN",
+    "YSSY"
+   ],
+   "nm": 10113
+  },
+  {
+   "id": "imperial-east",
+   "name": "Imperial Airways Eastbound",
+   "kind": "Historic",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "London to Brisbane as Imperial Airways flew it in the 1930s.",
+   "airports": [
+    "EGLL",
+    "LFPG",
+    "LIRF",
+    "LGAV",
+    "HECA",
+    "ORBI",
+    "OBBI",
+    "OMSJ",
+    "OPKC",
+    "VIJO",
+    "VIDP",
+    "VECC",
+    "VYYY",
+    "VTBS",
+    "WMKP",
+    "WSSS",
+    "WIII",
+    "WADD",
+    "YPDN",
+    "YBBN"
+   ],
+   "nm": 10595
+  },
+  {
+   "id": "pan-am-clipper",
+   "name": "Pan Am Clipper Pacific",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The 1935 China Clipper route across the Pacific.",
+   "airports": [
+    "KSFO",
+    "PHNL",
+    "PGUM",
+    "RPLL",
+    "VHHH"
+   ],
+   "nm": 7386
+  },
+  {
+   "id": "pan-am-001",
+   "name": "Pan Am Flight One",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Pan Am's round-the-world service.",
+   "airports": [
+    "KSFO",
+    "PHNL",
+    "RJTT",
+    "VHHH",
+    "VTBS",
+    "VIDP",
+    "OPKC",
+    "OLBA",
+    "LTFM",
+    "EDDF",
+    "EGLL",
+    "KJFK"
+   ],
+   "nm": 16694
+  },
+  {
+   "id": "eighty-days",
+   "name": "Around the World in Eighty Days",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Phileas Fogg's journey, by air.",
+   "airports": [
+    "EGLL",
+    "LFPG",
+    "LIRF",
+    "HECA",
+    "VABB",
+    "VECC",
+    "VHHH",
+    "RJTT",
+    "KSFO",
+    "KJFK",
+    "EGLL"
+   ],
+   "nm": 17872
+  },
+  {
+   "id": "silk-road",
+   "name": "The Silk Road",
+   "kind": "Historic",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "From Istanbul to Xi'an along the old trade road.",
+   "airports": [
+    "LTFM",
+    "LTAC",
+    "UBBB",
+    "UTAA",
+    "UTTT",
+    "UAAA",
+    "ZLXY"
+   ],
+   "nm": 3872
+  },
+  {
+   "id": "orient-express",
+   "name": "Orient Express",
+   "kind": "Historic",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Paris to Istanbul, the cities of the great train.",
+   "airports": [
+    "LFPG",
+    "EDDM",
+    "LOWW",
+    "LHBP",
+    "LROP",
+    "LBSF",
+    "LTFM"
+   ],
+   "nm": 1423
+  },
+  {
+   "id": "route-66",
+   "name": "Route 66",
+   "kind": "Historic",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Chicago to Los Angeles along the Mother Road.",
+   "airports": [
+    "KORD",
+    "KSTL",
+    "KTUL",
+    "KOKC",
+    "KAMA",
+    "KABQ",
+    "KFLG",
+    "KLAX"
+   ],
+   "nm": 1657
+  },
+  {
+   "id": "trans-siberian",
+   "name": "Trans-Siberian",
+   "kind": "Historic",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Moscow to Vladivostok, the cities of the railway.",
+   "airports": [
+    "UUEE",
+    "USSS",
+    "UNNT",
+    "UNKL",
+    "UIII",
+    "UHHH",
+    "UHWW"
+   ],
+   "nm": 3857
+  },
+  {
+   "id": "hippie-trail",
+   "name": "Overland to Kathmandu",
+   "kind": "Historic",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "London to India along the old overland trail.",
+   "airports": [
+    "EGLL",
+    "LTFM",
+    "OIII",
+    "OAKB",
+    "OPLA",
+    "VIDP"
+   ],
+   "nm": 3878
+  },
+  {
+   "id": "alaska-milk-run",
+   "name": "Alaska Milk Run",
+   "kind": "Real world",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Seattle to Anchorage along the Alaska coast.",
+   "airports": [
+    "KSEA",
+    "PAKT",
+    "PAYA",
+    "PACV",
+    "PANC"
+   ],
+   "nm": 1270
+  },
+  {
+   "id": "transatlantic-classic",
+   "name": "Blue Riband",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The classic Atlantic crossing with the old fuel stops.",
+   "airports": [
+    "EGLL",
+    "EINN",
+    "CYQX",
+    "KJFK"
+   ],
+   "nm": 2991
+  },
+  {
+   "id": "polar-route",
+   "name": "Polar Route",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Europe to the Far East over the top.",
+   "airports": [
+    "EKCH",
+    "PANC",
+    "RJTT",
+    "RKSI",
+    "ZBAA"
+   ],
+   "nm": 7892
+  },
+  {
+   "id": "hajj",
+   "name": "Pilgrim Flights",
+   "kind": "Real world",
+   "region": "Middle East",
+   "class": "wide",
+   "blurb": "The great seasonal airlift into Jeddah.",
+   "airports": [
+    "WIII",
+    "OEJN",
+    "OPKC",
+    "OEJN",
+    "DNMM",
+    "OEJN",
+    "LTFM",
+    "OEJN"
+   ],
+   "nm": 14523,
+   "months": [
+    5,
+    6
+   ]
+  },
+  {
+   "id": "cargo-hubs",
+   "name": "Freight Capitals",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The world's busiest cargo airports.",
+   "airports": [
+    "KMEM",
+    "KSDF",
+    "PANC",
+    "RKSI",
+    "VHHH",
+    "ZSPD",
+    "OMDW",
+    "EDDP",
+    "EBLG",
+    "KMEM"
+   ],
+   "nm": 18359,
+   "cargo": true
+  },
+  {
+   "id": "express-night",
+   "name": "Express Night Shift",
+   "kind": "Real world",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "A night's parcel run out of Leipzig.",
+   "airports": [
+    "EDDP",
+    "EGNX",
+    "LFPG",
+    "LEMD",
+    "LIMC",
+    "EDDP"
+   ],
+   "nm": 2348,
+   "cargo": true
+  },
+  {
+   "id": "atlantic-ferry",
+   "name": "Atlantic Ferry",
+   "kind": "Real world",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "Across the North Atlantic the short-range way.",
+   "airports": [
+    "EGPK",
+    "BIKF",
+    "CYFB",
+    "CYUL"
+   ],
+   "nm": 3041
+  },
+  {
+   "id": "london-airports",
+   "name": "London Calling",
+   "kind": "Real world",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "London's airports, with a city between each.",
+   "airports": [
+    "EGLL",
+    "EHAM",
+    "EGKK",
+    "EIDW",
+    "EGSS",
+    "EDDF",
+    "EGGW",
+    "LFPG",
+    "EGLL"
+   ],
+   "nm": 1995
+  },
+  {
+   "id": "new-york-airports",
+   "name": "New York, New York",
+   "kind": "Real world",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "JFK, LaGuardia and Newark, a city between each.",
+   "airports": [
+    "KJFK",
+    "KBOS",
+    "KLGA",
+    "KDCA",
+    "KEWR",
+    "KORD",
+    "KJFK"
+   ],
+   "nm": 1946
+  },
+  {
+   "id": "oneworld-hubs",
+   "name": "Alliance Hubs West",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Hub to hub.",
+   "airports": [
+    "EGLL",
+    "KJFK",
+    "KDFW",
+    "KLAX",
+    "RJTT",
+    "VHHH",
+    "YSSY",
+    "OTHH",
+    "EGLL"
+   ],
+   "nm": 25099
+  },
+  {
+   "id": "busiest-pairs",
+   "name": "World's Busiest Routes",
+   "kind": "Real world",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The busiest city pairs in the world, strung together.",
+   "airports": [
+    "RKSS",
+    "RKPC",
+    "RJTT",
+    "RJCC",
+    "RJFF",
+    "VHHH",
+    "RCTP",
+    "VVNB",
+    "VVTS",
+    "WSSS",
+    "WIII"
+   ],
+   "nm": 6234
+  },
+  {
+   "id": "high-airports",
+   "name": "High and Hot",
+   "kind": "Skill",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "Some of the highest airports airliners use.",
+   "airports": [
+    "MMMX",
+    "SKBO",
+    "SEQM",
+    "SLLP",
+    "SLCB"
+   ],
+   "nm": 3371
+  },
+  {
+   "id": "short-runways-eu",
+   "name": "Short Field Europe",
+   "kind": "Skill",
+   "region": "Europe",
+   "class": "regional",
+   "blurb": "Short runways for a jet: plan your landing distance.",
+   "airports": [
+    "EGLC",
+    "LSZA",
+    "LIRQ",
+    "EGJJ",
+    "EGNS",
+    "EGLC"
+   ],
+   "nm": 1821
+  },
+  {
+   "id": "crosswind-coast",
+   "name": "Crosswind Coast",
+   "kind": "Skill",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Windy coastal airports of north-west Europe.",
+   "airports": [
+    "EIDW",
+    "EGNM",
+    "EGPH",
+    "EGPD",
+    "ENBR",
+    "EKBI",
+    "EHAM",
+    "EGBB",
+    "EIDW"
+   ],
+   "nm": 1656,
+   "months": [
+    10,
+    11,
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "mountain-us",
+   "name": "Mountain Approaches",
+   "kind": "Skill",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Terrain all the way down.",
+   "airports": [
+    "KDEN",
+    "KEGE",
+    "KJAC",
+    "KRNO",
+    "KSLC",
+    "KDEN"
+   ],
+   "nm": 1577
+  },
+  {
+   "id": "winter-ops",
+   "name": "Winter Operations",
+   "kind": "Skill",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Snow, ice and low visibility.",
+   "airports": [
+    "EFHK",
+    "EFRO",
+    "ENTC",
+    "ESNQ",
+    "ESPA",
+    "EFOU",
+    "EFHK"
+   ],
+   "nm": 1244,
+   "months": [
+    12,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "hot-and-heavy",
+   "name": "Hot and Heavy",
+   "kind": "Skill",
+   "region": "Middle East",
+   "class": "wide",
+   "blurb": "Summer performance in the Gulf.",
+   "airports": [
+    "OMDB",
+    "OKKK",
+    "OEJN",
+    "OERK",
+    "OOMS",
+    "OMDB"
+   ],
+   "nm": 2406,
+   "months": [
+    6,
+    7,
+    8
+   ]
+  },
+  {
+   "id": "fog-bound",
+   "name": "Low Visibility",
+   "kind": "Skill",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Airports known for fog: fly the ILS to minimums.",
+   "airports": [
+    "EGLL",
+    "EHAM",
+    "EDDF",
+    "LIMC",
+    "LSZH",
+    "EKCH",
+    "EGLL"
+   ],
+   "nm": 1814,
+   "months": [
+    10,
+    11,
+    12,
+    1
+   ]
+  },
+  {
+   "id": "winter-sun",
+   "name": "Winter Sun",
+   "kind": "Seasonal",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Leave the cold behind.",
+   "airports": [
+    "EGKK",
+    "LPFR",
+    "LEMG",
+    "GCLP",
+    "GCTS",
+    "GMAD"
+   ],
+   "nm": 2303,
+   "months": [
+    11,
+    12,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "ski-season",
+   "name": "Ski Season",
+   "kind": "Seasonal",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The Saturday ski charters.",
+   "airports": [
+    "EGKK",
+    "LFLB",
+    "LOWI",
+    "LOWS",
+    "EGKK"
+   ],
+   "nm": 1282,
+   "months": [
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "summer-islands",
+   "name": "Summer Islands",
+   "kind": "Seasonal",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The Mediterranean holiday islands.",
+   "airports": [
+    "LEPA",
+    "LEIB",
+    "LIEO",
+    "LICC",
+    "LMML",
+    "LGRP",
+    "LCLK"
+   ],
+   "nm": 1846,
+   "months": [
+    6,
+    7,
+    8
+   ]
+  },
+  {
+   "id": "christmas-markets",
+   "name": "Christmas Markets",
+   "kind": "Seasonal",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The great Christmas market cities.",
+   "airports": [
+    "EDDK",
+    "EDDN",
+    "EDDM",
+    "LOWW",
+    "LKPR",
+    "EDDC",
+    "EDDB",
+    "LFST",
+    "EDDK"
+   ],
+   "nm": 1189,
+   "months": [
+    11,
+    12
+   ]
+  },
+  {
+   "id": "northern-lights",
+   "name": "Northern Lights",
+   "kind": "Seasonal",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Chasing the aurora.",
+   "airports": [
+    "BIKF",
+    "ENTC",
+    "ENKR",
+    "EFRO",
+    "EFIV",
+    "ESNQ",
+    "BIKF"
+   ],
+   "nm": 2801,
+   "months": [
+    10,
+    11,
+    12,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "cherry-blossom",
+   "name": "Cherry Blossom",
+   "kind": "Seasonal",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Following the blossom north through Japan.",
+   "airports": [
+    "RJFK",
+    "RJFF",
+    "RJOA",
+    "RJBB",
+    "RJGG",
+    "RJTT",
+    "RJSS",
+    "RJCC"
+   ],
+   "nm": 1034,
+   "months": [
+    3,
+    4
+   ]
+  },
+  {
+   "id": "autumn-colours",
+   "name": "Autumn Colours",
+   "kind": "Seasonal",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "New England and eastern Canada in the fall.",
+   "airports": [
+    "KBOS",
+    "KBTV",
+    "CYUL",
+    "CYQB",
+    "KBGR",
+    "KPWM",
+    "KBOS"
+   ],
+   "nm": 686,
+   "months": [
+    9,
+    10
+   ]
+  },
+  {
+   "id": "football-tour",
+   "name": "European Football Nights",
+   "kind": "Fun",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Cities of the great football clubs.",
+   "airports": [
+    "EGCC",
+    "LEMD",
+    "LEBL",
+    "LIMC",
+    "EDDM",
+    "LFPG",
+    "EHAM",
+    "LPPT"
+   ],
+   "nm": 3211
+  },
+  {
+   "id": "formula-one",
+   "name": "Grand Prix Circus",
+   "kind": "Fun",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Following the Formula One calendar.",
+   "airports": [
+    "OBBI",
+    "OEJN",
+    "YMML",
+    "RJGG",
+    "ZSPD",
+    "KMIA",
+    "LIPE",
+    "LFMN",
+    "LEBL",
+    "CYUL",
+    "LOWW",
+    "EGBB",
+    "LHBP",
+    "EBBR",
+    "LIMC",
+    "UBBB",
+    "WSSS",
+    "RJTT",
+    "KAUS",
+    "MMMX",
+    "SBGR",
+    "KLAS",
+    "OTHH",
+    "OMAA"
+   ],
+   "nm": 65336
+  },
+  {
+   "id": "wine-tour",
+   "name": "Wine Country",
+   "kind": "Fun",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Europe's great wine regions.",
+   "airports": [
+    "LFBD",
+    "LFLL",
+    "LFML",
+    "LIRP",
+    "LIRF",
+    "LEVC",
+    "LPPR"
+   ],
+   "nm": 1738
+  },
+  {
+   "id": "beer-tour",
+   "name": "Beer Run",
+   "kind": "Fun",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Dublin, Brussels, Munich, Prague and Pilsner country.",
+   "airports": [
+    "EIDW",
+    "EBBR",
+    "EDDK",
+    "EDDM",
+    "LKPR",
+    "EKCH",
+    "EIDW"
+   ],
+   "nm": 1909
+  },
+  {
+   "id": "wonders",
+   "name": "Wonders of the World",
+   "kind": "Fun",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Near the wonders: Giza, Petra, the Taj Mahal, the Great Wall, Machu Picchu, Chichen Itza, Rome and Rio.",
+   "airports": [
+    "LIRF",
+    "HECA",
+    "OJAI",
+    "VIDP",
+    "ZBAA",
+    "KLAX",
+    "MMUN",
+    "SPJC",
+    "SBGL"
+   ],
+   "nm": 16969
+  },
+  {
+   "id": "music-cities",
+   "name": "Music Cities",
+   "kind": "Fun",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Nashville, Memphis, New Orleans and the cities that made the music.",
+   "airports": [
+    "KDTW",
+    "KORD",
+    "KBNA",
+    "KMEM",
+    "KMSY",
+    "KAUS",
+    "KSEA"
+   ],
+   "nm": 2959
+  },
+  {
+   "id": "weekend-breaks",
+   "name": "City Breaks",
+   "kind": "Fun",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "A year of weekend city breaks.",
+   "airports": [
+    "EIDW",
+    "LEBL",
+    "LIRF",
+    "LKPR",
+    "LHBP",
+    "EHAM",
+    "EIDW"
+   ],
+   "nm": 3055
+  },
+  {
+   "id": "theme-parks",
+   "name": "Theme Park Run",
+   "kind": "Fun",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The world's great theme park cities.",
+   "airports": [
+    "KMCO",
+    "KLAX",
+    "RJTT",
+    "VHHH",
+    "ZSPD",
+    "LFPG"
+   ],
+   "nm": 13930
+  },
+  {
+   "id": "bond",
+   "name": "Licence to Fly",
+   "kind": "Fun",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Cities from the spy films.",
+   "airports": [
+    "EGLL",
+    "LSZH",
+    "LTFM",
+    "VTBS",
+    "VHHH",
+    "RJTT",
+    "MYNN",
+    "KMIA",
+    "SBGL"
+   ],
+   "nm": 18288
+  },
+  {
+   "id": "tiny-countries",
+   "name": "Small States",
+   "kind": "Fun",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Some of Europe's smallest countries and islands.",
+   "airports": [
+    "ELLX",
+    "LMML",
+    "LCLK",
+    "EGNS"
+   ],
+   "nm": 3807
+  },
+  {
+   "id": "world-tour-grand",
+   "name": "World Tour Grand",
+   "kind": "Real world",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "Eastbound round the world from London in about forty flights, every leg under 2,300 nautical miles.",
+   "airports": [
+    "EGLL",
+    "LIRF",
+    "LGAV",
+    "LTFM",
+    "HECA",
+    "OMDB",
+    "OPKC",
+    "VIDP",
+    "VECC",
+    "VTBS",
+    "WSSS",
+    "WIII",
+    "WADD",
+    "YPDN",
+    "YBCS",
+    "YSSY",
+    "NZAA",
+    "NFFN",
+    "NSFA",
+    "PHNL",
+    "KSFO",
+    "KLAX",
+    "KLAS",
+    "KDEN",
+    "KDFW",
+    "MMMX",
+    "MPTO",
+    "SKBO",
+    "SEQM",
+    "SPJC",
+    "SCEL",
+    "SAEZ",
+    "SBGR",
+    "SBGL",
+    "SBRF",
+    "GVAC",
+    "GCLP",
+    "GMMN",
+    "LPPT",
+    "LEMD",
+    "LFPG",
+    "EGLL"
+   ],
+   "nm": 32116
+  },
+  {
+   "id": "cargolux-round-the-world",
+   "name": "Cargolux Round the World",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The classic 747 freighter round-the-world rotation from Luxembourg.",
+   "airports": [
+    "ELLX",
+    "UBBB",
+    "ZHCC",
+    "VHHH",
+    "PANC",
+    "KORD",
+    "KJFK",
+    "ELLX"
+   ],
+   "nm": 16421,
+   "types": [
+    "B74"
+   ],
+   "cargo": true
+  },
+  {
+   "id": "global-freight-circuit",
+   "name": "Global Freight Circuit",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Round the world through the hubs of the big parcel carriers.",
+   "airports": [
+    "KMEM",
+    "PANC",
+    "RJBB",
+    "ZSPD",
+    "ZGGG",
+    "OMDB",
+    "EDDP",
+    "EDDK",
+    "LFPG",
+    "KSDF",
+    "KMEM"
+   ],
+   "nm": 17294,
+   "types": [
+    "B77"
+   ],
+   "cargo": true
+  },
+  {
+   "id": "southern-cross-route",
+   "name": "Southern Cross Route",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The 1950s Pacific route from Sydney to San Francisco, carried on to New York and London.",
+   "airports": [
+    "YSSY",
+    "NFFN",
+    "PHNL",
+    "KSFO",
+    "KJFK",
+    "EGLL"
+   ],
+   "nm": 11784
+  },
+  {
+   "id": "wallaby-route",
+   "name": "Wallaby Route",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The Indian Ocean route from Sydney to Johannesburg by Perth and Mauritius.",
+   "airports": [
+    "YSSY",
+    "YMML",
+    "YPPH",
+    "FIMP",
+    "FAOR"
+   ],
+   "nm": 6673
+  },
+  {
+   "id": "imperial-airways-london-to-cape-town-1932",
+   "name": "Imperial Airways London to Cape Town 1932",
+   "kind": "Historic",
+   "region": "Africa",
+   "class": "narrow",
+   "blurb": "The Empire route down Africa by the Nile and East Africa.",
+   "airports": [
+    "EGLL",
+    "LFPG",
+    "LIBD",
+    "LGAV",
+    "HECA",
+    "HELX",
+    "HESN",
+    "HSSK",
+    "HUEN",
+    "HKJK",
+    "HTKJ",
+    "FLKK",
+    "FVRG",
+    "FVJN",
+    "FAOR",
+    "FACT"
+   ],
+   "nm": 6495
+  },
+  {
+   "id": "klm-amsterdam-to-batavia",
+   "name": "KLM Amsterdam to Batavia",
+   "kind": "Historic",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The 1930s route to the Dutch East Indies, then the longest air route in the world.",
+   "airports": [
+    "EHAM",
+    "EDDP",
+    "LHBP",
+    "LGAV",
+    "HECA",
+    "ORBI",
+    "OIBB",
+    "OPKC",
+    "VIDP",
+    "VECC",
+    "VYYY",
+    "VTBS",
+    "WIMM",
+    "WSSS",
+    "WIPP",
+    "WIII"
+   ],
+   "nm": 7468
+  },
+  {
+   "id": "first-jet-service-1952",
+   "name": "First Jet Service 1952",
+   "kind": "Historic",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The first jet airliner service, London to Johannesburg.",
+   "airports": [
+    "EGLL",
+    "LIRF",
+    "OLBA",
+    "HSSK",
+    "HUEN",
+    "FAOR"
+   ],
+   "nm": 5607
+  },
+  {
+   "id": "amy-johnson-england-to-australia-1930",
+   "name": "Amy Johnson England to Australia 1930",
+   "kind": "Historic",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "Her solo route from Croydon to Darwin, on modern airports.",
+   "airports": [
+    "EGLL",
+    "LOWW",
+    "LTFM",
+    "OSAP",
+    "ORBI",
+    "OIKB",
+    "OPKC",
+    "VIDP",
+    "VECC",
+    "VYYY",
+    "VTBS",
+    "VTSS",
+    "WSSS",
+    "WIII",
+    "WARR",
+    "YPDN"
+   ],
+   "nm": 8496
+  },
+  {
+   "id": "macrobertson-air-race-1934",
+   "name": "MacRobertson Air Race 1934",
+   "kind": "Historic",
+   "region": "World",
+   "class": "wide",
+   "blurb": "The England to Melbourne race, control point to control point.",
+   "airports": [
+    "EGSS",
+    "ORBI",
+    "VILK",
+    "WSSS",
+    "YPDN",
+    "YBBN",
+    "YMML"
+   ],
+   "nm": 10246
+  },
+  {
+   "id": "aeropostale-line",
+   "name": "Aeropostale Line",
+   "kind": "Real world",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The mail route from Toulouse down Africa and across the South Atlantic to Santiago.",
+   "airports": [
+    "LFBO",
+    "LEBL",
+    "LEAL",
+    "LEMG",
+    "GMTT",
+    "GMMN",
+    "GMAD",
+    "GOBD",
+    "SBRF",
+    "SBSV",
+    "SBGL",
+    "SUMU",
+    "SAEZ",
+    "SAME",
+    "SCEL"
+   ],
+   "nm": 6542
+  },
+  {
+   "id": "simplon-orient-express",
+   "name": "Simplon Orient Express",
+   "kind": "Real world",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The southern train route from London through the Alps and the Balkans.",
+   "airports": [
+    "EGLL",
+    "LFPG",
+    "LSGG",
+    "LIMC",
+    "LIPZ",
+    "LDZA",
+    "LYBE",
+    "LBSF",
+    "LTFM"
+   ],
+   "nm": 1458
+  },
+  {
+   "id": "lufthansa-a380-cities",
+   "name": "Lufthansa A380 Cities",
+   "kind": "Real world",
+   "region": "World",
+   "class": "a380",
+   "blurb": "Frankfurt and Munich A380 cities past and present.",
+   "airports": [
+    "EDDF",
+    "KJFK",
+    "KMIA",
+    "KIAH",
+    "KSFO",
+    "KLAX",
+    "RJAA",
+    "ZBAA",
+    "ZSPD",
+    "VHHH",
+    "WSSS",
+    "VTBS",
+    "VIDP",
+    "EDDM"
+   ],
+   "nm": 20916,
+   "types": [
+    "A38"
+   ]
+  },
+  {
+   "id": "emirates-a380-showcase",
+   "name": "Emirates A380 Showcase",
+   "kind": "Real world",
+   "region": "World",
+   "class": "a380",
+   "blurb": "The flagship A380 cities from Dubai, Auckland included.",
+   "airports": [
+    "OMDB",
+    "EGLL",
+    "KJFK",
+    "KLAX",
+    "NZAA",
+    "YSSY",
+    "WSSS",
+    "VTBS",
+    "VHHH",
+    "FIMP",
+    "FAOR",
+    "OMDB"
+   ],
+   "nm": 29303,
+   "types": [
+    "A38"
+   ]
+  },
+  {
+   "id": "ultra-long-haul",
+   "name": "Ultra Long Haul",
+   "kind": "Real world",
+   "region": "World",
+   "class": "wide",
+   "blurb": "A chain of the world's longest nonstop flights.",
+   "airports": [
+    "KEWR",
+    "WSSS",
+    "KJFK",
+    "NZAA",
+    "OTHH",
+    "YPPH",
+    "EGLL",
+    "KDFW",
+    "YSSY"
+   ],
+   "nm": 56532
+  },
+  {
+   "id": "aleutian-chain",
+   "name": "Aleutian Chain",
+   "kind": "Real world",
+   "region": "North America",
+   "class": "regional",
+   "blurb": "Anchorage out along the Aleutians.",
+   "airports": [
+    "PANC",
+    "PAKN",
+    "PACD",
+    "PADK"
+   ],
+   "nm": 1072
+  },
+  {
+   "id": "aerolineas-patagonia",
+   "name": "Aerolineas Patagonia",
+   "kind": "Real world",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "Buenos Aires down the Atlantic coast to Ushuaia and back up the Andes.",
+   "airports": [
+    "SAEZ",
+    "SAZB",
+    "SAVT",
+    "SAVC",
+    "SAWH",
+    "SAWC",
+    "SAZS",
+    "SAZN",
+    "SAME"
+   ],
+   "nm": 2737
+  },
+  {
+   "id": "trans-canada-air-lines",
+   "name": "Trans-Canada Air Lines",
+   "kind": "Real world",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "The old coast to coast route, Vancouver to St. John's.",
+   "airports": [
+    "CYVR",
+    "CYYC",
+    "CYQL",
+    "CYQR",
+    "CYWG",
+    "CYYB",
+    "CYYZ",
+    "CYOW",
+    "CYUL",
+    "CYQM",
+    "CYHZ",
+    "CYYT"
+   ],
+   "nm": 3204
+  },
+  {
+   "id": "canadian-arctic",
+   "name": "Canadian Arctic",
+   "kind": "Real world",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Ottawa across the high Arctic to Vancouver.",
+   "airports": [
+    "CYOW",
+    "CYFB",
+    "CYRB",
+    "CYZF",
+    "CYEV",
+    "CYXY",
+    "CYVR"
+   ],
+   "nm": 4670
+  },
+  {
+   "id": "transcontinental-air-mail-1920",
+   "name": "Transcontinental Air Mail 1920",
+   "kind": "Historic",
+   "region": "North America",
+   "class": "regional",
+   "blurb": "The first coast to coast air mail route, New York to San Francisco.",
+   "airports": [
+    "KJFK",
+    "KCLE",
+    "KORD",
+    "KCID",
+    "KOMA",
+    "KLBF",
+    "KCYS",
+    "KRKS",
+    "KSLC",
+    "KRNO",
+    "KSFO"
+   ],
+   "nm": 2272
+  },
+  {
+   "id": "okinawa-island-chain",
+   "name": "Okinawa Island Chain",
+   "kind": "Real world",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "Tokyo down the Ryukyu islands.",
+   "airports": [
+    "RJTT",
+    "RJFK",
+    "ROAH",
+    "ROMY",
+    "ROIG"
+   ],
+   "nm": 1093
+  },
+  {
+   "id": "north-atlantic-stepping-stones",
+   "name": "North Atlantic Stepping Stones",
+   "kind": "Real world",
+   "region": "World",
+   "class": "narrow",
+   "blurb": "The old piston and ferry route from Scotland to New York.",
+   "airports": [
+    "EGPK",
+    "BIKF",
+    "CYFB",
+    "CYYR",
+    "CYQX",
+    "CYHZ",
+    "KBOS",
+    "KJFK"
+   ],
+   "nm": 3909
+  },
+  {
+   "id": "bvi-argentina",
+   "name": "Argentina in Depth",
+   "kind": "Airline",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Argentina, in one loop.",
+   "airports": [
+    "SAEZ",
+    "SAAR",
+    "SACO",
+    "SAZS",
+    "SAWH",
+    "SAEZ"
+   ],
+   "nm": 3138
+  },
+  {
+   "id": "bvi-australia",
+   "name": "Australia in Depth",
+   "kind": "Airline",
+   "region": "Oceania",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Australia, in one loop.",
+   "airports": [
+    "YSSY",
+    "YBBN",
+    "YBCS",
+    "YPDN",
+    "YBAS",
+    "YPPH",
+    "YPAD",
+    "YMML",
+    "YSSY"
+   ],
+   "nm": 5705
+  },
+  {
+   "id": "bvi-brazil",
+   "name": "Brazil in Depth",
+   "kind": "Airline",
+   "region": "South America",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Brazil, in one loop.",
+   "airports": [
+    "SBGL",
+    "SBGR",
+    "SBCF",
+    "SBBR",
+    "SBEG",
+    "SBBE",
+    "SBNT",
+    "SBRF",
+    "SBGL"
+   ],
+   "nm": 4499
+  },
+  {
+   "id": "bvi-canada",
+   "name": "Canada in Depth",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Canada, in one loop.",
+   "airports": [
+    "CYYZ",
+    "CYOW",
+    "CYUL",
+    "CYHZ",
+    "CYEG",
+    "CYVR",
+    "CYYC",
+    "CYWG",
+    "CYYZ"
+   ],
+   "nm": 4964
+  },
+  {
+   "id": "bvi-china",
+   "name": "China in Depth",
+   "kind": "Airline",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "The airline's own airports in China, in one loop.",
+   "airports": [
+    "ZBAA",
+    "ZLXY",
+    "ZUUU",
+    "ZULS",
+    "ZGGG",
+    "ZHHH",
+    "ZSPD",
+    "ZBAA"
+   ],
+   "nm": 4207
+  },
+  {
+   "id": "bvi-france",
+   "name": "France in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in France, in one loop.",
+   "airports": [
+    "LFPG",
+    "LFST",
+    "LFLL",
+    "LFMN",
+    "LFML",
+    "LFBO",
+    "LFBT",
+    "LFBD",
+    "LFPG"
+   ],
+   "nm": 1265
+  },
+  {
+   "id": "bvi-germany",
+   "name": "Germany in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Germany, in one loop.",
+   "airports": [
+    "EDDF",
+    "EDDK",
+    "EDDG",
+    "EDDH",
+    "EDDB",
+    "EDDN",
+    "EDDM",
+    "EDDS",
+    "EDDF"
+   ],
+   "nm": 881
+  },
+  {
+   "id": "bvi-india",
+   "name": "India in Depth",
+   "kind": "Airline",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "The airline's own airports in India, in one loop.",
+   "airports": [
+    "VIDP",
+    "VAAH",
+    "VABB",
+    "VOHS",
+    "VOBL",
+    "VOCB",
+    "VOCI",
+    "VOMM",
+    "VECC",
+    "VIDP"
+   ],
+   "nm": 3168
+  },
+  {
+   "id": "bvi-italy",
+   "name": "Italy in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Italy, in one loop.",
+   "airports": [
+    "LIMC",
+    "LIPZ",
+    "LIPR",
+    "LIRN",
+    "LICJ",
+    "LIRF",
+    "LIMC"
+   ],
+   "nm": 1113
+  },
+  {
+   "id": "bvi-mexico",
+   "name": "Mexico in Depth",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Mexico, in one loop.",
+   "airports": [
+    "MMMX",
+    "MMAA",
+    "MMGL",
+    "MMMY",
+    "MMUN",
+    "MMMD",
+    "MMMX"
+   ],
+   "nm": 2307
+  },
+  {
+   "id": "bvi-norway",
+   "name": "Norway in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Norway, in one loop.",
+   "airports": [
+    "ENGM",
+    "ENZV",
+    "ENBR",
+    "ENBO",
+    "ENTC",
+    "ENGM"
+   ],
+   "nm": 1531
+  },
+  {
+   "id": "bvi-poland",
+   "name": "Poland in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Poland, in one loop.",
+   "airports": [
+    "EPWA",
+    "EPKK",
+    "EPWR",
+    "EPGD",
+    "EPWA"
+   ],
+   "nm": 625
+  },
+  {
+   "id": "bvi-portugal",
+   "name": "Portugal in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Portugal, in one loop.",
+   "airports": [
+    "LPPT",
+    "LPFR",
+    "LPPD",
+    "LPLA",
+    "LPPR",
+    "LPPT"
+   ],
+   "nm": 2062
+  },
+  {
+   "id": "bvi-spain",
+   "name": "Spain in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Spain, in one loop.",
+   "airports": [
+    "LEMD",
+    "LEBL",
+    "LEPA",
+    "LEIB",
+    "LEVC",
+    "LEMG",
+    "GCLP",
+    "GCTS",
+    "LEZL",
+    "LEMD"
+   ],
+   "nm": 2609
+  },
+  {
+   "id": "bvi-thailand",
+   "name": "Thailand in Depth",
+   "kind": "Airline",
+   "region": "Asia",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Thailand, in one loop.",
+   "airports": [
+    "VTBS",
+    "VTCC",
+    "VTSG",
+    "VTBS"
+   ],
+   "nm": 1314
+  },
+  {
+   "id": "bvi-turkey",
+   "name": "Turkey in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in Turkey, in one loop.",
+   "airports": [
+    "LTFM",
+    "LTBJ",
+    "LTAI",
+    "LTAJ",
+    "LTAC",
+    "LTFM"
+   ],
+   "nm": 1196
+  },
+  {
+   "id": "bvi-united-kingdom",
+   "name": "United Kingdom in Depth",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "The airline's own airports in United Kingdom, in one loop.",
+   "airports": [
+    "EGLL",
+    "EGFF",
+    "EGPH",
+    "EGNX",
+    "EGLL"
+   ],
+   "nm": 669
+  },
+  {
+   "id": "bvi-united-states",
+   "name": "United States in Depth",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "The airline's own airports in United States, in one loop.",
+   "airports": [
+    "KBOS",
+    "KJFK",
+    "KATL",
+    "KMIA",
+    "KAUS",
+    "KDFW",
+    "KLAX",
+    "KSFO",
+    "KDEN",
+    "KBOS"
+   ],
+   "nm": 6186
+  },
+  {
+   "id": "bvi-spokes-eddf",
+   "name": "Frankfurt/Main Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from Frankfurt/Main on the airline's own scheduled flights.",
+   "airports": [
+    "EDDF",
+    "EGLL",
+    "EDDF",
+    "LEPA",
+    "EDDF",
+    "EHAM",
+    "EDDF",
+    "LPPT",
+    "EDDF"
+   ],
+   "nm": 4479
+  },
+  {
+   "id": "bvi-spokes-kbos",
+   "name": "Logan Intl Spokes",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Out and back from Logan Intl on the airline's own scheduled flights.",
+   "airports": [
+    "KBOS",
+    "KIND",
+    "KBOS",
+    "KCLT",
+    "KBOS",
+    "KDTW",
+    "KBOS",
+    "KMEM",
+    "KBOS"
+   ],
+   "nm": 5756
+  },
+  {
+   "id": "bvi-spokes-egll",
+   "name": "Heathrow Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from Heathrow on the airline's own scheduled flights.",
+   "airports": [
+    "EGLL",
+    "GCRR",
+    "EGLL",
+    "EDDF",
+    "EGLL",
+    "EPWA",
+    "EGLL",
+    "EIDW",
+    "EGLL"
+   ],
+   "nm": 5730
+  },
+  {
+   "id": "bvi-spokes-eidw",
+   "name": "Dublin Intl Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from Dublin Intl on the airline's own scheduled flights.",
+   "airports": [
+    "EIDW",
+    "BIKF",
+    "EIDW",
+    "EGLL",
+    "EIDW",
+    "EDDF",
+    "EIDW",
+    "LPPT",
+    "EIDW"
+   ],
+   "nm": 5050
+  },
+  {
+   "id": "bvi-spokes-egss",
+   "name": "Stansted Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from Stansted on the airline's own scheduled flights.",
+   "airports": [
+    "EGSS",
+    "LEPA",
+    "EGSS",
+    "LROP",
+    "EGSS",
+    "EDDK",
+    "EGSS",
+    "EGNX",
+    "EGSS"
+   ],
+   "nm": 4420
+  },
+  {
+   "id": "bvi-spokes-ksfo",
+   "name": "San Francisco Intl Spokes",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Out and back from San Francisco Intl on the airline's own scheduled flights.",
+   "airports": [
+    "KSFO",
+    "KLAX",
+    "KSFO",
+    "KDEN",
+    "KSFO",
+    "KSAN",
+    "KSFO",
+    "KPDX",
+    "KSFO"
+   ],
+   "nm": 3997
+  },
+  {
+   "id": "bvi-spokes-cyyz",
+   "name": "Toronto/Pearson Intl Spokes",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Out and back from Toronto/Pearson Intl on the airline's own scheduled flights.",
+   "airports": [
+    "CYYZ",
+    "KBOS",
+    "CYYZ",
+    "CYHZ",
+    "CYYZ",
+    "CYOW",
+    "CYYZ",
+    "KMIA",
+    "CYYZ"
+   ],
+   "nm": 4705
+  },
+  {
+   "id": "bvi-spokes-katl",
+   "name": "Hartsfield-Jackson Atlanta International Airport Spokes",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Out and back from Hartsfield-Jackson Atlanta International Airport on the airline's own scheduled flights.",
+   "airports": [
+    "KATL",
+    "KBOS",
+    "KATL",
+    "KMEM",
+    "KATL",
+    "KDFW",
+    "KATL",
+    "KMIA",
+    "KATL"
+   ],
+   "nm": 4522
+  },
+  {
+   "id": "bvi-spokes-lppt",
+   "name": "Lisbon Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from Lisbon on the airline's own scheduled flights.",
+   "airports": [
+    "LPPT",
+    "EGLL",
+    "LPPT",
+    "EDDF",
+    "LPPT",
+    "EDDM",
+    "LPPT",
+    "EGKK",
+    "LPPT"
+   ],
+   "nm": 7523
+  },
+  {
+   "id": "bvi-spokes-kjfk",
+   "name": "Kennedy Intl Spokes",
+   "kind": "Airline",
+   "region": "North America",
+   "class": "narrow",
+   "blurb": "Out and back from Kennedy Intl on the airline's own scheduled flights.",
+   "airports": [
+    "KJFK",
+    "KMIA",
+    "KJFK",
+    "KAUS",
+    "KJFK",
+    "CYYZ",
+    "KJFK",
+    "KIND",
+    "KJFK"
+   ],
+   "nm": 6326
+  },
+  {
+   "id": "bvi-spokes-lemd",
+   "name": "Barajas Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from Barajas on the airline's own scheduled flights.",
+   "airports": [
+    "LEMD",
+    "EDDF",
+    "LEMD",
+    "LSGG",
+    "LEMD",
+    "LEMG",
+    "LEMD",
+    "EGKK",
+    "LEMD"
+   ],
+   "nm": 4403
+  },
+  {
+   "id": "bvi-spokes-lebl",
+   "name": "El Prat Spokes",
+   "kind": "Airline",
+   "region": "Europe",
+   "class": "narrow",
+   "blurb": "Out and back from El Prat on the airline's own scheduled flights.",
+   "airports": [
+    "LEBL",
+    "EDDB",
+    "LEBL",
+    "LPPT",
+    "LEBL",
+    "GCTS",
+    "LEBL",
+    "EGSS",
+    "LEBL"
+   ],
+   "nm": 6401
+  }
+ ]
+}

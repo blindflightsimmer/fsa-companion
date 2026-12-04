@@ -57,6 +57,7 @@ public sealed partial class FsAirlinesForm : Form
         _tabs.TabPages.Add(BuildFleetTab());
         _tabs.TabPages.Add(BuildLogbookTab());
         _tabs.TabPages.Add(BuildVatsimTab());
+        _tabs.TabPages.Add(BuildToursTab());
         Controls.Add(_tabs);
         var menu = BuildMenu();
         Controls.Add(menu);
@@ -105,7 +106,7 @@ public sealed partial class FsAirlinesForm : Form
     private async Task OnTabShownAsync()
     {
         int shown = _tabs.SelectedIndex;
-        if (shown is AirlineTab or PackagesTab or FleetTab or LogbookTab or VatsimTab)
+        if (shown is AirlineTab or PackagesTab or FleetTab or LogbookTab or VatsimTab or ToursTab)
         {
             await Task.Delay(TabSettleMs);
             if (IsDisposed || _tabs.SelectedIndex != shown) return;   // passed through: the tab stopped on loads
@@ -145,6 +146,7 @@ public sealed partial class FsAirlinesForm : Form
                 break;
             case AirlineTab: await LoadAirlineAsync(); break;
             case VatsimTab: await LoadVatsimAsync(); break;
+            case ToursTab: await SafelyAsync(() => LoadToursAsync()); break;
             case LiveTab:
                 RenderLive();
                 // opened on a list older than a minute, or without the phases yet: read now (off the UI thread)
@@ -175,6 +177,7 @@ public sealed partial class FsAirlinesForm : Form
             case AirlineTab: await LoadAirlineAsync(refresh: true); break;
             case LiveTab: await RefreshLiveAsync(force: true); break;
             case VatsimTab: await LoadVatsimAsync(refresh: true); break;
+            case ToursTab: await SafelyAsync(() => LoadToursAsync(refresh: true)); break;
             default: await LoadCareerAsync(); await LoadReportsAsync(); break;
         }
     }
@@ -1439,7 +1442,13 @@ public sealed partial class FsAirlinesForm : Form
                 if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) { if (lead.Length > 0) SayResult(lead + "Not booked."); return false; }
                 chosen = pick.ChosenIndex;
             }
-            if (chosen < aircraft.Count) { ac = aircraft[chosen]; break; }
+            if (chosen < aircraft.Count)
+            {
+                ac = aircraft[chosen];
+                // another pilot's tour may be waiting for this aircraft: asked, and No goes back to the list
+                if (!await TourAircraftOkAsync(ac.Id, ac.Registration, ac.Location)) { preferAircraftId = null; continue; }
+                break;
+            }
             var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"Move an aircraft to {route.Dep} for {route.Number}.",
                 preferIcao: preferIcao ?? aircraft.FirstOrDefault()?.Icao, ask: false);
             if (arrived == null) { if (!handled) SayResult($"None of the airline's other free aircraft can fly {route.Number}."); continue; }
@@ -1456,6 +1465,7 @@ public sealed partial class FsAirlinesForm : Form
             _debriefShown = false;
             await RefreshFlightAsync();
             SayResult(lead + $"Booked {route.Number}, {route.Dep} to {route.Arr}, with {ac.Registration}." +
+                      (_svc.MyTourLegWords(route.Dep, route.Arr, ac.Icao) is { } tourLeg ? $" This is {tourLeg}." : TourWrongTypeWords(route.Dep, route.Arr, ac.Icao)) +
                       (FsaAircraftHealth.BookedNote(ac.Registration, ac.Condition) is { } tired ? " " + tired : "") +
                       await AtcNoteAsync(route.Dep, route.Arr));
             return true;
@@ -1611,6 +1621,13 @@ public sealed partial class FsAirlinesForm : Form
         string acType = _charterAircraft.SelectedIndex < _charterTypes.Count ? _charterTypes[_charterAircraft.SelectedIndex] : ac.Icao;
         int? pax = _limitPax.Checked ? (int)_limitPaxValue.Value : null;
         int? cargo = _limitCargo.Checked ? (int)_limitCargoValue.Value : null;
+        // another pilot's tour may be waiting for this aircraft: asked before the charter's own question
+        if (!await TourAircraftOkAsync(ac.Id, ac.Registration, _svc.Pilot?.Location ?? ""))
+        {
+            SayResult($"Not booked. Choose another aircraft for the charter.");
+            _charterAircraft.Focus();
+            return;
+        }
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
                          + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?";
         if (MessageBox.Show(this, summary, "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -1629,7 +1646,9 @@ public sealed partial class FsAirlinesForm : Form
         }
         _charterStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
         if (r.Booked) { _debriefShown = false; await RefreshFlightAsync(); }
-        SayResult(r.Booked ? $"Charter booked, {ac.Registration} to {dest}." : r.Message);
+        SayResult(r.Booked ? $"Charter booked, {ac.Registration} to {dest}." +
+                             (_svc.MyTourLegWords(_svc.Pilot?.Location ?? "", dest, ac.Icao) is { } tourLeg ? $" This is {tourLeg}." : TourWrongTypeWords(_svc.Pilot?.Location ?? "", dest, ac.Icao))
+                           : r.Message);
     }
 
     /// <summary>Move me to an airport: asks where, then the usual move (its cost, Yes or No, any failure spoken).</summary>
@@ -1812,6 +1831,7 @@ public sealed partial class FsAirlinesForm : Form
             string here = _svc.Pilot?.Location ?? "";
             if (AskAirport($"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
                     Same(here, a.Location) ? "" : here) is not { } to) return;
+            if (!Same(a.Location, to) && !await TourAircraftOkAsync(a.Id, a.Registration, a.Location, "Move")) { SayResult($"{a.Registration} was not moved."); return; }
             await MoveAircraftToAsync(a, to);
             // instant or standard, or a move that may have gone through: show the aircraft list as it is now
             if (_svc.FleetMayHaveChanged(_fleetReadAt)) { await LoadFleetAsync(); _fleetList.Focus(); }

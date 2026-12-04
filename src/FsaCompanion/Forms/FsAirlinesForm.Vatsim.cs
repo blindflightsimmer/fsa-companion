@@ -458,6 +458,8 @@ public sealed partial class FsAirlinesForm
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return (true, null);
             ac = candidates[pick.ChosenIndex].a;
         }
+        // moving away an aircraft another pilot's tour is waiting for strands them: asked first
+        if (!await TourAircraftOkAsync(ac.Id, ac.Registration, ac.Location, "Move")) { SayResult($"{ac.Registration} was not moved."); return (true, null); }
         return (true, await MoveAircraftToAsync(ac, at));
     }
 

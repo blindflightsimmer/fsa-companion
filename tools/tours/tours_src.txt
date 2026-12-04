@@ -1,0 +1,149 @@
+# FSA Companion tour catalogue source. One tour per line:
+#   id | name | kind | region | class | types | flags | blurb | airports
+# class: regional, narrow, wide, a380, any.   types: ICAO type codes or their beginnings ("B77" is any 777) the tour
+#   counts in; empty = any aircraft.
+# flags (space separated): loop (ends where it starts), ordered (keep this order; otherwise the shortest path from
+#   the first airport is worked out), cargo, months=12,1,2 (the months it is in season, for the featured list).
+# build_tours.py checks every airport (in the navigation database, an ILS, a runway long enough for the class) and
+# every leg (not longer than the class flies); what fails is reported and left out. Never edit data/tours.json by hand.
+
+# ---------------- Geography: capitals and regions ----------------
+nordic-capitals | Nordic Capitals | Geography | Europe | narrow | | loop | The five Nordic capitals in one loop. | EKCH ENGM ESSA EFHK BIKF
+baltic-ring | Baltic Ring | Geography | Europe | narrow | | loop | Around the Baltic Sea, city by city. | EKCH EPGD EYVI EVRA EETN EFHK ESSA
+med-capitals | Mediterranean Capitals | Geography | Europe | narrow | | loop | Capital cities around the Mediterranean. | LEMD LIRF LGAV LCLK LLBG HECA DTTA DAAG GMMN
+western-capitals | Capitals of Western Europe | Geography | Europe | narrow | | loop | London, Paris, Brussels, Amsterdam, Dublin and more, a short hop at a time. | EGLL LFPG EBBR EHAM ELLX EDDB EKCH EIDW
+central-europe | Heart of Europe | Geography | Europe | narrow | | loop | Vienna, Prague, Budapest and the cities between. | LOWW LKPR EPWA LZIB LHBP LJLJ LDZA EDDM LSZH
+balkan-run | Balkan Run | Geography | Europe | narrow | | loop | Through the Balkans, capital to capital. | LJLJ LDZA LQSA LYBE LYPG LATI LWSK LBSF LROP
+iberia | Iberian Circuit | Geography | Europe | narrow | | loop | Spain and Portugal from the Atlantic to the Mediterranean. | LPPT LPPR LEST LEBB LEBL LEVC LEAL LEMG LEZL LPFR
+british-isles | British Isles | Geography | Europe | narrow | | loop | England, Scotland, Wales, Northern Ireland and the Republic. | EGLL EGBB EGCC EGNT EGPH EGPF EGAA EIDW EICK EGFF EGGD
+alpine-arc | Alpine Arc | Geography | Europe | narrow | | loop months=12,1,2,3 | Airports along the Alps, from France to Austria. | LFLL LSGG LSZH LIMC LIPZ LOWI LOWS EDDM LOWW
+italy | Tour of Italy | Geography | Europe | narrow | | loop | The length of Italy and back. | LIMC LIPZ LIPE LIRF LIRN LIBD LICC LICJ LIEO LIRP LIMF
+france | Tour de France | Geography | Europe | narrow | | loop | Around France, the way the race goes. | LFPG LFRS LFBD LFBO LFML LFMN LFLL LFSB LFQQ
+germany | German Circuit | Geography | Europe | narrow | | loop | The big German airports in one loop. | EDDF EDDK EDDL EDDH EDDB EDDP EDDN EDDM EDDS
+scandinavia-north | Scandinavian North | Geography | Europe | narrow | | loop months=11,12,1,2,3 | Up the Norwegian coast to the Arctic and back through Sweden and Finland. | ENGM ENBR ENVA ENBO ENTC EFRO EFOU ESPA ESSA
+greece-turkey | Aegean Crossing | Geography | Europe | narrow | | loop | Greece and Turkey, both sides of the Aegean. | LGAV LGTS LTFM LTAC LTAI LTBS LTBJ LGIR LGRP
+eastern-europe | Eastern Europe | Geography | Europe | narrow | | loop | Warsaw to the Black Sea and back. | EPWA EPKK LHBP LROP LBSF LBWN LUKK EYVI
+us-coast-to-coast | Coast to Coast | Geography | North America | narrow | | ordered | New York to Los Angeles, the scenic way. | KJFK KPIT KORD KMCI KDEN KSLC KLAS KLAX
+us-east-coast | Eastern Seaboard | Geography | North America | narrow | | ordered | Down the US east coast from Boston to Miami. | KBOS KJFK KPHL KDCA KRDU KCHS KJAX KMCO KMIA
+us-west-coast | Pacific Coast | Geography | North America | narrow | | ordered | Seattle to San Diego along the Pacific. | KSEA KPDX KSFO KSJC KLAX KSAN
+us-sunbelt | Sun Belt | Geography | North America | narrow | | ordered months=11,12,1,2,3 | Across the southern United States. | KMIA KTPA KMSY KIAH KDFW KABQ KPHX KSAN
+us-rockies | Rocky Mountain High | Geography | North America | narrow | | loop | Mountain airports of the American West. | KDEN KCOS KABQ KSLC KBOI KBZN KJAC KDEN
+us-great-lakes | Great Lakes | Geography | North America | narrow | | loop | Around the Great Lakes, both sides of the border. | KORD KMKE KMSP KDTW CYYZ KBUF KCLE
+canada-across | Trans-Canada | Geography | North America | narrow | | ordered | Canada from the Atlantic to the Pacific. | CYYT CYHZ CYQB CYUL CYOW CYYZ CYWG CYQR CYYC CYVR
+alaska | Last Frontier | Geography | North America | narrow | | loop | Seattle up to Alaska and around the state. | KSEA PAJN PANC PAFA PANC PAKT KSEA
+mexico | Mexico Lindo | Geography | North America | narrow | | loop | Around Mexico's big cities, out to the Caribbean coast. | MMMX MMGL MMPR MMSD MMMY MMUN MMMD MMMX
+central-america | Central American Bridge | Geography | North America | narrow | | ordered | From Mexico down the isthmus to Panama. | MMMX MGGT MSLP MHLM MNMG MROC MPTO
+caribbean | Caribbean Island Hop | Geography | Caribbean | narrow | | ordered months=11,12,1,2,3,4 | Miami out through the islands to Barbados. | KMIA MYNN MKJP MDSD TJSJ TNCM TAPA TFFR TLPL TBPB
+caribbean-short | Caribbean Hop | Geography | Caribbean | regional | | ordered months=11,12,1,2,3,4 | Short hops down the eastern Caribbean, San Juan to Barbados. | TJSJ TIST TNCM TKPK TAPA TFFR TFFF TLPL TBPB
+andes | Along the Andes | Geography | South America | narrow | | ordered | Down the spine of South America. | SKBO SEQM SPJC SLLP SCEL SAME SAEZ
+south-america-loop | South American Circuit | Geography | South America | narrow | | loop | Around the continent's great cities. | SBGR SBGL SBBR SBEG SKBO SEQM SPJC SCEL SAEZ SUMU SBPA
+brazil | Tour of Brazil | Geography | South America | narrow | | loop | Brazil from the south to the Amazon. | SBGR SBCT SBPA SBGL SBCF SBBR SBSV SBRF SBFZ SBBE SBEG
+patagonia | Patagonia | Geography | South America | narrow | | ordered months=11,12,1,2,3 | Buenos Aires south to the end of the world. | SAEZ SAZS SAVC SAWC SAWH SCCI
+north-africa | North African Coast | Geography | Africa | narrow | | ordered | Along the southern shore of the Mediterranean. | GMMN GMMX DAAG DTTA HLLT HECA HEGN
+east-africa | East African Safari | Geography | Africa | narrow | | loop | Nairobi and the safari capitals. | HKJK HTKJ HTDA HTZA HKMO HAAB HUEN HRYR
+southern-africa | Southern Africa | Geography | Africa | narrow | | loop | Johannesburg, Cape Town and their neighbours. | FAOR FALE FAPE FACT FYWH FBSK FVHA FLKK
+west-africa | West African Coast | Geography | Africa | narrow | | ordered | Dakar down the coast to Lagos. | GOBD GUCY GLRB DIAP DGAA DXXX DNMM
+cape-to-cairo | Cape to Cairo | Historic | Africa | narrow | | ordered | The length of Africa, the dream of a continent. | FACT FAOR FVHA FLKK HTDA HKJK HAAB HSSK HECA
+gulf | Gulf Shuttle | Geography | Middle East | narrow | | loop | The cities of the Gulf. | OMDB OMAA OTHH OBBI OKKK OERK OOMS
+middle-east | Levant to Arabia | Geography | Middle East | narrow | | ordered | From the eastern Mediterranean down to the Arabian Sea. | LTFM OLBA OJAI HECA OEJN OERK OMDB OOMS
+india | Incredible India | Geography | Asia | narrow | | loop | Around India's great cities. | VIDP VIJP VAAH VABB VOGO VOBL VOMM VOHS VECC VILK
+southeast-asia | Southeast Asian Circuit | Geography | Asia | narrow | | loop | Bangkok, Singapore and the capitals between. | VTBS VDPP VVTS VVNB VLVT VYYY WMKK WSSS WIII WBSB RPLL
+japan | Tour of Japan | Geography | Asia | narrow | | ordered | Japan from Hokkaido to Okinawa. | RJCC RJSS RJTT RJGG RJBB RJOA RJFF RJFK ROAH
+china | Middle Kingdom | Geography | Asia | narrow | | loop | The great cities of China. | ZBAA ZSPD ZSHC ZGGG ZGSZ VHHH ZUUU ZLXY ZBAA
+korea-japan | Sea of Japan | Geography | Asia | narrow | | loop | Korea and Japan, back and forth across the water. | RKSI RKPK RJFF RJBB RJTT RJCC RKSI
+indonesia | Indonesian Archipelago | Geography | Asia | narrow | | ordered | Island to island across Indonesia. | WIMM WIII WARR WADD WAAA WAMM
+australia | Around Australia | Geography | Oceania | narrow | | loop | The whole way round the continent. | YSSY YBBN YBCS YPDN YPPH YPAD YMML YMHB YSCB
+australia-east | East Coast Australia | Geography | Oceania | narrow | | ordered | Cairns down to Hobart. | YBCS YBTL YBBN YBCG YSSY YSCB YMML YMHB
+new-zealand | Aotearoa | Geography | Oceania | narrow | | ordered | New Zealand from north to south. | NZAA NZWN NZCH NZQN NZDN
+pacific-islands | South Pacific | Geography | Oceania | narrow | | ordered | Island nations of the South Pacific. | NZAA NFFN NSFA NCRG NTAA
+central-asia | The Stans | Geography | Asia | narrow | | ordered | From the Caspian across Central Asia. | UBBB UTAA UTTT UTSS UAAA UACC
+canaries | Canary Islands | Geography | Europe | regional | | loop months=11,12,1,2,3 | Island to island in the Canaries. | GCLP GCTS GCXO GCLA GCRR GCFV
+greek-islands | Greek Island Hop | Geography | Europe | regional | | loop months=5,6,7,8,9 | Athens and the islands. | LGAV LGMK LGSR LGIR LGRP LGKO LGKR LGAV
+hawaii | Aloha | Geography | Oceania | narrow | | loop | Around the Hawaiian islands. | PHNL PHOG PHKO PHTO PHLI PHNL
+scottish-islands | Highlands and Islands | Geography | Europe | regional | | loop | Scotland's northern and island airports. | EGPF EGPE EGPC EGPA EGPB EGPO EGPD EGPH
+norway-coast | Norwegian Coastal | Real world | Europe | regional | | ordered | Up the Norwegian coast in short hops, the way the coastal flights go. | ENBR ENAL ENML ENVA ENBO ENEV ENTC ENAT ENKR
+balearics | Balearic Break | Geography | Europe | narrow | | loop months=5,6,7,8,9 | Barcelona and the Balearic islands. | LEBL LEPA LEIB LEMH LEVC LEBL
+atlantic-islands | Atlantic Islands | Geography | Europe | narrow | | ordered | Lisbon out to the Canaries and the Azores. | LPPT LPMA GCLP GCTS LPPD LPLA LPPT
+
+# ---------------- World ----------------
+world-40 | Around the World in 40 Flights | World | World | narrow | | loop ordered | The whole way round the world, eastbound, in forty flights. | EGLL EHAM EDDB EPWA LROP LTFM OLBA HECA OEJN OMDB OPKC VIDP VECC VTBS WMKK WSSS WIII WADD YPDN YBCS YBBN YSSY NZAA NFFN NSFA NTAA PHNL KSFO KLAS KDEN KDFW KMSY KMIA KDCA KJFK KBOS CYHZ CYYT BIKF EIDW EGLL
+world-wide | Around the World, Wide-body | World | World | wide | | loop ordered | Round the world in nine long-haul flights. | EGLL OMDB VIDP WSSS YSSY NZAA PHNL KLAX KJFK EGLL
+world-west | Westbound Around the World | World | World | wide | | loop ordered | Chasing the sun: round the world westbound. | KJFK KLAX PHNL RJTT VHHH VTBS VIDP OMDB LTFM EGLL KJFK
+equator | Around the Equator | World | World | wide | | loop ordered | A lap of the world as close to the equator as airliners go. | SEQM SBEG DNMM HKJK VRMM WSSS WAAA NFFN NTAA SEQM
+northern-lap | Top of the World | World | World | wide | | loop ordered months=5,6,7,8 | Round the northern latitudes. | ENGM BIKF CYYT CYUL CYVR PANC RJCC UHWW ZBAA UAAA UUEE EFHK ENGM
+southern-lap | Southern Hemisphere Lap | World | World | wide | | loop ordered | Round the world without leaving the south. | FAOR YPPH YSSY NZAA SCEL SAEZ SBGR FAOR
+seven-continents | Six Continents | World | World | wide | | ordered | One city on every continent an airliner can land on. | EGLL HECA VIDP YSSY SCEL KMIA
+
+# ---------------- Aircraft ----------------
+a350-long-haul | A350 Long Haul | Aircraft | World | wide | A35 | loop ordered | The ultra-long routes the A350 was built for. | WSSS KEWR EGLL YPPH WSSS
+a350-pacific | A350 Pacific Rim | Aircraft | World | wide | A35 | loop ordered | Around the Pacific in the A350. | VHHH RJTT KSFO KLAX NZAA YSSY WSSS VHHH
+a380-hubs | A380 Hubs of the World | Aircraft | World | a380 | A38 | loop ordered | The great hubs the A380 calls home. | OMDB EGLL LFPG EDDF KJFK KLAX YSSY WSSS VHHH OMDB
+a380-kangaroo | A380 Kangaroo Run | Aircraft | World | a380 | A38 | ordered | London to Sydney the modern way. | EGLL OMDB WSSS YSSY YMML
+b777-cargo | 777 Cargo Bonanza | Aircraft | World | wide | B77 | loop ordered cargo | The world's freight hubs in the triple seven. Load packages where you can. | KMEM PANC VHHH OMDW EDDP EBLG KSDF KMEM
+b747-queen | Queen of the Skies | Aircraft | World | wide | B74 | loop ordered | Classic jumbo routes. | EGLL KJFK KSFO PHNL RJTT VHHH EDDF EGLL
+b747-freight | Jumbo Freighter | Aircraft | World | wide | B74 | loop ordered cargo | A freight dog's week in the 747. | PANC RJAA RKSI ZSPD VHHH OMDW ELLX KORD PANC
+b787-dream | Dreamliner Routes | Aircraft | World | wide | B78 | loop ordered | Long thin routes the 787 made possible. | EGLL YPPH YMML KLAX EGLL
+b757-atlantic | 757 Atlantic Narrow-body | Aircraft | World | narrow | B75 | loop ordered | The 757 does what narrow-bodies were not meant to: cross the Atlantic. | KEWR EGPH EIDW KBOS BIKF EGCC KBOS KEWR
+md11-freight | MD-11 Freight Run | Aircraft | World | wide | MD11 | loop ordered cargo | Three engines, a full hold. | KMEM KIND PANC RJAA KSDF KMEM
+a320-euro-day | A320 Euro Crew Day | Aircraft | Europe | narrow | A31 A32 A20 A21 | loop ordered | A real crew's day: four short sectors and home. | EKCH EGLL EKCH EHAM EKCH
+b737-us-day | 737 Southwest Day | Aircraft | North America | narrow | B73 B37 B38 B39 | loop ordered | Point to point across the States, five sectors. | KDAL KHOU KMSY KATL KBNA KDAL
+a330-atlantic | A330 Atlantic Shuttle | Aircraft | World | wide | A33 | loop ordered | Back and forth across the pond. | EIDW KJFK EGLL KBOS LFPG CYUL EIDW
+a220-city-hop | A220 City Hopper | Aircraft | Europe | regional | BCS | loop ordered | Short city pairs in the quiet one. | LSZH EGLC EHAM LSGG EDDB LSZH
+regional-jet-east | Regional Jet East Coast | Aircraft | North America | regional | E17 E19 E75 E29 CRJ | loop ordered | The regional shuttle life. | KDCA KLGA KBOS KPHL KPIT KDCA
+turboprop-alps | Turboprop Alpine Hop | Aircraft | Europe | regional | AT7 DH8 | loop ordered | Short and slow across the mountains. | LSZH LOWI LOWS LOWK LJLJ LIPZ LSZH
+concorde | Concorde Destinations | Historic | World | wide | | ordered | Where Concorde flew in scheduled service. | EGLL LFPG KJFK KIAD TBPB SBGL GOBD OBBI WSSS
+a340-long | A340 Four-engine Long Haul | Aircraft | World | wide | A34 | loop ordered | Four engines for long haul. | EDDF FAOR SBGR KJFK EDDF
+
+# ---------------- Real world and historic ----------------
+kangaroo-route | The Kangaroo Route | Historic | World | wide | | ordered | London to Sydney in seven stops, after the 1947 service. | EGLL LIRF HECA OPKC VECC WSSS YPDN YSSY
+imperial-east | Imperial Airways Eastbound | Historic | World | narrow | | ordered | London to Brisbane as Imperial Airways flew it in the 1930s. | EGLL LFPG LIRF LGAV HEAX HECA ORBI OBBI OMSJ OPKC VIJO VIDP VECC VYYY VTBS WMKP WSSS WIII WADD YPDN YBBN
+pan-am-clipper | Pan Am Clipper Pacific | Historic | World | wide | | ordered | The 1935 China Clipper route across the Pacific. | KSFO PHNL PGUM RPLL VHHH
+pan-am-001 | Pan Am Flight One | Historic | World | wide | | ordered | Pan Am's round-the-world service. | KSFO PHNL RJTT VHHH VTBS VIDP OPKC OLBA LTFM EDDF EGLL KJFK
+eighty-days | Around the World in Eighty Days | Historic | World | wide | | loop ordered | Phileas Fogg's journey, by air. | EGLL LFPG LIRF HECA VABB VECC VHHH RJTT KSFO KJFK EGLL
+silk-road | The Silk Road | Historic | Asia | narrow | | ordered | From Istanbul to Xi'an along the old trade road. | LTFM LTAC UBBB UTAA UTSS UTTT UAAA ZWWW ZLXY
+orient-express | Orient Express | Historic | Europe | narrow | | ordered | Paris to Istanbul, the cities of the great train. | LFPG EDDM LOWW LHBP LROP LBSF LTFM
+route-66 | Route 66 | Historic | North America | narrow | | ordered | Chicago to Los Angeles along the Mother Road. | KORD KSTL KTUL KOKC KAMA KABQ KFLG KLAX
+trans-siberian | Trans-Siberian | Historic | Asia | narrow | | ordered | Moscow to Vladivostok, the cities of the railway. | UUEE USSS UNNT UNKL UIII UHHH UHWW
+hippie-trail | Overland to Kathmandu | Historic | Asia | narrow | | ordered | London to India along the old overland trail. | EGLL LTFM OIII OAKB OPLA VIDP
+island-hopper | The Island Hopper | Real world | Oceania | narrow | | ordered | Honolulu to Guam through Micronesia, one of the great real-world flights. | PHNL PKMJ PKWA PTSA PTPN PTKK PGUM
+alaska-milk-run | Alaska Milk Run | Real world | North America | narrow | | ordered | Seattle to Anchorage along the Alaska coast. | KSEA PAKT PAWG PAPG PAJN PAYA PACV PANC
+transatlantic-classic | Blue Riband | Historic | World | wide | | ordered | The classic Atlantic crossing with the old fuel stops. | EGLL EINN CYQX KJFK
+polar-route | Polar Route | Real world | World | wide | | ordered | Europe to the Far East over the top. | EKCH PANC RJTT RKSI ZBAA
+hajj | Pilgrim Flights | Real world | Middle East | wide | | ordered months=5,6 | The great seasonal airlift into Jeddah. | WIII OEJN OPKC OEJN DNMM OEJN LTFM OEJN
+cargo-hubs | Freight Capitals | Real world | World | wide | | loop ordered cargo | The world's busiest cargo airports. | KMEM KSDF PANC RKSI VHHH ZSPD OMDW EDDP EBLG KMEM
+express-night | Express Night Shift | Real world | Europe | narrow | | loop ordered cargo | A night's parcel run out of Leipzig. | EDDP EGNX LFPG LEMD LIMC EDDP
+atlantic-ferry | Atlantic Ferry | Real world | World | narrow | | ordered | Across the North Atlantic the short-range way. | EGPK BIKF BGSF CYFB CYUL
+london-airports | London Calling | Real world | Europe | narrow | | loop ordered | London's airports, with a city between each. | EGLL EHAM EGKK EIDW EGSS EDDF EGGW LFPG EGLC EGLL
+new-york-airports | New York, New York | Real world | North America | narrow | | loop ordered | JFK, LaGuardia and Newark, a city between each. | KJFK KBOS KLGA KDCA KEWR KORD KJFK
+oneworld-hubs | Alliance Hubs West | Real world | World | wide | | loop ordered | Hub to hub. | EGLL KJFK KDFW KLAX RJTT VHHH YSSY OTHH EGLL
+busiest-pairs | World's Busiest Routes | Real world | World | narrow | | ordered | The busiest city pairs in the world, strung together. | RKSS RKPC RJTT RJCC RJFF VHHH RCTP VVNB VVTS WSSS WIII
+
+# ---------------- Skill ----------------
+high-airports | High and Hot | Skill | World | narrow | | ordered | Some of the highest airports airliners use. | MMMX SKBO SEQM SLLP SLCB
+short-runways-eu | Short Field Europe | Skill | Europe | regional | | loop ordered | Short runways for a jet: plan your landing distance. | EGLC LSZA LIRQ EGJJ EGJB EGNS EGLC
+tricky-approaches | Tricky Approaches | Skill | Europe | narrow | | ordered | Approaches with a reputation. | LOWI LSGG LPMA GCXO LXGB LGKR LGSK
+crosswind-coast | Crosswind Coast | Skill | Europe | narrow | | loop ordered months=10,11,12,1,2,3 | Windy coastal airports of north-west Europe. | EIDW EGNM EGCC EGPH EGPD ENBR EKBI EHAM EGBB EIDW
+mountain-us | Mountain Approaches | Skill | North America | narrow | | loop ordered | Terrain all the way down. | KDEN KASE KEGE KJAC KRNO KSLC KDEN
+winter-ops | Winter Operations | Skill | Europe | narrow | | loop ordered months=12,1,2 | Snow, ice and low visibility. | EFHK EFRO ENTC ESNQ ESPA EFOU EFHK
+hot-and-heavy | Hot and Heavy | Skill | Middle East | wide | | loop ordered months=6,7,8 | Summer performance in the Gulf. | OMDB OKKK OEJN OERK OOMS OMDB
+island-runways | Island Runways | Skill | World | narrow | | ordered | Runways with water at both ends. | LPMA GCLA LXGB LMML LGKR LCLK
+fog-bound | Low Visibility | Skill | Europe | narrow | | loop ordered months=10,11,12,1 | Airports known for fog: fly the ILS to minimums. | EGLL EHAM EDDF LIMC LSZH EKCH EGLL
+
+# ---------------- Seasonal and fun ----------------
+winter-sun | Winter Sun | Seasonal | Europe | narrow | | ordered months=11,12,1,2 | Leave the cold behind. | EGKK LPFR LEMG GCLP GCTS GMAD
+ski-season | Ski Season | Seasonal | Europe | narrow | | loop ordered months=12,1,2,3 | The Saturday ski charters. | EGKK LFLB LFLS LSGG LOWI LOWS EGKK
+summer-islands | Summer Islands | Seasonal | Europe | narrow | | ordered months=6,7,8 | The Mediterranean holiday islands. | LEPA LEIB LIEO LICC LMML LGKR LGZA LGIR LGRP LCLK
+christmas-markets | Christmas Markets | Seasonal | Europe | narrow | | loop ordered months=11,12 | The great Christmas market cities. | EDDK EDDN EDDM LOWW LKPR EDDC EDDB LFST EDDK
+northern-lights | Northern Lights | Seasonal | Europe | narrow | | loop ordered months=10,11,12,1,2,3 | Chasing the aurora. | BIKF ENTC ENKR EFRO EFIV ESNQ BIKF
+cherry-blossom | Cherry Blossom | Seasonal | Asia | narrow | | ordered months=3,4 | Following the blossom north through Japan. | RJFK RJFF RJOA RJBB RJGG RJTT RJSS RJCC
+autumn-colours | Autumn Colours | Seasonal | North America | narrow | | loop ordered months=9,10 | New England and eastern Canada in the fall. | KBOS KBTV CYUL CYQB KBGR KPWM KBOS
+football-tour | European Football Nights | Fun | Europe | narrow | | ordered | Cities of the great football clubs. | EGCC EGGP LEMD LEBL LIMC EDDM LFPG EHAM LPPT
+formula-one | Grand Prix Circus | Fun | World | wide | | ordered | Following the Formula One calendar. | OBBI OEJN YMML RJGG ZSPD KMIA LIPE LFMN LEBL CYUL LOWW EGBB LHBP EBBR LIMC UBBB WSSS RJTT KAUS MMMX SBGR KLAS OTHH OMAA
+wine-tour | Wine Country | Fun | Europe | narrow | | ordered | Europe's great wine regions. | LFBD LFLL LFML LIRP LIRF LEVC LPPR
+beer-tour | Beer Run | Fun | Europe | narrow | | loop ordered | Dublin, Brussels, Munich, Prague and Pilsner country. | EIDW EBBR EDDK EDDM LKPR EKCH EIDW
+wonders | Wonders of the World | Fun | World | wide | | ordered | Near the wonders: Giza, Petra, the Taj Mahal, the Great Wall, Machu Picchu, Chichen Itza, Rome and Rio. | LIRF HECA OJAI VIDP ZBAA KLAX MMUN SPJC SBGL
+music-cities | Music Cities | Fun | North America | narrow | | ordered | Nashville, Memphis, New Orleans and the cities that made the music. | KDTW KORD KBNA KMEM KMSY KAUS KSEA
+weekend-breaks | City Breaks | Fun | Europe | narrow | | loop ordered | A year of weekend city breaks. | EIDW LEBL LIRF LKPR LHBP EHAM EIDW
+theme-parks | Theme Park Run | Fun | World | wide | | ordered | The world's great theme park cities. | KMCO KLAX RJTT VHHH ZSPD LFPG
+bond | Licence to Fly | Fun | World | wide | | ordered | Cities from the spy films. | EGLL LSZH LTFM VTBS VHHH RJTT MYNN KMIA SBGL
+tiny-countries | Small States | Fun | Europe | narrow | | ordered | Some of Europe's smallest countries and islands. | ELLX LMML LCLK LXGB EGJJ EGNS
