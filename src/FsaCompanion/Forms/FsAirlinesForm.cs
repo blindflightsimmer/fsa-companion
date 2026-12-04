@@ -1364,6 +1364,12 @@ public sealed partial class FsAirlinesForm : Form
     private async Task BookSelectedAsync()
     {
         if (SelectedRoute() is not { } route) { SayResult("Choose a route first."); return; }
+        // FS Airlines offers aircraft only for where the pilot is. Booking a flight from another airport (the list
+        // Fleet's "Book a flight with this aircraft" shows after a No to the move) used to ask it anyway, get nothing
+        // back and say "No aircraft is available at EIDW" with aircraft standing there. Ask the move again instead.
+        var moved = await MoveToAsync(route.Dep, $"{route.Number} departs {route.Dep}.");
+        if (moved == null) return;   // the move failed, and said why
+        if (moved == false) { SayResult($"Not booked. {route.Number} leaves from {route.Dep}, and FS Airlines only books from the airport you are at."); return; }
         await BookRouteAsync(route, preferAircraftId: _preferAircraftId);
     }
 

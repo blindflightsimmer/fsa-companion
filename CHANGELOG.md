@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.26.11 - 4 December 2026
+- Booking a flight that leaves from an airport you are not at now asks whether to move you there, with the cost. It used to say "No aircraft is available" at that airport even when aircraft were standing there. This happened after choosing "Book a flight with this aircraft" in Fleets for an aircraft elsewhere and answering No to the move. Answering No again now says the flight was not booked, because FS Airlines only books from the airport you are at.
+
 ## 1.26.10 - 3 December 2026
 - Answering No to the question before packages are loaded now says "No packages loaded." It used to say nothing, which sounded like a load that FS Airlines had not confirmed. No is the default button, so pressing Enter straight away answers No; press Y, or move to Yes first, to load them.
 - The log now records the answer to that question, FS Airlines' reply to a load, and how many of the packages it then shows on the aircraft, so a load that goes wrong can be explained.
