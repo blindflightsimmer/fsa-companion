@@ -792,6 +792,16 @@ public sealed partial class FsAirlinesForm
         _personalNews = new();
         try
         {
+            var mine = _airlineFlights?.FirstOrDefault(f => f.Id == last.Id);
+            string arr = mine?.Arr ?? last.Arr;
+            var db = _svc.Airports;
+            var input = new FlightDebriefInput(RecordingOf(mine?.Dep ?? last.Dep, arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
+                db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
+                icao => FsAirlinesService.AirportName(db, icao), _svc.FiledOnTime, _svc.FiledLateMinutes);
+            var result = FlightDebrief.Build(input);
+            // the landing joins the pilot's own landing-conditions record (kept on this computer), debrief shown or not
+            if (result.Landing is { } landed)
+                personalNews = personalNews.Concat(_svc.RecordLanding(landed, FsAirlinesService.AirportName(db, arr))).ToList();
             if (!Settings.ShowFlightDebrief)
             {
                 // a challenge completed just by flying, and the pilot's own milestones: always told, whatever the
@@ -804,13 +814,6 @@ public sealed partial class FsAirlinesForm
                     _announcer.AnnounceWithQueue(string.Join(" ", compNews));
                 return;
             }
-            var mine = _airlineFlights?.FirstOrDefault(f => f.Id == last.Id);
-            string arr = mine?.Arr ?? last.Arr;
-            var db = _svc.Airports;
-            var input = new FlightDebriefInput(RecordingOf(mine?.Dep ?? last.Dep, arr, db), arr, db?.GetRunways(arr) ?? new List<NavData.Runway>(),
-                db?.GetAirport(arr), _svc.FiledTouchdownFpm, _svc.FiledPenalties, mine, _airlineFlights ?? new List<FsaAirlineFlight>(),
-                icao => FsAirlinesService.AirportName(db, icao), _svc.FiledOnTime, _svc.FiledLateMinutes);
-            var result = FlightDebrief.Build(input);
             var sections = result.Sections.ToList();
             // training: how far this flight took the pilot, and what comes next (OfferTrainingAsync after the debrief)
             bool offerTraining = false;
