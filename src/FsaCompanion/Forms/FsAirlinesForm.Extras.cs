@@ -142,7 +142,7 @@ public sealed partial class FsAirlinesForm
         if (chosen.Count == 0)
         {
             SayResult(zfwLimits
-                ? FormattableString.Invariant($"No packages to {destIcao} fit in the {FsaWeight.Text(limit)} left under the maximum zero fuel weight of {ac.Label}. ") + room.Note
+                ? FsaPayloadRoom.NoneFitWords(destIcao, limit, room.MzfwKg, room.Source, room.ZfwKg, room.Charter)
                 : FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {FsaWeight.Text(ac.AvailableKg)}, packages up to {FsaWeight.Text(ac.MaxPackageKg)}."));
             return;
         }

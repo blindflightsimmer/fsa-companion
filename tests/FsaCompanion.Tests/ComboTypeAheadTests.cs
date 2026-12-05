@@ -26,3 +26,41 @@ public class ComboTypeAheadTests
     public void A_word_inside_a_type_name_matches() =>
         Assert.Equal(1, ComboTypeAhead.Find(new[] { "All types", "Boeing 777-300ER", "Airbus A320" }, "777"));
 }
+
+public class LighterAircraftAndNoRoomTests
+{
+    private static FsaCompanion.Services.FsaReadyInputs Charter(double simZfw) =>
+        new("A319", "Airbus A319-100", "A319", 0, "NZAA", 13000, 12562, simZfw, 58384, simZfw + 13000, 75500)
+        { SimEmptyKg = 41721, ExpectedDowKg = 40800, MaxZeroFuelKg = 58500 };
+
+    [Fact]
+    public void A_lighter_aircraft_on_a_booking_at_the_maximum_is_told_it_may_fly()
+    {
+        var w = FsaCompanion.Services.FsaReadyCheck.Evaluate(Charter(53400));
+        Assert.Single(w);
+        Assert.Contains("lighter", w[0]);
+        Assert.Contains("FS Airlines loaded this booking to the aircraft's maximum zero fuel weight (58,500 kg)", w[0]);
+        Assert.EndsWith("You can fly it lighter: FS Airlines pays for the booked load either way.", w[0]);
+    }
+
+    [Fact]
+    public void A_lighter_aircraft_on_a_booking_well_under_the_maximum_only_gets_the_pay_note()
+    {
+        var w = FsaCompanion.Services.FsaReadyCheck.Evaluate(Charter(53400) with { MaxZeroFuelKg = 62500 });
+        Assert.DoesNotContain("loaded this booking to", w[0]);
+        Assert.EndsWith("FS Airlines pays for the booked load either way.", w[0]);
+    }
+
+    [Fact]
+    public void A_heavier_aircraft_gets_no_note() =>
+        Assert.DoesNotContain("fly it lighter", FsaCompanion.Services.FsaReadyCheck.Evaluate(Charter(63400))[0]);
+
+    [Fact]
+    public void No_package_fits_says_why_and_what_to_do_on_a_charter()
+    {
+        string s = FsaCompanion.Services.FsaPayloadRoom.NoneFitWords("NTAA", 66, 58500, "SimBrief's A319", 58384, charter: true);
+        Assert.Equal("No packages to NTAA fit: only 66 kg is left under the maximum zero fuel weight of 58,500 kg (SimBrief's A319), " +
+                     "because the booking's own passengers and cargo already come to 58,384 kg. To carry packages on a charter, book it with less cargo.", s);
+        Assert.DoesNotContain("charter", FsaCompanion.Services.FsaPayloadRoom.NoneFitWords("NTAA", 66, 58500, "", 58384, charter: false));
+    }
+}

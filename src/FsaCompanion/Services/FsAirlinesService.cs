@@ -2297,7 +2297,13 @@ public sealed partial class FsAirlinesService : IDisposable
 
     /// <summary>What <see cref="PackageRoomAsync"/> found: the room (kg, negative when already over; null when it
     /// cannot be worked out), the type's maximum zero fuel weight and the booking's zero fuel weight, and a sentence.</summary>
-    public sealed record PackageRoom(double? RoomKg, double? MzfwKg, double? ZfwKg, string Note);
+    public sealed record PackageRoom(double? RoomKg, double? MzfwKg, double? ZfwKg, string Note)
+    {
+        /// <summary>Where the maximum came from ("SimBrief's A319"), for the pilot.</summary>
+        public string Source { get; init; } = "";
+        /// <summary>The booking is a charter, whose cargo the pilot chose when booking it.</summary>
+        public bool Charter { get; init; }
+    }
 
     /// <summary>
     /// The room the booked aircraft has for more packages before the booking's zero fuel weight passes the type's
@@ -2330,7 +2336,7 @@ public sealed partial class FsAirlinesService : IDisposable
         return new(room, w.MzfwKg, zfw, room <= 0
             ? FormattableString.Invariant($"The booking is already at or near {mz}") +
               (zfw is double zz && zz > w.MzfwKg ? FormattableString.Invariant($": its zero fuel weight is {FsaWeight.Text(zz)}, {FsaWeight.Text(zz - w.MzfwKg)} over") : "") + "."
-            : FormattableString.Invariant($"That keeps the aircraft within {mz}."));
+            : FormattableString.Invariant($"That keeps the aircraft within {mz}.")) { Source = w.Source, Charter = b.IsCharter };
     }
 
     /// <summary>The Ready list's over-MZFW warning for the booking (<see cref="FsaPayloadRoom.OverLine"/>), from a
@@ -2450,6 +2456,7 @@ public sealed partial class FsAirlinesService : IDisposable
         {
             SimEmptyKg = f.EmptyWeightLbs > 0 ? f.EmptyWeightLbs * 0.45359237 : null,
             ExpectedDowKg = FsaReadyCheck.BriefingKg(briefing, "DOW"),
+            MaxZeroFuelKg = (await SimBriefAirframes.GetAsync(b.Aircraft?.Icao ?? ""))?.MzfwKg,
         };
         var warnings = FsaReadyCheck.Evaluate(inputs);
         // the words, not only the count, so a pilot's log says what the check found; once per change (it runs often)

@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.2 - 5 December 2026
+- Ready check: when the simulator aircraft is lighter than the booking, the warning now says you can fly it lighter and that FS Airlines pays for the booked load either way. When FS Airlines loaded the booking to the aircraft's maximum zero fuel weight, it says so, because a plan with less room has to leave some of the load behind.
+- Packages: when nothing fits under the maximum zero fuel weight, the message now says how little room is left and why (the booking's own passengers and cargo), and on a charter that booking it with less cargo leaves room for packages. It no longer ends with a sentence meant for a load that goes ahead.
+
 ## 1.28.1 - 5 December 2026
 - Typing in any list of choices in the main window jumps to the match and remembers your letters for two seconds: type lp to reach the first airport starting LP, or the whole code, lppt, to land on LPPT. Works in Location on the Fleet tab, From and To when booking, and the other filters.
 - Fleet: the Search box also finds an airport code or an aircraft type, so typing EGLL shows only the aircraft parked at EGLL.

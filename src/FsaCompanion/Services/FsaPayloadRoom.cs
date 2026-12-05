@@ -50,6 +50,23 @@ public static class FsaPayloadRoom
             $" Your packages are only {FsaWeight.Text(pk)} of that, so unloading them would still leave it {FsaWeight.Text(over - pk)} over; the rest is {own}, which you cannot change. Load the aircraft to its maximum instead.");
     }
 
+    /// <summary>
+    /// What is said when no package fits in the room left under the maximum zero fuel weight: how little is left,
+    /// why (the booking's own load), and for a charter what to do about it. It used to end with the sentence meant
+    /// for a load that goes ahead ("That keeps the aircraft within the maximum"), which made no sense (2026-12-05).
+    /// </summary>
+    public static string NoneFitWords(string destIcao, double roomKg, double? mzfwKg, string source, double? bookingZfwKg, bool charter)
+    {
+        string max = mzfwKg is double m && m > 0
+            ? FormattableString.Invariant($"the maximum zero fuel weight of {FsaWeight.Text(m)}") + (source.Length > 0 ? $" ({source})" : "")
+            : "the maximum zero fuel weight";
+        string why = bookingZfwKg is double z && z > 0
+            ? FormattableString.Invariant($", because the booking's own passengers and cargo already come to {FsaWeight.Text(z)}")
+            : "";
+        return FormattableString.Invariant($"No packages to {destIcao} fit: only {FsaWeight.Text(Math.Max(0, roomKg))} is left under {max}{why}.") +
+               (charter ? " To carry packages on a charter, book it with less cargo." : "");
+    }
+
     /// <summary>The weights in the pilot's SimBrief plan when it is for this type; null otherwise.</summary>
     public static FsaAirframeWeights? FromPlan(SimBriefPlan? plan, string icao)
     {

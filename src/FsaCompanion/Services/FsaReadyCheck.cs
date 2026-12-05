@@ -15,6 +15,8 @@ public sealed record FsaReadyInputs(
     public double? SimEmptyKg { get; init; }
     /// <summary>The empty weight FS Airlines counts for the type (the briefing's DOW).</summary>
     public double? ExpectedDowKg { get; init; }
+    /// <summary>The type's maximum zero fuel weight as SimBrief has it, when known.</summary>
+    public double? MaxZeroFuelKg { get; init; }
 }
 
 /// <summary>
@@ -41,7 +43,7 @@ public static class FsaReadyCheck
             double diff = i.SimZfwKg - zfw;
             if (Math.Abs(diff) > Math.Max(ZfwToleranceKg, zfw * ZfwToleranceFraction))
                 w.Add(FormattableString.Invariant($"The simulator's zero fuel weight is {FsaWeight.Text(i.SimZfwKg)}; FS Airlines expects {FsaWeight.Text(zfw)}, ") +
-                      FormattableString.Invariant($"{FsaWeight.Text(Math.Abs(diff))} {(diff > 0 ? "heavier" : "lighter")}. ") + ZfwCause(i, diff));
+                      FormattableString.Invariant($"{FsaWeight.Text(Math.Abs(diff))} {(diff > 0 ? "heavier" : "lighter")}. ") + ZfwCause(i, diff) + LighterNote(i, diff));
         }
         if (i.MaxTakeOffKg is double mtow && mtow > 0 && i.SimTotalKg > mtow)
             w.Add(FormattableString.Invariant($"The take-off weight is {FsaWeight.Text(i.SimTotalKg)}, over the maximum of {FsaWeight.Text(mtow)}. FS Airlines aborts an overweight flight."));
@@ -72,6 +74,24 @@ public static class FsaReadyCheck
                 $" So your load matches the booking, and the {FsaWeight.Text(Math.Abs(aircraft))} is the aircraft. To show FS Airlines' figure, load a payload of {FsaWeight.Text(zfw - empty)}.");
         return aircraftPart + FormattableString.Invariant(
             $" To show FS Airlines' figure, load a payload of {FsaWeight.Text(zfw - empty)} (now {FsaWeight.Text(i.SimZfwKg - empty)}).");
+    }
+
+    /// <summary>How close to the type's maximum zero fuel weight counts as "loaded to the maximum".</summary>
+    public const double AtMaximumKg = 500;
+
+    /// <summary>
+    /// What a pilot whose simulator aircraft is LIGHTER than the booking needs to hear after the advice: that flying
+    /// it lighter is allowed and paid in full, and, when FS Airlines loaded the booking to the type's maximum, that
+    /// this is why a plan with less room had to leave load behind. A pilot who had taken cargo off because his plan
+    /// would not carry it was only told to put it back (2026-12-05). Nothing for a heavier aircraft.
+    /// </summary>
+    internal static string LighterNote(FsaReadyInputs i, double diff)
+    {
+        if (diff >= 0 || i.ExpectedZfwKg is not double zfw) return "";
+        string atMax = i.MaxZeroFuelKg is double mzfw && mzfw > 0 && zfw >= mzfw - AtMaximumKg
+            ? FormattableString.Invariant($" FS Airlines loaded this booking to the aircraft's maximum zero fuel weight ({FsaWeight.Text(mzfw)}), so a plan with less room has to leave some of the load behind.")
+            : "";
+        return atMax + " You can fly it lighter: FS Airlines pays for the booked load either way.";
     }
 
     /// <summary>A briefing line's value ("Flightnr.: BVI0090" gives "BVI0090"), or null.</summary>
