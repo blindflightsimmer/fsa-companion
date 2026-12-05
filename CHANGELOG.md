@@ -2,6 +2,16 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.0 - 5 December 2026
+- ACARS: a Step climb message about 40 miles before your plan climbs to a higher cruise level, with the level. Only real step climbs: higher than the flight has been so far and then held for at least 20 minutes. SimBrief's descend-and-climb-back levels at boundaries are ignored, and nothing is sent when you are already at the new level, for example because ATC climbed you early.
+- ACARS: holding patterns are detected (early in the second lap). A Holding fuel message gives the least fuel to leave the hold with (destination, alternate and final reserve), how much you can burn before that in weight and in minutes, and the weather at the destination and your alternates. You are told aloud at 5 minutes left and at the minimum. The landing report gives your holding time.
+- Debrief: the wind at touchdown on your landing runway (crosswind and its side, headwind or tailwind), praise for a good landing in a crosswind of 10 knots or more, and a count of go-arounds before the landing.
+- New landing record, kept on this computer: your strongest crosswind landing and your night landings. A new best appears in Your milestones, and the totals are in My career.
+- Where to fly next: weather is now a reason to fly. Challenging weather suggests a destination with strong or gusty wind, a real crosswind, low cloud or reduced visibility that is still flyable (never an airport with poor weather), and Calm weather suggests one with clearly good weather and light wind. The Show box has both as choices. It uses the public weather service, none of the FS Airlines allowance.
+- Fleet: new Aircraft's story button (Alt+S). One aircraft's work, pilots, best and worst landings and everywhere it has been, read line by line from the airline's kept logbook. No extra FS Airlines calls.
+- Tours: airports with a hard approach are gone from every tour except skill tours. Innsbruck (a localizer approach that ends in a visual turn) and London City (a steep glidepath) are out of the Alpine, turboprop and A220 tours, and the ski season tour now goes to Geneva, Turin, Salzburg and Lyon. A skill tour that has one says so, and is never featured for the month. A tour you already joined keeps its own airports.
+- Tours: the Show box (Featured this month, My tours, All tours) no longer hangs and goes silent the first time you arrow in it.
+
 ## 1.27.1 - 5 December 2026
 - When a scheduled flight only allows certain aircraft types and none of them is free at its departure, FSA Companion now says so instead of "No aircraft is available", for example: "BVI0367 is only flown with the Boeing 737-800, and none is free at EGNX. The aircraft free there, McDonnell Douglas MD-11 or Airbus A320neo, cannot fly it."
 - Booking a flight from another airport in the Airline schedule list now checks for an aircraft that can fly it before your move there is paid. If there is none and you do not move one in, you are not moved and nothing is paid.

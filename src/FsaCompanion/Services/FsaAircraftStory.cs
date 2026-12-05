@@ -48,7 +48,7 @@ public static class FsaAircraftStory
             age += $" FS Airlines counts {string.Join(" and ", parts)} for it in all.";
         }
         l.Add(age);
-        if (a.LeasedFrom.Length > 0) l.Add($"It is leased from {a.LeasedFrom}.");
+        if (a.LeasedFrom.Any(char.IsLetter) && a.LeasedFrom.Trim().ToLowerInvariant() is not ("none" or "n/a" or "no" or "null")) l.Add($"It is leased from {a.LeasedFrom}.");
 
         if (airlineLog == null)
         {
