@@ -2408,6 +2408,23 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private readonly Dictionary<int, double?> _mtowByType = new();
 
+    private readonly Dictionary<int, double?> _cargoSpaceByType = new();
+
+    /// <summary>The type's cargo space as FS Airlines has it (its type page, read with the website sign-in, kept for
+    /// the session), or null. The most cargo FS Airlines can put on a charter of that type.</summary>
+    public async Task<double?> TypeCargoSpaceAsync(int typeId)
+    {
+        if (typeId <= 0) return null;
+        if (_cargoSpaceByType.TryGetValue(typeId, out var known)) return known;
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return null;
+        var (va, _) = Credentials();
+        var (specs, _) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, typeId, WebSignIn);
+        var line = specs?.FirstOrDefault(l => l.StartsWith("Cargo Space:", StringComparison.OrdinalIgnoreCase));
+        double? kg = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
+        return _cargoSpaceByType[typeId] = kg is > 0 ? kg : null;
+    }
+
     private async Task<double?> TypeMtowAsync(int typeId)
     {
         if (typeId <= 0) return null;

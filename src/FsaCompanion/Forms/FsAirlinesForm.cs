@@ -1089,7 +1089,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly TextBox _charterDestName = new() { Width = 360, ReadOnly = true, AccessibleName = "Destination airport", BorderStyle = BorderStyle.FixedSingle };
     private readonly CheckBox _limitPax = new() { Text = "Limit passengers to", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly NumericUpDown _limitPaxValue = new() { Minimum = 0, Maximum = 1000, Width = 80, Enabled = false, AccessibleName = "Passenger limit" };
-    private readonly CheckBox _limitCargo = new() { Text = "Limit cargo to (kg)", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _limitCargo = new() { Text = "Limit FS Airlines' own cargo to (kg), packages are separate", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly NumericUpDown _limitCargoValue = new() { Minimum = 0, Maximum = 200000, Increment = 500, Width = 100, Enabled = false, AccessibleName = "Cargo limit in kilograms" };
     private List<FsaCharterAircraft> _charterList = new();
     private List<string> _charterTypes = new();
@@ -1216,6 +1216,7 @@ public sealed partial class FsAirlinesForm : Form
         col.Controls.Add(c1); col.Controls.Add(c2); col.Controls.Add(c3); col.Controls.Add(c4);
         _limitPax.CheckedChanged += (_, _) => _limitPaxValue.Enabled = _limitPax.Checked;
         _limitCargo.CheckedChanged += (_, _) => _limitCargoValue.Enabled = _limitCargo.Checked;
+        _charterAircraft.SelectedIndexChanged += async (_, _) => await SafelyAsync(ShowCharterCargoSpaceAsync);
         _charterDest.TextChanged += (_, _) =>
         {
             string icao = _charterDest.Text.Trim();
@@ -1606,6 +1607,29 @@ public sealed partial class FsAirlinesForm : Form
         await LoadCharterAircraftAsync(speak: true);
         _charterAircraft.Focus();
         return _charterList.Count > 0;
+    }
+
+    /// <summary>
+    /// With an aircraft chosen and the cargo limit not in use, the cargo box shows the most FS Airlines can load on
+    /// that type (its cargo space), so a pilot who ticks the limit starts at the top and steps down instead of from 0.
+    /// A limit already ticked (the pilot's, or the SimBrief plan's) is left alone. The box's name says the maximum.
+    /// </summary>
+    private async Task ShowCharterCargoSpaceAsync()
+    {
+        int i = _charterAircraft.SelectedIndex;
+        if (i < 0 || i >= _charterList.Count) return;
+        int id = _charterList[i].Id;
+        var full = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == id);
+        double? space = full != null ? await _svc.TypeCargoSpaceAsync(full.TypeId) : null;
+        if (IsDisposed || _charterAircraft.SelectedIndex != i) return;   // another aircraft chosen meanwhile
+        if (space is not double kg)
+        {
+            _limitCargoValue.AccessibleName = "Cargo limit in kilograms";
+            return;
+        }
+        decimal max = Math.Clamp((decimal)Math.Floor(kg), _limitCargoValue.Minimum, _limitCargoValue.Maximum);
+        _limitCargoValue.AccessibleName = FormattableString.Invariant($"Cargo limit in kilograms, this aircraft takes up to {max:N0}");
+        if (!_limitCargo.Checked) _limitCargoValue.Value = max;
     }
 
     private async Task BookCharterAsync()
