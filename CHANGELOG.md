@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.6 - 5 December 2026
+- Landing: the app no longer announces your touchdown rate as a penalty. FS Airlines lists the landing rate under its penalties and events on every landing, and when the screen read of that line came out slightly wrong the app spoke it as "FS Airlines penalty", even after a gentle landing. It is a record, not a penalty, and costs nothing. A real hard landing is still announced.
+- The log now records the exact words of each penalty read from the FS Airlines window, so a wrong announcement can be traced.
+
 ## 1.28.5 - 5 December 2026
 - Packages before booking: the room is now worked out from the seats the aircraft has today, read from its own page, so a change of seat layout is picked up at once. The airline's flight log, which remembers the most an aircraft ever carried, is used only when the page cannot be read.
 

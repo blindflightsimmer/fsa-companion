@@ -1082,7 +1082,12 @@ public sealed partial class FsAirlinesService : IDisposable
         var page = await ReadPageAsync(5000);
         if (page == null || !page.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase)) return;
         foreach (var p in FsaInFlight.PenaltiesFromPage(page))
-            if (_penaltiesSpoken.Add(p)) Say($"FS Airlines penalty: {p}.");
+            if (_penaltiesSpoken.Add(p))
+            {
+                // the words spoken are logged: without them a wrongly spoken line cannot be traced afterwards
+                Log.Info("fsairlines", $"penalty read from the client's Flying page and spoken: \"{p}\"");
+                Say($"FS Airlines penalty: {p}.");
+            }
         ApplyPolicyPenalties(FsaInFlight.PenaltiesFromPage(page));
     }
 

@@ -223,6 +223,35 @@ public class FsaInFlightTests
         Assert.False(FsaInFlight.IsRecordedEvent("Landing lights off below FL100"));
     }
 
+    [Theory]
+    [InlineData("Landing V5: -309", -309)]
+    [InlineData("Landlng VS: -309", -309)]
+    [InlineData("Landing US -309", -309)]
+    [InlineData("· Landing VS: —309", -309)]
+    [InlineData("- Landing VS: -282", -282)]
+    [InlineData("Landing V S: -3O9", -309)]
+    [InlineData("Landing: -309", -309)]
+    public void A_misread_landing_vs_line_is_still_a_record(string read, int rate)
+    {
+        var page = new FsaPage("Flying", Array.Empty<string>(), new[]
+        {
+            new FsaLine("Penalties/Events:", 288, 300, "Penalties/Events"),
+            new FsaLine(read, 306, 318, read),
+        }, Array.Empty<FsaPageControl>());
+        Assert.Empty(FsaInFlight.PenaltiesFromPage(page));
+        Assert.Equal(rate, FsaInFlight.LandingVsFromPage(page));
+    }
+
+    [Theory]
+    [InlineData("Hard landing")]
+    [InlineData("Very hard landing")]
+    [InlineData("Landing lights off below FL100")]
+    [InlineData("Exceeded maximum landing weight")]
+    [InlineData("Low altitude")]
+    [InlineData("Overspeed taxi")]
+    public void Real_penalties_are_not_taken_for_the_landing_record(string penalty) =>
+        Assert.False(FsaInFlight.IsRecordedEvent(penalty));
+
     [Fact]
     public void An_empty_penalty_list_and_figures_run_into_it_are_not_penalties()
     {
