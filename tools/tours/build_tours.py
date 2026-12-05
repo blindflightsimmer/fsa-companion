@@ -10,6 +10,11 @@ Every airport must be in the navigation database, have an ILS and a runway long 
 every leg must be within what the class flies. An airport that fails is left out of its tour (reported), a tour left
 with fewer than three legs or with a leg too long is left out whole (reported). So a pilot never meets a tour stop
 without an ILS, whether or not their own copy of the app has a navigation database.
+
+The ILS must be an ordinary one: a glidepath of 2 to 4 degrees that leads to the runway. A steeper one (London City,
+Chambery, Lugano) or one in DIFFICULT (Innsbruck's localizer ends in a visual turn; Eagle's is an LDA) does not count,
+because most pilots of this app fly by ear. Only a tour of kind Skill may keep such an airport: it is then listed in
+the tour's "hard" field, the app says so, and the app never features that tour.
 """
 import argparse
 import collections
@@ -32,6 +37,13 @@ CLASSES = {
     "wide": (8000, 8300, 150),
     "a380": (9000, 8300, 150),
     "any": (6000, 3100, 60),
+}
+# glidepath, in degrees, of an ILS that counts as an ordinary one
+GS_MIN, GS_MAX = 2.0, 4.0
+# airports whose "ILS" in the navigation database does not lead to the runway, whatever its angle: checked by hand
+DIFFICULT = {
+    "LOWI": "the localizer approach ends in a visual turn to the runway",
+    "KEGE": "the approach is an offset LDA into a valley",
 }
 KINDS = ["Geography", "World", "Aircraft", "Real world", "Historic", "Skill", "Seasonal", "Fun", "Airline"]
 
@@ -66,14 +78,15 @@ def nm(a, b):
 
 
 def load_airports(db):
-    """Airports with a runway of 3,500 ft or more. "ils" counts the ILS transmitters with a glideslope (a localizer
-    alone or an LDA is not an ILS) standing at the airport: by
+    """Airports with a runway of 3,500 ft or more. "ils" counts the ordinary ILS transmitters (a glidepath of GS_MIN
+    to GS_MAX degrees; a localizer alone or an LDA is not an ILS) and "steep" the others with a glidepath, standing at
+    the airport: by
     position (within about 3 nm), not by the database's own airport link or its per-airport count, because both are
     empty for an airport that an add-on scenery replaced (KATL, VIDP, LIRF and KSFO all read "no ILS" by the count)."""
     con = sqlite3.connect(db)
     grid = collections.defaultdict(list)
-    for lat, lon in con.execute("SELECT laty, lonx FROM ils WHERE laty IS NOT NULL AND lonx IS NOT NULL AND gs_pitch IS NOT NULL AND gs_pitch > 0"):
-        grid[(round(lat * 10), round(lon * 10))].append((lat, lon))
+    for lat, lon, gs in con.execute("SELECT laty, lonx, gs_pitch FROM ils WHERE laty IS NOT NULL AND lonx IS NOT NULL AND gs_pitch IS NOT NULL AND gs_pitch > 0"):
+        grid[(round(lat * 10), round(lon * 10))].append((lat, lon, gs))
     out = {}
     for ident, icao, name, rwy, lat, lon in con.execute(
             "SELECT ident, icao, name, longest_runway_length, laty, lonx FROM airport "
@@ -82,10 +95,11 @@ def load_airports(db):
         if len(code) != 4:
             continue
         ky, kx = round(lat * 10), round(lon * 10)
-        ils = sum(1 for dy in (-1, 0, 1) for dx in (-1, 0, 1) for p in grid.get((ky + dy, kx + dx), ())
-                  if nm((lat, lon), p) <= 3.0)
-        if code not in out or ils > out[code]["ils"]:
-            out[code] = {"name": name or code, "rwy": rwy or 0, "ils": ils, "pos": (lat, lon)}
+        near = [p for dy in (-1, 0, 1) for dx in (-1, 0, 1) for p in grid.get((ky + dy, kx + dx), ())
+                if nm((lat, lon), p[:2]) <= 3.0]
+        ils = sum(1 for p in near if GS_MIN <= p[2] <= GS_MAX)
+        if code not in out or (ils, len(near)) > (out[code]["ils"], out[code]["ils"] + out[code]["steep"]):
+            out[code] = {"name": name or code, "rwy": rwy or 0, "ils": ils, "steep": len(near) - ils, "pos": (lat, lon)}
     return out
 
 
@@ -119,14 +133,22 @@ def build(defs, ap, report):
     tours, seen = [], set()
     for d in defs:
         rwy_min, leg_max, leg_min = CLASSES[d["class"]]
-        codes, dropped = [], []
+        codes, dropped, hard = [], [], []
+        skill = d["kind"] == "Skill"
         for c in d["airports"]:
             a = ap.get(c)
             why = None
             if a is None:
                 why = "not in the navigation database"
-            elif a["ils"] <= 0:
+            elif a["ils"] + a["steep"] <= 0:
                 why = "no ILS"
+            elif c in DIFFICULT or a["ils"] <= 0:
+                # an ILS in name only: kept in a Skill tour (and said), left out of every other
+                if skill:
+                    if c not in hard:
+                        hard.append(c)
+                else:
+                    why = DIFFICULT.get(c, "its only ILS is steeper than %g degrees" % GS_MAX)
             elif a["rwy"] < rwy_min:
                 why = f"longest runway {a['rwy']} ft, class needs {rwy_min}"
             # two stops closer together than the class flies are one stop: the first written is kept
@@ -173,6 +195,9 @@ def build(defs, ap, report):
             t["cargo"] = True
         if d["months"]:
             t["months"] = d["months"]
+        hard = [c for c in hard if c in path]
+        if hard:
+            t["hard"] = hard
         tours.append(t)
     return tours
 
@@ -243,7 +268,7 @@ def schedule_defs(schedule, ap):
         pairs[(d, a)] += 1
         country[d] = r.get("dep_country") or ""
         country[a] = r.get("arr_country") or ""
-    ok = lambda c: c in ap and ap[c]["ils"] > 0 and ap[c]["rwy"] >= 6000
+    ok = lambda c: c in ap and ap[c]["ils"] > 0 and c not in DIFFICULT and ap[c]["rwy"] >= 6000
     defs = []
     by_country = collections.defaultdict(list)
     for c, n in deps.most_common():

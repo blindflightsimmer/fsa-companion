@@ -52,6 +52,10 @@ public sealed class FsaAcarsLog
     public List<string> OceanicSent { get; set; } = new();
     /// <summary>The oceanic waypoint the next position report is for (index into the leg's points).</summary>
     public int OceanicNextPoint { get; set; }
+    /// <summary>The plan's step climbs already dealt with (a message sent, or passed with nothing to say).</summary>
+    public List<string> StepClimbsDone { get; set; } = new();
+    /// <summary>Minutes spent in holding patterns so far this flight.</summary>
+    public int HoldMinutes { get; set; }
 
     public static FsaAcarsLog For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 

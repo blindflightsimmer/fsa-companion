@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated": "2026-12-04",
+ "generated": "2026-12-05",
  "tours": [
   {
    "id": "nordic-capitals",
@@ -174,11 +174,10 @@
     "LIPZ",
     "LOWW",
     "LOWS",
-    "LOWI",
     "LSZH",
     "LFLL"
    ],
-   "nm": 1049,
+   "nm": 1042,
    "months": [
     12,
     1,
@@ -1569,13 +1568,12 @@
    "blurb": "Short city pairs in the quiet one.",
    "airports": [
     "LSZH",
-    "EGLC",
     "EHAM",
     "LSGG",
     "EDDB",
     "LSZH"
    ],
-   "nm": 1778,
+   "nm": 1512,
    "types": [
     "BCS"
    ]
@@ -1613,13 +1611,12 @@
    "blurb": "Short and slow across the mountains.",
    "airports": [
     "LSZH",
-    "LOWI",
     "LOWS",
     "LOWK",
     "LIPZ",
     "LSZH"
    ],
-   "nm": 580,
+   "nm": 573,
    "types": [
     "AT7",
     "DH8"
@@ -2101,7 +2098,11 @@
     "EGNS",
     "EGLC"
    ],
-   "nm": 1821
+   "nm": 1821,
+   "hard": [
+    "EGLC",
+    "LSZA"
+   ]
   },
   {
    "id": "crosswind-coast",
@@ -2146,7 +2147,10 @@
     "KSLC",
     "KDEN"
    ],
-   "nm": 1577
+   "nm": 1577,
+   "hard": [
+    "KEGE"
+   ]
   },
   {
    "id": "winter-ops",
@@ -2246,15 +2250,16 @@
    "kind": "Seasonal",
    "region": "Europe",
    "class": "narrow",
-   "blurb": "The Saturday ski charters.",
+   "blurb": "The Saturday ski charters, to the gateways with a proper ILS.",
    "airports": [
     "EGKK",
-    "LFLB",
-    "LOWI",
+    "LSGG",
+    "LIMF",
     "LOWS",
+    "LFLL",
     "EGKK"
    ],
-   "nm": 1282,
+   "nm": 1482,
    "months": [
     12,
     1,

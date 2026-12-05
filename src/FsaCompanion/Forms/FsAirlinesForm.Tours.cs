@@ -35,6 +35,10 @@ public sealed partial class FsAirlinesForm
     private DateTime _toursReadAt = DateTime.MinValue;
     private int _tourDetailVersion;
     private bool _tourFilling;
+    /// <summary>The list is being refilled: its selection moving is not the pilot choosing a tour (one detail render at the end).</summary>
+    private bool _tourApplying;
+    /// <summary>Waits for the filter boxes to rest before the list is refilled (see <see cref="TourFilterChanged"/>).</summary>
+    private readonly System.Windows.Forms.Timer _tourFilterTimer = new() { Interval = 350 };
 
     private const int TourShowFeatured = 0, TourShowMine = 1, TourShowAll = 2, TourShowCompleted = 3, TourShowOthers = 4;
     private static readonly string[] TourAircraftKeys = { "", "regional", "narrow", "wide", "a380", "type", "cargo" };
@@ -78,19 +82,33 @@ public sealed partial class FsAirlinesForm
         _tourRegion.Items.Add("Any region"); _tourRegion.SelectedIndex = 0;
         _tourFilling = false;
 
-        EventHandler changed = (_, _) => { if (!_tourFilling) ApplyTourFilter(); };
+        EventHandler changed = (_, _) => { if (!_tourFilling) TourFilterChanged(); };
+        _tourFilterTimer.Tick += (_, _) => { _tourFilterTimer.Stop(); if (!IsDisposed) ApplyTourFilter(); };
+        Disposed += (_, _) => _tourFilterTimer.Dispose();
         _tourShow.SelectedIndexChanged += changed;
         _tourKind.SelectedIndexChanged += changed;
         _tourRegion.SelectedIndexChanged += changed;
         _tourLength.SelectedIndexChanged += changed;
         _tourAircraft.SelectedIndexChanged += changed;
         _tourSearch.TextChanged += changed;
-        _tourList.SelectedIndexChanged += (_, _) => { UpdateTourButtons(); _ = SafelyAsync(RenderTourDetailAsync); };
+        _tourList.SelectedIndexChanged += (_, _) => { if (_tourApplying) return; UpdateTourButtons(); _ = SafelyAsync(RenderTourDetailAsync); };
         _tourList.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; _tourDetail.Focus(); } };
         _tourJoin.Click += async (_, _) => await SafelyAsync(JoinOrLeaveTourAsync);
         _tourFly.Click += async (_, _) => await SafelyAsync(() => OnceAsync("tour-fly", false, async () => { await FlyNextTourLegAsync(); return true; }));
         refresh.Click += async (_, _) => await SafelyAsync(() => LoadToursAsync(refresh: true));
         return page;
+    }
+
+    /// <summary>
+    /// A filter box changed. The list is refilled a moment later, not inside the box's own change: refilling 170 rows
+    /// at once sent the screen reader hundreds of list events in the middle of the box's own value change, so the first
+    /// arrow press in Show seemed to hang and the new choice was never read (reported 5 December 2026). Waiting also
+    /// means holding an arrow key, or typing in Search, refills the list once, when the pilot stops.
+    /// </summary>
+    private void TourFilterChanged()
+    {
+        _tourFilterTimer.Stop();
+        _tourFilterTimer.Start();
     }
 
     private FsaTour? SelectedTour() =>
@@ -153,6 +171,7 @@ public sealed partial class FsAirlinesForm
     private void ApplyTourFilter(bool keepSelection = false, string? keepId = null)
     {
         if (!_toursLoaded) return;
+        _tourFilterTimer.Stop();
         keepId ??= keepSelection || _tourList.SelectedIndex >= 0 ? SelectedTour()?.Id : null;
         var state = _svc.TourState;
         var now = DateTime.UtcNow;
@@ -184,14 +203,35 @@ public sealed partial class FsAirlinesForm
                 TourShowOthers => "No other pilot is seen on a tour in the airline's logbook.",
                 _ => "No tour matches these filters.",
             });
-        _tourList.SetLines(lines);
-        _tourList.AccessibleName = $"Tours, {_toursShown.Count}";
         int i = keepId == null ? -1 : _toursShown.FindIndex(t => t.Id.Equals(keepId, StringComparison.OrdinalIgnoreCase));
-        if (_tourList.Items.Count > 0) _tourList.SelectedIndex = i >= 0 ? i : 0;
+        _tourApplying = true;
+        try
+        {
+            // a different set of tours is put in whole (one reset, then the rows): rewriting it row by row is two list
+            // changes a row. The same set with a changed line or two (after a flight) is still updated in place, so a
+            // pilot reading the list keeps their place.
+            bool sameSet = _tourList.Items.Count == lines.Count && _tourList.Focused;
+            if (sameSet) _tourList.SetLines(lines);
+            else if (!lines.SequenceEqual(_tourList.Items.Cast<object>().Select(o => o?.ToString() ?? "")))
+            {
+                _tourList.BeginUpdate();
+                try { _tourList.Items.Clear(); _tourList.Items.AddRange(lines.Cast<object>().ToArray()); }
+                finally { _tourList.EndUpdate(); }
+            }
+            string listName = $"Tours, {_toursShown.Count}";
+            if (_tourList.AccessibleName != listName) _tourList.AccessibleName = listName;
+            if (_tourList.Items.Count > 0)
+            {
+                int want = i >= 0 ? i : 0;
+                if (_tourList.SelectedIndex != want) _tourList.SelectedIndex = want;
+            }
+        }
+        finally { _tourApplying = false; }
         int mine = state.Tours.Count(e => e.Active);
-        _tourStatus.Text = $"{_toursShown.Count} tour{(_toursShown.Count == 1 ? "" : "s")} shown of {_toursAll.Count}." +
-                           (mine > 0 ? $" You are on {mine}." : "") +
-                           (_toursFeatured.Count > 0 ? $" Tour of the month: {_toursFeatured[0].Name}." : "");
+        string status = $"{_toursShown.Count} tour{(_toursShown.Count == 1 ? "" : "s")} shown of {_toursAll.Count}." +
+                        (mine > 0 ? $" You are on {mine}." : "") +
+                        (_toursFeatured.Count > 0 ? $" Tour of the month: {_toursFeatured[0].Name}." : "");
+        if (_tourStatus.Text != status) _tourStatus.Text = status;
         UpdateTourButtons();
         _ = SafelyAsync(RenderTourDetailAsync);
     }
@@ -210,7 +250,8 @@ public sealed partial class FsAirlinesForm
         string others = flying == 0 ? "" : flying == 1 ? ", 1 other pilot flying it" : $", {flying} other pilots flying it";
         string month = _toursFeatured.Count > 0 && _toursFeatured[0].Id == t.Id ? ", tour of the month" : _toursFeatured.Any(f => f.Id == t.Id) && _tourShow.SelectedIndex != TourShowFeatured ? ", featured" : "";
         var shown = e is { Active: true } ? e.Tour : t;
-        return FormattableString.Invariant($"{shown.Name}{month}, {shown.Kind}, {shown.Region}, {FsaTours.FlightsWords(shown.Legs)}, {shown.Nm:N0} nautical miles, {shown.AircraftWords()}{mine}{others}");
+        string hard = shown.HasHardApproach ? ", with hard approaches" : "";
+        return FormattableString.Invariant($"{shown.Name}{month}, {shown.Kind}, {shown.Region}, {FsaTours.FlightsWords(shown.Legs)}, {shown.Nm:N0} nautical miles, {shown.AircraftWords()}{hard}{mine}{others}");
     }
 
     private void UpdateTourButtons()
@@ -246,7 +287,7 @@ public sealed partial class FsAirlinesForm
         var lines = new List<string> { t.Blurb.Length > 0 ? t.Blurb : t.Name };
         string typed = t.Types is { Length: > 0 } ? $" Only flights in the {FsaTours.TypeWords(t.Types)} count." : "";
         string cargo = t.Cargo ? " A cargo tour: load packages where there are any." : "";
-        lines.Add(FormattableString.Invariant($"{FsaTours.FlightsWords(t.Legs)}, {t.Nm:N0} nautical miles in all, {t.AircraftWords()}.{typed}{cargo} Every airport has an ILS."));
+        lines.Add(FormattableString.Invariant($"{FsaTours.FlightsWords(t.Legs)}, {t.Nm:N0} nautical miles in all, {t.AircraftWords()}.{typed}{cargo} {(t.HasHardApproach ? "Every airport has an ILS, but this is a skill tour: " + FsaTours.HardWords(t.Hard!.Select(a => names[a]).ToList()) : "Every airport has an ILS.")}"));
         int done = entry?.LegsDone ?? 0;
         if (entry is { Active: true })
         {
@@ -263,7 +304,8 @@ public sealed partial class FsAirlinesForm
             var scheduled = _tourRoutes?.Where(r => Same(r.Dep, dep) && Same(r.Arr, arr)).Select(r => r.Number).Distinct().Take(3).ToList();
             string how = scheduled == null ? "" : scheduled.Count > 0 ? $", scheduled as {string.Join(", ", scheduled)}" : ", no scheduled flight: a charter, or add it to the schedule";
             string state = entry is { Active: true } ? (i < done ? ", flown" : i == done ? ", your next flight" : "") : "";
-            lines.Add($"Leg {i + 1}: {names[dep]} to {names[arr]}{nm}{how}{state}");
+            string hardLeg = t.Hard != null && t.Hard.Contains(arr, StringComparer.OrdinalIgnoreCase) ? ", a hard approach" : "";
+            lines.Add($"Leg {i + 1}: {names[dep]} to {names[arr]}{nm}{hardLeg}{how}{state}");
         }
         var others = _tourBoard.Where(b => b.Tour.Id == chosen.Id).OrderByDescending(b => b.Progress.LastLegUtc).ToList();
         var flying = others.Where(b => FsaTours.StillFlying(b, now)).ToList();

@@ -7,7 +7,8 @@ namespace FsaCompanion.Services;
 
 /// <summary>
 /// One tour: airports flown in order, one flight between each two. Built by tools/tours/build_tours.py, which checks
-/// every stop for an ILS and a runway long enough for the tour's aircraft class (data/tours.json).
+/// every stop for an ordinary ILS (a glidepath of 2 to 4 degrees that leads to the runway) and a runway long enough
+/// for the tour's aircraft class (data/tours.json). Only a Skill tour may keep a harder airport, named in <see cref="Hard"/>.
 /// </summary>
 public sealed class FsaTour
 {
@@ -26,6 +27,10 @@ public sealed class FsaTour
     public bool Cargo { get; set; }
     /// <summary>The months it is in season (1 to 12), for the featured list. Null: all year.</summary>
     public int[]? Months { get; set; }
+    /// <summary>The stops whose approach is a hard one (a steep ILS such as London City's, or one that ends in a visual
+    /// turn such as Innsbruck's). Only a Skill tour has any; such a tour is said to be one and is never featured. Null: none.</summary>
+    public string[]? Hard { get; set; }
+    [JsonIgnore] public bool HasHardApproach => Hard is { Length: > 0 };
 
     [JsonIgnore] public int Legs => Math.Max(0, Airports.Length - 1);
     [JsonIgnore] public bool Usable => Id.Length > 0 && Name.Length > 0 && Legs >= 2 && Airports.All(a => a.Length == 4);
@@ -185,6 +190,8 @@ public static class FsaTours
                 // a blank type would fit every aircraft
                 t.Types = t.Types?.Select(x => (x ?? "").Trim()).Where(x => x.Length > 0).ToArray();
                 if (t.Types is { Length: 0 }) t.Types = null;
+                t.Hard = t.Hard?.Select(x => (x ?? "").Trim().ToUpperInvariant()).Where(x => x.Length == 4 && t.Airports.Contains(x)).Distinct().ToArray();
+                if (t.Hard is { Length: 0 }) t.Hard = null;
                 // no flight from an airport to itself
                 bool sound = t.Usable && Enumerable.Range(0, t.Legs).All(i => t.Airports[i] != t.Airports[i + 1]);
                 if (sound && seen.Add(t.Id)) list.Add(t);
@@ -219,6 +226,7 @@ public static class FsaTours
     {
         Id = t.Id, Name = t.Name, Kind = t.Kind, Region = t.Region, Class = t.Class, Blurb = t.Blurb,
         Airports = t.Airports.ToArray(), Nm = t.Nm, Types = t.Types?.ToArray(), Cargo = t.Cargo, Months = t.Months?.ToArray(),
+        Hard = t.Hard?.ToArray(),
     };
 
     /// <summary>"A350", "777", "A320 family": the type codes' beginnings in words.</summary>
@@ -383,14 +391,15 @@ public static class FsaTours
     /// <summary>
     /// This month's featured tours: the same for every pilot (worked out from the month alone, nothing shared), a
     /// different set each month, tours in season first, no two of one kind until every kind is used, and a mix of
-    /// lengths. The first is the tour of the month.
+    /// lengths. The first is the tour of the month. A tour with a hard approach (<see cref="FsaTour.Hard"/>) is never
+    /// featured: it is there for the pilot who looks for it.
     /// </summary>
     public static List<FsaTour> Featured(IReadOnlyList<FsaTour> tours, DateTime month, int count = FeaturedCount)
     {
         int seed = month.Year * 12 + month.Month;
         // a fixed shuffle for the month: by a hash of the tour's id with the month, not by the list's order, so adding
         // a tour to the catalogue does not reshuffle the month for everyone
-        var order = tours.OrderBy(t => Hash(t.Id, seed)).ThenBy(t => t.Id, StringComparer.Ordinal).ToList();
+        var order = tours.Where(t => !t.HasHardApproach).OrderBy(t => Hash(t.Id, seed)).ThenBy(t => t.Id, StringComparer.Ordinal).ToList();
         var inSeason = order.Where(t => t.Months is { Length: > 0 } && t.Months.Contains(month.Month)).ToList();
         var allYear = order.Where(t => t.Months is not { Length: > 0 }).ToList();
         var picked = new List<FsaTour>();
@@ -443,6 +452,21 @@ public static class FsaTours
             words.All(w => Contains(t.Name, w) || Contains(t.Blurb, w) || Contains(t.Kind, w) || Contains(t.Region, w) ||
                            t.Airports.Any(a => a.Equals(w, StringComparison.OrdinalIgnoreCase)) ||
                            (t.Types != null && Contains(TypeWords(t.Types), w)))).ToList();
+    }
+
+    /// <summary>"the approach at Innsbruck is a hard one (a steep ILS, or one that ends in a visual turn)."</summary>
+    public static string HardWords(IReadOnlyList<string> airportNames)
+    {
+        string list = airportNames.Count switch
+        {
+            0 => "",
+            1 => airportNames[0],
+            2 => airportNames[0] + " and " + airportNames[1],
+            _ => string.Join(", ", airportNames.Take(airportNames.Count - 1)) + " and " + airportNames[^1],
+        };
+        return airportNames.Count == 1
+            ? $"the approach at {list} is a hard one (a steep ILS, or one that ends in a visual turn)."
+            : $"the approaches at {list} are hard ones (a steep ILS, or one that ends in a visual turn).";
     }
 
     public static string FlightsWords(int n) => n == 1 ? "1 flight" : $"{n} flights";

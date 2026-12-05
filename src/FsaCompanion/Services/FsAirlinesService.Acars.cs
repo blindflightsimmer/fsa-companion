@@ -43,6 +43,11 @@ public sealed partial class FsAirlinesService
     private readonly FsaCruiseDetector _cruise = new();
     private (string icao, double lat, double lon)? _acarsDestPos;
     private FsaFuelCheck? _acarsFuel;
+    private readonly FsaHoldDetector _hold = new();
+    private FsaHoldFuel? _holdFuel;
+    private bool _holdTold, _holdWarnedFive, _holdWarnedMinimum, _holdBusy;
+    private DateTime _holdLowUtc = DateTime.MinValue, _acarsStepCheckedUtc = DateTime.MinValue;
+    private (SimBriefPlan plan, List<FsaStepClimbPoint> points)? _stepClimbs;
     private static string AcarsFile => Path.Combine(AppPaths.DataFolder, "acars.json");
 
     /// <summary>The flight's ACARS messages, newest first, without those the pilot deleted (empty without a flight).</summary>
@@ -64,6 +69,8 @@ public sealed partial class FsAirlinesService
         _acarsRunwaySeen = null;
         _acarsVatsimMisses = 0;
         _acarsVatsimCheckedUtc = DateTime.MinValue;
+        ResetHold();
+        _stepClimbs = null;
         SaveAcars();
         if (_acars != null) _ = UplinkDepartureAsync(_acars);
     }
@@ -222,6 +229,8 @@ public sealed partial class FsAirlinesService
             _ = UplinkArrivalAsync(dest);
         }
 
+        StepHold(f, b, dest, toGo);
+        if ((DateTime.UtcNow - _acarsStepCheckedUtc).TotalSeconds >= 20) { _acarsStepCheckedUtc = DateTime.UtcNow; StepStepClimb(f, b, dest, toGo); }
         if ((DateTime.UtcNow - _acarsFuelCheckedUtc).TotalSeconds >= 10) { _acarsFuelCheckedUtc = DateTime.UtcNow; StepFuelChecks(f, b, dest, toGo); }
         if (!_acarsAtisBusy && (DateTime.UtcNow - _acarsAtisCheckedUtc).TotalSeconds >= 30) { _acarsAtisCheckedUtc = DateTime.UtcNow; _ = WatchAtisAsync(f, b, dest); }
         if (!_acarsRunwayBusy && f.OnGround < 0.5 && (_cruise.CruiseReached || _cruise.Descending) && toGo <= RunwayWatchNm && toGo >= RunwayWatchEndNm
@@ -580,6 +589,182 @@ public sealed partial class FsAirlinesService
         if (fuel.warning != null) Say(fuel.warning);   // acted on now: spoken in full, and kept
         else AcarsNotify("fuel check");
     }
+
+    // ---------------- step climbs ----------------
+
+    /// <summary>The SimBrief plan when it is for this flight and the flight still goes where it was planned to.</summary>
+    private SimBriefPlan? PlanInForce(FsaBookedFlight b, string dest) =>
+        _acarsPlan is { } p && Same(dest, b.Arr) && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr) ? p : null;
+
+    /// <summary>
+    /// In cruise, every 20 seconds: a step climb of the plan that is coming up, as a message with the level. Only the
+    /// climbs <see cref="FsaStepClimb"/> takes for real ones (higher than the flight has been, and held), once each,
+    /// never in a hold, never after a diversion, and not when the aircraft is already at that level.
+    /// </summary>
+    private void StepStepClimb(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest, double toGo)
+    {
+        if (_acars is not { } log || !_cruise.InCruise || f.OnGround > 0.5 || _hold.Holding) return;
+        if (PlanInForce(b, dest) is not { Navlog.Count: >= 2 } plan || DestPosition(dest) is not { } pos) return;
+        if (_stepClimbs is not { } kept || !ReferenceEquals(kept.plan, plan))
+        {
+            var found = FsaStepClimb.Find(plan.Navlog, pos.lat, pos.lon);
+            _stepClimbs = kept = (plan, found);
+            Log.Info("acars", found.Count == 0 ? "step climbs: none in the plan worth a message"
+                : "step climbs: " + string.Join(", ", found.Select(x => $"{x.Key} at {x.ToGoNm:0} nm to go")));
+        }
+        var due = FsaStepClimb.Due(kept.points, log.StepClimbsDone, toGo, f.PressureAltitudeFt);
+        if (due.Point is not { } p) return;
+        log.StepClimbsDone.Add(p.Key);
+        SaveAcars();
+        if (!due.Send) { Log.Info("acars", $"step climb {p.Key}: nothing said (already at the level, or well past the waypoint)"); return; }
+        double ahead = toGo > p.ToGoNm ? FsaFuelCheck.Nm(f.Latitude, f.Longitude, p.Lat, p.Lon) : 0;
+        Acars(FsaAcars.Report("step-climb", "Step climb", FsaStepClimb.Lines(p, ahead, f.PressureAltitudeFt, _acarsNetwork != null), DateTime.UtcNow),
+            $"step climb ahead, {FsaStepClimb.Level(p.ToFt)}", repeat: true);
+    }
+
+    // ---------------- holding ----------------
+
+    private void ResetHold()
+    {
+        _hold.Reset();
+        _holdFuel = null;
+        _holdTold = _holdWarnedFive = _holdWarnedMinimum = false;
+        _holdLowUtc = DateTime.MinValue;
+    }
+
+    /// <summary>
+    /// Every frame in flight: the holding pattern watch (<see cref="FsaHoldDetector"/>). Nothing is looked for on
+    /// the ground, below 2,500 feet above it, in the 10 minutes after being that low (the departure, and the circuit
+    /// after a go-around), under 120 knots, or during the take-off and landing hold on announcements. When a hold is
+    /// found: the holding fuel message. While in it: a spoken warning 5 minutes before the least fuel to leave with,
+    /// and at it.
+    /// </summary>
+    private void StepHold(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest, double toGo)
+    {
+        var now = DateTime.UtcNow;
+        bool air = f.OnGround < 0.5;
+        if (!air || f.AglFt < 2500) _holdLowUtc = now;
+        bool eligible = air && f.AglFt >= 2500 && f.GroundSpeedKts >= 120 && !_acarsPivotal && (now - _holdLowUtc).TotalMinutes >= 10;
+        // the simulator's own clock when it gives one: a pause is then no time, and a faster sim rate is still right
+        double clock = f.SimAbsoluteSeconds > 0 ? f.SimAbsoluteSeconds : (now - DateTime.UnixEpoch).TotalSeconds;
+        double track = f.GroundTrackTrueDeg != 0 ? f.GroundTrackTrueDeg : f.HeadingTrueDeg;
+        double fuelKg = f.FuelLbs * 0.45359237;
+        switch (_hold.Step(clock, f.Latitude, f.Longitude, track, f.GroundSpeedKts, fuelKg, eligible))
+        {
+            case FsaHoldEvent.Entered:
+                Log.Info("acars", $"hold: found {toGo:0} nm from {dest}, first lap {_hold.HeldSeconds:0} s");
+                if (!_holdBusy) _ = HoldFoundAsync(f, b, dest, toGo);
+                break;
+            case FsaHoldEvent.Left:
+                HoldLeft();
+                break;
+        }
+        if (!_hold.Holding || _holdFuel is not { SpareKg: > 0 } hf || fuelKg <= 0) return;
+        if (!_holdWarnedMinimum && fuelKg <= hf.MinimumKg)
+        {
+            _holdWarnedMinimum = _holdWarnedFive = true;
+            string name = AcarsAirportName(dest);
+            string text = $"Holding fuel used: {FsaWeight.Text(Math.Round(fuelKg / 10) * 10)} on board, the least for {name}, the alternate and the final reserve. Leave the hold for {name} now, or divert.";
+            Say(text);
+            Acars(FsaAcars.Report("hold-min", "Holding fuel used", SplitSentences(text), now), null, repeat: true);
+        }
+        else if (!_holdWarnedFive && hf.FlowKgH is double flow && flow > 0 && hf.Minutes is >= 10 && fuelKg <= hf.MinimumKg + flow * 5 / 60)
+        {
+            _holdWarnedFive = true;
+            Say($"About 5 minutes of holding fuel left. Leave the hold with no less than {FsaWeight.Text(hf.MinimumKg)} on board.");
+        }
+    }
+
+    /// <summary>The largest fuel flow the plan has in cruise, kg an hour (a hold burns no more than that); 0 when
+    /// the plan gives none.</summary>
+    private static double PlanCruiseFlow(SimBriefPlan plan) =>
+        plan.Navlog.Where(x => x.Stage == "CRZ" && x.FuelFlowKgH > 0).Select(x => x.FuelFlowKgH).DefaultIfEmpty(0).Max();
+
+    /// <summary>A hold was found: the holding fuel message, with the weather at the destination and the alternates.</summary>
+    private async Task HoldFoundAsync(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest, double toGo)
+    {
+        _holdBusy = true;
+        try
+        {
+            if (EnsureAcars() is not { } log) return;
+            var now = DateTime.UtcNow;
+            string destName = AcarsAirportName(dest);
+            int held = (int)Math.Round(_hold.HeldSeconds / 60);
+            double fuelKg = f.FuelLbs * 0.45359237;
+            var plan = PlanInForce(b, dest);
+            double? measured = _hold.BurnKgPerHour();
+            double? flow = FsaHoldFuelSums.Flow(measured, plan != null ? PlanCruiseFlow(plan) : 0);
+            FsaHoldFuel? sums = null;
+            if (plan is { Summary: { } sum, Navlog.Count: >= 2 } && DestPosition(dest) is { } pos)
+            {
+                _acarsFuel ??= new FsaFuelCheck(plan.Navlog, pos.lat, pos.lon, sum.LandingKg, sum.AlternateKg, sum.ReserveKg);
+                double planToDest = _acarsFuel.Usable ? Math.Max(0, _acarsFuel.PlannedAt(toGo).planKg - sum.LandingKg) : 0;
+                sums = FsaHoldFuelSums.Work(fuelKg, planToDest, toGo, f.GroundSpeedKts, sum.AlternateKg, sum.ReserveKg, flow);
+            }
+            // the weather: the destination's and the plan's alternates', in one request
+            var alternates = plan?.Alternates.Take(2).ToList() ?? new List<string>();
+            var weather = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            try { weather = new Dictionary<string, string?>(await PublicMetar.GetManyAsync(alternates.Prepend(dest)), StringComparer.OrdinalIgnoreCase); }
+            catch (Exception ex) { Log.Info("acars", $"hold weather: {ex.Message}"); }
+            if (!ReferenceEquals(log, _acars) || !_hold.Holding) return;   // another flight, or the hold is already over
+
+            List<string> lines;
+            string? altName = alternates.Count > 0 ? AcarsAirportName(alternates[0]) : null;
+            if (sums != null) lines = FsaHoldFuelSums.Lines(sums, destName, altName, held, toGo, now);
+            else
+                lines = FsaHoldFuelSums.NoPlanLines(destName, held, toGo, fuelKg, flow,
+                    !Same(dest, b.Arr) ? "You are diverting, so the plan's fuel figures no longer apply"
+                                       : "There is no SimBrief plan with fuel figures for this flight");
+            string Wx(string icao) => weather.TryGetValue(icao, out var m) && FsaWeatherCheck.Assess(m) is { } v
+                ? v.Summary + (v.Poor ? ". That is poor weather" : "") : "no weather report";
+            lines.Add($"Weather now at {destName}: {Wx(dest)}.");
+            foreach (var a in alternates)
+            {
+                string from = _airports()?.GetAirport(a) is { } ap
+                    ? $", {FsaFuelCheck.Nm(f.Latitude, f.Longitude, ap.Latitude, ap.Longitude):0} nautical miles from you" : "";
+                lines.Add($"Alternate {AcarsAirportName(a)}, {a}{from}: {Wx(a)}.");
+            }
+            if (alternates.Count > 0) lines.Add("For an airport's full weather, use Weather request under the ACARS list.");
+
+            _holdFuel = sums;
+            _holdTold = true;
+            _holdWarnedFive = _holdWarnedMinimum = false;
+            Log.Info("acars", sums == null ? "hold: no fuel sums (no plan in force)"
+                : $"hold: on board {sums.FuelOnBoardKg:0} kg, to destination {sums.ToDestinationKg:0}, alternate {sums.AlternateKg:0}, reserve {sums.ReserveKg:0}, minimum {sums.MinimumKg:0}, spare {sums.SpareKg:0}, flow {sums.FlowKgH:0} (measured {measured:0}), minutes {sums.Minutes}");
+            var msg = FsaAcars.Report("hold", "Holding fuel", lines, now);
+            if (sums != null && FsaHoldFuelSums.Urgent(sums))
+            {
+                // acted on now: spoken in full, and kept
+                _holdWarnedFive = true;
+                if (sums.SpareKg <= 0) _holdWarnedMinimum = true;
+                Acars(msg, null, repeat: true);
+                Say(sums.SpareKg <= 0 ? FsaHoldFuelSums.Warning(sums, destName) : FsaHoldFuelSums.ShortWarning(sums, destName));
+            }
+            else
+                Acars(msg, sums?.Minutes is int m ? $"holding fuel, about {m} minutes to spare" : sums != null ? "holding fuel" : "holding pattern detected", repeat: true);
+        }
+        catch (Exception ex) { Log.Warn("acars", $"hold: {ex.Message}"); }
+        finally { _holdBusy = false; }
+    }
+
+    private void HoldLeft()
+    {
+        int minutes = (int)Math.Round(_hold.LastHoldSeconds / 60);
+        Log.Info("acars", $"hold: left after about {minutes} minutes");
+        bool told = _holdTold;
+        _holdFuel = null;
+        _holdTold = _holdWarnedFive = _holdWarnedMinimum = false;
+        if (_acars is not { } log || minutes < 1) return;
+        log.HoldMinutes += minutes;
+        SaveAcars();
+        // a quiet note in the list, only when the pilot was told about the hold
+        if (told)
+            Acars(FsaAcars.Report("hold-left", "Hold left", new[] { $"You left the hold after about {minutes} minute{(minutes == 1 ? "" : "s")}." +
+                (log.HoldMinutes > minutes ? $" That makes about {log.HoldMinutes} minutes of holding on this flight." : "") }, DateTime.UtcNow), null, repeat: true);
+    }
+
+    /// <summary>Minutes spent in holding patterns this flight, for the reports and the debrief.</summary>
+    public int AcarsHoldMinutes => _acars?.HoldMinutes ?? 0;
 
     // ---------------- SIGMETs ----------------
 

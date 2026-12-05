@@ -4,7 +4,8 @@
 #   counts in; empty = any aircraft.
 # flags (space separated): loop (ends where it starts), ordered (keep this order; otherwise the shortest path from
 #   the first airport is worked out), cargo, months=12,1,2 (the months it is in season, for the featured list).
-# build_tours.py checks every airport (in the navigation database, an ILS, a runway long enough for the class) and
+# build_tours.py checks every airport (in the navigation database, an ordinary ILS, a runway long enough for the class;
+#   a steep or offset approach such as LOWI, EGLC or LFLB is kept only in a tour of kind Skill, and said) and
 # every leg (not longer than the class flies); what fails is reported and left out. Never edit data/tours.json by hand.
 
 # ---------------- Geography: capitals and regions ----------------
@@ -131,7 +132,7 @@ fog-bound | Low Visibility | Skill | Europe | narrow | | loop ordered months=10,
 
 # ---------------- Seasonal and fun ----------------
 winter-sun | Winter Sun | Seasonal | Europe | narrow | | ordered months=11,12,1,2 | Leave the cold behind. | EGKK LPFR LEMG GCLP GCTS GMAD
-ski-season | Ski Season | Seasonal | Europe | narrow | | loop ordered months=12,1,2,3 | The Saturday ski charters. | EGKK LFLB LFLS LSGG LOWI LOWS EGKK
+ski-season | Ski Season | Seasonal | Europe | narrow | | loop ordered months=12,1,2,3 | The Saturday ski charters, to the gateways with a proper ILS. | EGKK LSGG LIMF LOWS LFLL EGKK
 summer-islands | Summer Islands | Seasonal | Europe | narrow | | ordered months=6,7,8 | The Mediterranean holiday islands. | LEPA LEIB LIEO LICC LMML LGKR LGZA LGIR LGRP LCLK
 christmas-markets | Christmas Markets | Seasonal | Europe | narrow | | loop ordered months=11,12 | The great Christmas market cities. | EDDK EDDN EDDM LOWW LKPR EDDC EDDB LFST EDDK
 northern-lights | Northern Lights | Seasonal | Europe | narrow | | loop ordered months=10,11,12,1,2,3 | Chasing the aurora. | BIKF ENTC ENKR EFRO EFIV ESNQ BIKF

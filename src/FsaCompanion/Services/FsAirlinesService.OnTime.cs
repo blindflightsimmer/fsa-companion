@@ -167,6 +167,7 @@ public sealed partial class FsAirlinesService
         if (_touchdownFpm is int fpm) l.Add($"Touchdown: {Math.Abs(fpm)} feet per minute, as FS Airlines recorded it" + (Math.Abs(fpm) > 600 ? ", a hard landing." : "."));
         string? gates = FlightDebrief.GatesLine(Recorder.Samples);
         if (gates != null) l.Add(gates + " The debrief has the whole approach and landing.");
+        if (AcarsHoldMinutes >= 1) l.Add($"Holding: about {AcarsHoldMinutes} minute{(AcarsHoldMinutes == 1 ? "" : "s")} in holding patterns on this flight.");
         l.Add(_logPenalties.Count == 0 ? "Penalties so far: none." : "Penalties so far: " + string.Join(", ", _logPenalties) + ".");
         l.Add(AcarsFuelLine());
         var report = FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow);

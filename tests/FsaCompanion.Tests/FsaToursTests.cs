@@ -250,6 +250,39 @@ public class FsaToursTests
     }
 
     [Fact]
+    public void A_tour_with_a_hard_approach_is_never_featured_and_says_so()
+    {
+        // Innsbruck's "ILS" ends in a visual turn and London City's is 5.5 degrees: fine for a pilot who looks for
+        // them, wrong as the tour of the month for pilots who fly by ear (reported 5 December 2026)
+        var tours = FsAirlinesService.BuiltInTours();
+        var hard = tours.Where(t => t.HasHardApproach).ToList();
+        Assert.NotEmpty(hard);
+        Assert.All(hard, t => Assert.Equal("Skill", t.Kind));
+        Assert.All(hard, t => Assert.All(t.Hard!, a => Assert.Contains(a, t.Airports)));
+        for (int m = 1; m <= 24; m++)
+            Assert.DoesNotContain(FsaTours.Featured(tours, new DateTime(2026, 12, 1).AddMonths(m - 1)), t => t.HasHardApproach);
+        // the airports named in the report are in no ordinary tour any more
+        foreach (var code in new[] { "LOWI", "LFLB", "EGLC", "KEGE", "LSZA" })
+            Assert.DoesNotContain(tours, t => !t.HasHardApproach && t.Airports.Contains(code));
+        var ski = tours.Single(t => t.Id == "ski-season");
+        Assert.Contains("LOWS", ski.Airports);
+        Assert.False(ski.HasHardApproach);
+    }
+
+    [Fact]
+    public void Hard_airports_are_read_only_when_they_are_stops_of_the_tour_and_copied_with_it()
+    {
+        var t = FsaTours.Parse("""{"tours":[{"id":"s","name":"S","kind":"Skill","airports":["EGLC","LSZA","LIRQ","EGLC"],"hard":["eglc"," LSZA ","KJFK",""]}]}""").Single();
+        Assert.Equal(new[] { "EGLC", "LSZA" }, t.Hard);
+        Assert.Equal(t.Hard, FsaTours.Copy(t).Hard);
+        var none = FsaTours.Parse("""{"tours":[{"id":"n","name":"N","kind":"Skill","airports":["EGLL","EHAM","EDDF","EGLL"],"hard":["KJFK"]}]}""").Single();
+        Assert.Null(none.Hard);
+        Assert.False(none.HasHardApproach);
+        Assert.Equal("the approach at Innsbruck is a hard one (a steep ILS, or one that ends in a visual turn).", FsaTours.HardWords(new[] { "Innsbruck" }));
+        Assert.StartsWith("the approaches at London City, Lugano and Eagle are hard ones", FsaTours.HardWords(new[] { "London City", "Lugano", "Eagle" }));
+    }
+
+    [Fact]
     public void Filters_narrow_the_list()
     {
         var a350 = Tour("A350 Long Haul", "WSSS", "KEWR", "EGLL", "WSSS"); a350.Types = new[] { "A35" }; a350.Class = "wide"; a350.Kind = "Aircraft"; a350.Region = "World";
