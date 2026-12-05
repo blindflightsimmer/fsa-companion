@@ -25,6 +25,12 @@ public sealed partial class FsAirlinesForm
     /// the other kind's list a slow load has not replaced yet.</summary>
     private bool _flyNextListIsRealWorld;
     private bool RealWorldMode => _flyNextShow.SelectedIndex == 1;
+    /// <summary>Show: Challenging weather or Calm weather. The list then holds only flights to such destinations.</summary>
+    private WeatherAppeal WeatherMode => _flyNextShow.SelectedIndex switch { 2 => WeatherAppeal.Challenging, 3 => WeatherAppeal.Calm, _ => WeatherAppeal.Neither };
+    /// <summary>How long the mixed list waits for the weather before it is shown without it (the answer, when it
+    /// comes, is kept for the next look).</summary>
+    private static readonly TimeSpan FlyNextWeatherWait = TimeSpan.FromSeconds(4);
+    private const int FlyNextWeatherBatch = 35;
     private bool _flyNextLoaded, _flyNextBusy, _flyNextAgain;
 
     private bool FlyNextShown => _bookKind.SelectedIndex == WhereNextKind;
@@ -53,7 +59,7 @@ public sealed partial class FsAirlinesForm
         _flyNextLength.Items.AddRange(new object[] { "Any length", "Up to 2 hours", "2 to 5 hours", "Over 5 hours" });
         _flyNextLength.SelectedIndex = 0;
         _flyNextLength.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
-        _flyNextShow.Items.AddRange(new object[] { "All suggestions", "Real-world routes" });
+        _flyNextShow.Items.AddRange(new object[] { "All suggestions", "Real-world routes", "Challenging weather", "Calm weather" });
         _flyNextShow.SelectedIndex = 0;
         _flyNextShow.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
         _flyNextList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await FlySelectedSuggestionAsync(); } };
@@ -117,6 +123,19 @@ public sealed partial class FsAirlinesForm
             if (RealWorldMode)
             {
                 await ShowRealWorldListAsync(input, real != null, trainee == true, here);
+                return;
+            }
+            // the weather at the destinations (the public service, none of FS Airlines' allowance): its own list
+            // waits for it, the mixed list only a moment
+            var appeal = WeatherMode;
+            if (appeal != WeatherAppeal.Neither) _flyNextStatus.Text = "Reading the weather at the destinations...";
+            var weather = await FlyNextWeatherAsync(input, appeal != WeatherAppeal.Neither ? TimeSpan.FromSeconds(25) : FlyNextWeatherWait);
+            if (IsDisposed) return;
+            if (weather is { Reports: > 0 }) input = input with { WeatherAt = icao => weather.At.TryGetValue(icao.Trim(), out var w) ? w : null };
+            if (appeal != WeatherAppeal.Neither)
+            {
+                bool training = FsaTraining.Progress(history, routes, trainee).NeedsTraining;
+                await ShowWeatherListAsync(input, appeal, weather, training, here);
                 return;
             }
             var (options, lines) = await Task.Run(() =>
@@ -192,6 +211,85 @@ public sealed partial class FsAirlinesForm
         _flyNextStatus.Text = options.Count == 0 ? $"No real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()}."
             : $"{options.Count} real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()}, busiest first" +
               (noAircraft > 0 ? $"; {noAircraft} with no aircraft of the airline here, which Fly this one offers to move" : "") +
+              ". Pick one and press Fly this one, or Enter.";
+    }
+
+    /// <summary>The weather read for a look: each destination's judgement, how many were asked about and how many had a report.</summary>
+    private sealed record FlyNextWeatherRead(Dictionary<string, FlyNextWeather> At, int Asked, int Reports);
+
+    /// <summary>
+    /// The present weather at the destinations the suggestions choose from (FsaFlyNext.WeatherCandidates: the best
+    /// earners, capped), judged by FsaFlyNextWeather. From PublicMetar only, in batches (its answers are kept ten
+    /// minutes, so another look costs nothing; while it is down it is not asked). Null when it did not answer within
+    /// <paramref name="wait"/> or failed: the list is then shown without weather, never an error.
+    /// </summary>
+    private async Task<FlyNextWeatherRead?> FlyNextWeatherAsync(FlyNextInput input, TimeSpan wait)
+    {
+        try
+        {
+            var db = _svc.Airports;
+            var work = Task.Run(async () =>
+            {
+                var icaos = FsaFlyNext.WeatherCandidates(input);
+                var at = new Dictionary<string, FlyNextWeather>(StringComparer.OrdinalIgnoreCase);
+                foreach (var batch in icaos.Chunk(FlyNextWeatherBatch))
+                    foreach (var (icao, metar) in await PublicMetar.GetManyAsync(batch))
+                        if (FsaFlyNextWeather.Judge(metar, () => db?.GetRunways(icao)) is { } w) at[icao] = w;
+                return new FlyNextWeatherRead(at, icaos.Count, at.Count);
+            });
+            if (await Task.WhenAny(work, Task.Delay(wait)) != work)
+            {
+                _ = work.ContinueWith(t => Log.Info("flynext", "weather: " + t.Exception?.GetBaseException().Message), TaskContinuationOptions.OnlyOnFaulted);
+                Log.Info("flynext", "weather not in time: suggestions without it");
+                return null;
+            }
+            return await work;
+        }
+        catch (Exception ex)
+        {
+            Log.Info("flynext", "weather: " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Show: Challenging weather or Calm weather. One flight for each destination from here whose weather
+    /// now is that (FsaFlyNext.WeatherList), best earner first; Fly this one books it like any suggestion.</summary>
+    private async Task ShowWeatherListAsync(FlyNextInput input, WeatherAppeal appeal, FlyNextWeatherRead? weather, bool training, string here)
+    {
+        var db = _svc.Airports;
+        string kind = appeal == WeatherAppeal.Challenging ? "challenging" : "calm";
+        string from = FsAirlinesService.AirportName(db, here);
+        _flyNext = new();
+        _flyNextListIsRealWorld = false;
+        _flyNextLoaded = true;
+        _flyNextList.AccessibleName = $"{(appeal == WeatherAppeal.Challenging ? "Challenging" : "Calm")} weather, 0";
+        if (training)
+        {
+            _flyNextList.SetLines(new[] { "Weather suggestions come after training: fly the training flights first (Show: All suggestions)." });
+            _flyNextStatus.Text = "In training: training flights first.";
+            return;
+        }
+        if (weather == null || weather is { Asked: > 0, Reports: 0 })
+        {
+            _flyNextList.SetLines(new[] { "The weather could not be read right now. Try New suggestions in a moment." });
+            _flyNextStatus.Text = "No weather right now.";
+            return;
+        }
+        var (options, lines) = await Task.Run(() =>
+        {
+            var opts = FsaFlyNext.WeatherList(input, appeal);
+            return (opts, opts.Select(o => FsaFlyNext.DescribeWeather(o, icao => FsAirlinesService.AirportName(db, icao))).ToList());
+        });
+        if (IsDisposed) return;
+        _flyNext = options;
+        if (lines.Count == 0) lines.Add(weather.Asked == 0
+            ? $"No flight can be offered from {from}{LengthWords()} right now. Try another length, or the Airline schedule."
+            : $"No destination from {from}{LengthWords()} has {(appeal == WeatherAppeal.Challenging ? "challenging weather that is still flyable" : "clearly calm weather")} right now. The weather was read at {weather.Reports} of them.");
+        _flyNextList.SetLines(lines);
+        _flyNextList.AccessibleName = $"{(appeal == WeatherAppeal.Challenging ? "Challenging" : "Calm")} weather, {options.Count}";
+        if (options.Count > 0) _flyNextList.SelectedIndex = 0;
+        _flyNextStatus.Text = options.Count == 0 ? $"No destinations with {kind} weather from {from}{LengthWords()}."
+            : $"{options.Count} {(options.Count == 1 ? "destination" : "destinations")} with {kind} weather now from {from}{LengthWords()}, of {weather.Reports} with a weather report" +
               ". Pick one and press Fly this one, or Enter.";
     }
 

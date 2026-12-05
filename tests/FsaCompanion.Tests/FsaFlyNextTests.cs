@@ -100,7 +100,8 @@ public class FsaFlyNextTests
         // every kind but Keep your streak (this pilot flew yesterday, so the week is already counted)
         // every kind but Keep your streak (this pilot flew yesterday) and Training (this pilot has flown)
         // real-world routes need the nightly file: FsaRealWorldRoutesTests covers them
-        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training or FlyNextKind.RealWorld or FlyNextKind.AtcOnline or FlyNextKind.DustOffType)))
+        foreach (var kind in Enum.GetValues<FlyNextKind>().Where(v => v is not (FlyNextKind.KeepStreak or FlyNextKind.Training or FlyNextKind.RealWorld or FlyNextKind.AtcOnline or FlyNextKind.DustOffType
+                     or FlyNextKind.ChallengingWeather or FlyNextKind.CalmWeather)))   // weather needs the weather read: its own tests below
             Assert.True(k.ContainsKey(kind), $"{kind} missing: {dump}");
         Assert.Equal("EDDF", k[FlyNextKind.ChangeOfScenery].Route.Dep);
         Assert.DoesNotContain(opts, o => o.Aircraft.Registration == "N752BK");
@@ -235,5 +236,98 @@ public class FsaFlyNextTests
         var reason = streak.Reasons.First(r => r.Kind == FlyNextKind.KeepStreak);
         Assert.Matches(@"^[0-9]+ weeks in a row so far.$", reason.Lead);
         Assert.StartsWith("You have not flown yet this week; this is the quickest flight from here", reason.Detail);
+    }
+    // ---- weather as a reason ----
+
+    private static readonly Dictionary<string, FlyNextWeather> WeatherNow = new()
+    {
+        ["EGLL"] = new(WeatherAppeal.Challenging, "wind 240 at 22 knots gusting 35, about 14 knots across runway 27L"),
+        ["LEBL"] = new(WeatherAppeal.Calm, "wind 240 at 3 knots, visibility 10 kilometres or more"),
+        ["LFPO"] = new(WeatherAppeal.Neither, ""),
+        ["EGKK"] = new(WeatherAppeal.Challenging, "wind 250 at 24 knots"),
+    };
+
+    private static FlyNextInput WithWeather(FlyNextInput x) => x with { WeatherAt = icao => WeatherNow.TryGetValue(icao, out var w) ? w : null };
+
+    [Fact]
+    public void Weather_gives_one_challenging_and_one_calm_suggestion()
+    {
+        var options = FsaFlyNext.Suggest(WithWeather(Input()));
+        var challenging = options.Where(o => o.Reasons.Any(r => r.Kind == FlyNextKind.ChallengingWeather)).ToList();
+        var calm = options.Where(o => o.Reasons.Any(r => r.Kind == FlyNextKind.CalmWeather)).ToList();
+        Assert.Single(challenging);
+        Assert.Contains(challenging[0].Route.Arr, new[] { "EGLL", "EGKK" });
+        Assert.Single(calm);
+        Assert.Equal("LEBL", calm[0].Route.Arr);
+        string text = calm[0].Reasons.First(r => r.Kind == FlyNextKind.CalmWeather).Text;
+        Assert.Equal("Calm weather: at LEBL now, wind 240 at 3 knots, visibility 10 kilometres or more.", text);
+    }
+
+    [Fact]
+    public void Without_weather_nothing_is_suggested_for_it()
+    {
+        Assert.DoesNotContain(FsaFlyNext.Suggest(Input()), o => o.Reasons.Any(r => r.Kind is FlyNextKind.ChallengingWeather or FlyNextKind.CalmWeather));
+        // an airport with no report, or weather that is neither, is never offered for its weather
+        var none = Input() with { WeatherAt = icao => icao == "LFPO" ? WeatherNow["LFPO"] : null };
+        Assert.DoesNotContain(FsaFlyNext.Suggest(none), o => o.Reasons.Any(r => r.Kind is FlyNextKind.ChallengingWeather or FlyNextKind.CalmWeather));
+    }
+
+    [Fact]
+    public void Weather_candidates_are_the_destinations_bookable_from_here()
+    {
+        var icaos = FsaFlyNext.WeatherCandidates(Input());
+        Assert.Contains("EGLL", icaos);
+        Assert.Contains("LEBL", icaos);
+        Assert.DoesNotContain("KBOS", icaos);     // leaves from Detroit
+        Assert.DoesNotContain("EKCH", icaos);
+        Assert.Equal(icaos.Count, icaos.Distinct().Count());
+        Assert.True(icaos.Count <= FsaFlyNext.WeatherAirportsChecked);
+    }
+
+    [Fact]
+    public void Weather_candidates_are_capped()
+    {
+        var routes = Enumerable.Range(0, 200).Select(i => R(1000 + i, $"BVI{1000 + i}", "EKCH", "Z" + i.ToString("000"))).ToList();
+        Assert.Equal(FsaFlyNext.WeatherAirportsChecked, FsaFlyNext.WeatherCandidates(Input(routes: routes)).Count);
+    }
+
+    [Fact]
+    public void The_weather_list_holds_every_destination_of_that_kind_once()
+    {
+        var x = WithWeather(Input(routes: Routes.Append(R(50, "BVI0050", "EKCH", "EGLL")).ToList()));
+        var challenging = FsaFlyNext.WeatherList(x, WeatherAppeal.Challenging);
+        Assert.Equal(new[] { "EGKK", "EGLL" }, challenging.Select(o => o.Route.Arr).OrderBy(a => a));
+        Assert.All(challenging, o => Assert.False(o.NeedsMove));
+        var calm = FsaFlyNext.WeatherList(x, WeatherAppeal.Calm);
+        Assert.Equal("LEBL", Assert.Single(calm).Route.Arr);
+        Assert.Empty(FsaFlyNext.WeatherList(Input(), WeatherAppeal.Calm));           // no weather read
+        Assert.Empty(FsaFlyNext.WeatherList(x, WeatherAppeal.Neither));
+    }
+
+    [Fact]
+    public void The_weather_list_respects_the_length_asked_for()
+    {
+        // up to 2 hours: Heathrow and Gatwick are in, nothing farther
+        var list = FsaFlyNext.WeatherList(WithWeather(Input(max: 120)), WeatherAppeal.Challenging);
+        Assert.All(list, o => Assert.True(o.Minutes <= 120));
+        Assert.NotEmpty(list);
+    }
+
+    [Fact]
+    public void A_weather_line_says_the_reason_the_weather_and_the_flight()
+    {
+        var o = FsaFlyNext.WeatherList(WithWeather(Input()), WeatherAppeal.Calm).Single();
+        string line = FsaFlyNext.DescribeWeather(o, icao => icao == "LEBL" ? "Barcelona" : icao);
+        Assert.StartsWith("Calm weather: Barcelona, wind 240 at 3 knots, visibility 10 kilometres or more. BVI0002, about ", line);
+        Assert.EndsWith($"with {o.Aircraft.Registration} ({FsaLiveTracker.ShortTypeName(o.Aircraft.Icao)}).", line);
+    }
+
+    [Fact]
+    public void A_pilot_in_training_gets_no_weather_suggestions()
+    {
+        var x = WithWeather(Input(mine: new List<FsaAirlineFlight>()));
+        Assert.Empty(FsaFlyNext.WeatherCandidates(x));
+        Assert.Empty(FsaFlyNext.WeatherList(x, WeatherAppeal.Challenging));
+        Assert.DoesNotContain(FsaFlyNext.Suggest(x), o => o.Reasons.Any(r => r.Kind is FlyNextKind.ChallengingWeather or FlyNextKind.CalmWeather));
     }
 }
