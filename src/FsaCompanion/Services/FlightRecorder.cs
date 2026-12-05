@@ -5,10 +5,12 @@ using FsaCompanion.Sim;
 
 namespace FsaCompanion.Services;
 
-/// <summary>One second of a flight, as the sim reported it.</summary>
+/// <summary>One second of a flight, as the sim reported it. The last three are null in a recording made before they
+/// were kept: the wind where the aircraft is (true degrees it blows from, knots) and the sun's height above the
+/// horizon in degrees, worked out from the simulator's own date and time (null when the sim gave none).</summary>
 public sealed record FlightSample(DateTime Utc, double Lat, double Lon, double AltFt, double AglFt, double IasKts,
     double GsKts, double VsFpm, double BankDeg, double HeadingTrue, double FlapsPercent, bool GearDown, bool OnGround,
-    double G, double PitchDeg, double SimRate)
+    double G, double PitchDeg, double SimRate, double? WindDirDeg = null, double? WindKts = null, double? SunDeg = null)
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -16,21 +18,31 @@ public sealed record FlightSample(DateTime Utc, double Lat, double Lon, double A
         Utc.Ticks.ToString(Inv), Lat.ToString("0.000000", Inv), Lon.ToString("0.000000", Inv), AltFt.ToString("0", Inv),
         AglFt.ToString("0", Inv), IasKts.ToString("0.0", Inv), GsKts.ToString("0.0", Inv), VsFpm.ToString("0", Inv),
         BankDeg.ToString("0.0", Inv), HeadingTrue.ToString("0.0", Inv), FlapsPercent.ToString("0", Inv), GearDown ? "1" : "0",
-        OnGround ? "1" : "0", G.ToString("0.00", Inv), PitchDeg.ToString("0.0", Inv), SimRate.ToString("0.##", Inv));
+        OnGround ? "1" : "0", G.ToString("0.00", Inv), PitchDeg.ToString("0.0", Inv), SimRate.ToString("0.##", Inv),
+        WindDirDeg?.ToString("0", Inv) ?? "", WindKts?.ToString("0.0", Inv) ?? "", SunDeg?.ToString("0.0", Inv) ?? "");
 
     public static FlightSample? FromCsv(string line)
     {
         var p = line.Split(',');
-        // exactly 16 fields: a line half-written before a crash and joined to the next has more, every field shifted
-        if (p.Length != 16 || !long.TryParse(p[0], NumberStyles.Integer, Inv, out long ticks)) return null;
+        // exactly 16 fields (a recording from before the wind and the sun were kept) or 19: a line half-written before
+        // a crash and joined to the next has more, every field shifted
+        if ((p.Length != 16 && p.Length != 19) || !long.TryParse(p[0], NumberStyles.Integer, Inv, out long ticks)) return null;
         double D(int i) => double.TryParse(p[i], NumberStyles.Float, Inv, out double v) ? v : 0;
+        double? N(int i) => i < p.Length && double.TryParse(p[i], NumberStyles.Float, Inv, out double v) ? v : null;
         return new FlightSample(new DateTime(ticks, DateTimeKind.Utc), D(1), D(2), D(3), D(4), D(5), D(6), D(7), D(8), D(9),
-            D(10), p[11] == "1", p[12] == "1", D(13), D(14), D(15));
+            D(10), p[11] == "1", p[12] == "1", D(13), D(14), D(15), N(16), N(17), N(18));
     }
 
     public static FlightSample From(SimConnectManager.FsaGuardData d, DateTime utc) =>
         new(utc, d.Latitude, d.Longitude, d.IndicatedAltitudeFt, d.AglFt, d.IasKts, d.GroundSpeedKts, d.VerticalSpeedFpm,
-            d.BankDeg, d.HeadingTrueDeg, d.FlapsPercent, d.GearHandle > 0.5, d.OnGround > 0.5, d.GForce, d.PitchDeg, d.SimRate);
+            d.BankDeg, d.HeadingTrueDeg, d.FlapsPercent, d.GearHandle > 0.5, d.OnGround > 0.5, d.GForce, d.PitchDeg, d.SimRate,
+            Finite(d.AmbientWindDirDeg) && Finite(d.AmbientWindKts) && d.AmbientWindKts >= 0 ? d.AmbientWindDirDeg : null,
+            Finite(d.AmbientWindDirDeg) && Finite(d.AmbientWindKts) && d.AmbientWindKts >= 0 ? d.AmbientWindKts : null,
+            // a day of the year of 0 is no date at all (the sim has not said): the sun is then not known
+            d.ZuluDayOfYear >= 1 && d.ZuluDayOfYear <= 366 && Finite(d.ZuluSeconds)
+                ? LandingConditions.SunElevationDeg((int)d.ZuluDayOfYear, d.ZuluSeconds, d.Latitude, d.Longitude) : null);
+
+    private static bool Finite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
 }
 
 /// <summary>

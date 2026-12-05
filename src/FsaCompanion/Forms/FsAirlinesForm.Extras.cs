@@ -261,9 +261,11 @@ public sealed partial class FsAirlinesForm
     {
         var (lines, error) = await _svc.CareerAsync();
         if (IsDisposed) return;
-        // the on-time record is FSA Companion's own (kept on this computer), so it shows even when FS Airlines cannot be read
+        // the on-time and landing-conditions records are FSA Companion's own (kept on this computer), so they show even
+        // when FS Airlines cannot be read
         _careerList.SetLines((lines ?? new List<string> { (error ?? "Your career could not be read") + "." })
-            .Concat(FsaOnTimeRecord.CareerLines(_svc.OnTimeRecord())).ToList());
+            .Concat(FsaOnTimeRecord.CareerLines(_svc.OnTimeRecord()))
+            .Concat(_svc.LandingRecord().CareerLines()).ToList());
     }
 
     /// <summary>The Passport, Airports visited and Aircraft types windows: the pilot's whole FS Airlines record (read

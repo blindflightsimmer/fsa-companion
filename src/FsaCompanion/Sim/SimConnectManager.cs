@@ -50,6 +50,10 @@ public sealed class SimConnectManager : IDisposable
         public double AmbientWindDirDeg;
         public double AmbientWindKts;
         public double GroundTrackTrueDeg;
+        // the debrief's night landings (LandingConditions): the simulator's own date and time, which the pilot may have
+        // set to anything, so the real clock cannot say whether it was dark
+        public double ZuluSeconds;
+        public double ZuluDayOfYear;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -145,6 +149,7 @@ public sealed class SimConnectManager : IDisposable
                 ("FLAPS HANDLE PERCENT", "percent"), ("G FORCE", "GForce"), ("PLANE PITCH DEGREES", "degrees"),
                 ("ABSOLUTE TIME", "seconds"), ("EMPTY WEIGHT", "pounds"),
                 ("AMBIENT WIND DIRECTION", "degrees"), ("AMBIENT WIND VELOCITY", "knots"), ("GPS GROUND TRUE TRACK", "degrees"),
+                ("ZULU TIME", "seconds"), ("ZULU DAY OF YEAR", "number"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);

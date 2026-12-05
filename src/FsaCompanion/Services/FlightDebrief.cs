@@ -21,7 +21,11 @@ public sealed record FlightDebriefInput(
     int? LateMinutes = null);
 
 /// <summary>The judged flight: a verdict out of 100, the sections, and the lines Share my flight copies.</summary>
-public sealed record FlightDebriefResult(int Score, string Verdict, List<DebriefSection> Sections, List<string> Highlights);
+public sealed record FlightDebriefResult(int Score, string Verdict, List<DebriefSection> Sections, List<string> Highlights)
+{
+    /// <summary>The landing's conditions for the pilot's own record (FsaLandingRecord); null when no landing was recorded.</summary>
+    public LandingFacts? Landing { get; init; }
+}
 
 /// <summary>
 /// Pure: the after-flight debrief. Judged from FSA Companion's own once-a-second recording of the flight
@@ -50,6 +54,7 @@ public static class FlightDebrief
         int t = FindTouchdown(s);
         bool bounced = false;
         double? tdAlong = null;
+        TouchdownWind? wind = null;
         Runway? rwy = null;
         RunwayFrame? frame = null;
         if (t > 0)
@@ -119,6 +124,19 @@ public static class FlightDebrief
                         .Select(i => Math.Abs(frame.Value.Project(s[i]).cross * FtPerM)).DefaultIfEmpty(0).Max();
                     if (worst > 25) landing.Add($"On the rollout you drifted up to {Ft(worst)} from the centreline.");
                 }
+
+                // the wind on this runway as the wheels touched (the simulator's own, kept in the recording): nothing
+                // is said when the recording has none, and praise only for a good landing in a real crosswind
+                wind = LandingConditions.Wind(s, t, frame.Value.HeadingDeg);
+                if (wind != null)
+                {
+                    landing.Add(LandingConditions.WindLine(wind));
+                    if (LandingConditions.Praise(wind, fpm, off, alongFt, bounced) is { } praise)
+                    {
+                        landing.Add(praise);
+                        highlights.Add(praise);
+                    }
+                }
             }
             else if (input.Runways.Count > 0)
                 landing.Add($"The touchdown was not on a runway the navigation database has at {input.Arrival}.");
@@ -134,6 +152,7 @@ public static class FlightDebrief
             int a = t - 1;
             while (a > 0 && !s[a - 1].OnGround && H(a - 1) <= 3000 && (s[t].Utc - s[a - 1].Utc).TotalMinutes < 20) a--;
             var approach = new List<string>();
+            if (LandingConditions.GoAroundLine(LandingConditions.GoArounds(s, t)) is { } again) approach.Add(again);
             var (vapp, gates) = Gates(s, a, t);
             if (vapp > 0) approach.Add($"Final approach speed about {Kts(vapp)}.");
             foreach (var (gate, g, issues) in gates)
@@ -240,7 +259,10 @@ public static class FlightDebrief
         var summary = new List<string> { $"{verdict} flight: {score} out of 100. {why}".Trim() };
         if (input.Report is { Rating: > 0 } rr) summary.Add($"FS Airlines rating: {rr.Rating:0.#} percent.");
         sections.Insert(0, new DebriefSection("Verdict", summary));
-        return new FlightDebriefResult(score, verdict, sections, highlights);
+        return new FlightDebriefResult(score, verdict, sections, highlights)
+        {
+            Landing = t > 0 ? new LandingFacts(s[t].Utc, wind?.CrosswindKts, LandingConditions.IsNight(s[t]), LandingConditions.GoArounds(s, t)) : null,
+        };
     }
 
     // ---------------- pieces ----------------
