@@ -201,10 +201,10 @@ public sealed partial class FsAirlinesForm : Form
 
     private static FlowLayoutPanel Row() => new() { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Width = 770 };
 
-    private static ComboBox Combo(string name, int width = 180) => new()
+    private static ComboBox Combo(string name, int width = 180) => ComboTypeAhead.Attach(new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList, Width = width, AccessibleName = name,
-    };
+    });
 
     private void SayResult(string text) => _announcer.AnnounceImmediate(text);
 
@@ -1756,7 +1756,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly ComboBox _typeFilter = Combo("Aircraft type", 200);
     private readonly ComboBox _locationFilter = Combo("Location", 200);
     private readonly ComboBox _conditionFilter = Combo("Condition", 160);
-    private readonly TextBox _search = new() { Width = 200, AccessibleName = "Search registration or name" };
+    private readonly TextBox _search = new() { Width = 200, AccessibleName = "Search registration, name, type or airport" };
     private readonly TextBox _fleetStatus = StatusBox("Fleet status");
     private readonly DisplayListBox _fleetList = List("Aircraft", 280);
     private List<FsaAircraft>? _fleet;
@@ -2001,7 +2001,9 @@ public sealed partial class FsAirlinesForm : Form
             .Where(a => type == null || _svc.TypeName(a) == type)
             .Where(a => location == null || a.Location == location)
             .Where(a => _conditionFilter.SelectedIndex switch { 1 => a.Condition >= 90, 2 => a.Condition < 90, _ => true })
-            .Where(a => q.Length == 0 || a.Registration.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .Where(a => q.Length == 0 || a.Registration.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || a.Location.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Icao.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || _svc.TypeName(a).Contains(q, StringComparison.OrdinalIgnoreCase))
             .OrderBy(a => a.Location).ThenBy(a => a.Registration)
             .ToList();
         var fleetNames = _fleets.ToDictionary(f => f.Id, f => f.Name);
