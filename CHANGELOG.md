@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.1 - 5 December 2026
+- Typing in any list of choices in the main window jumps to the match and remembers your letters for two seconds: type lp to reach the first airport starting LP, or the whole code, lppt, to land on LPPT. Works in Location on the Fleet tab, From and To when booking, and the other filters.
+- Fleet: the Search box also finds an airport code or an aircraft type, so typing EGLL shows only the aircraft parked at EGLL.
+
 ## 1.28.0 - 5 December 2026
 - ACARS: a Step climb message about 40 miles before your plan climbs to a higher cruise level, with the level. Only real step climbs: higher than the flight has been so far and then held for at least 20 minutes. SimBrief's descend-and-climb-back levels at boundaries are ignored, and nothing is sent when you are already at the new level, for example because ATC climbed you early.
 - ACARS: holding patterns are detected (early in the second lap). A Holding fuel message gives the least fuel to leave the hold with (destination, alternate and final reserve), how much you can burn before that in weight and in minutes, and the weather at the destination and your alternates. You are told aloud at 5 minutes left and at the minimum. The landing report gives your holding time.
