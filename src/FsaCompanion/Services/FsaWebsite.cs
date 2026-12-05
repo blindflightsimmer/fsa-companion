@@ -115,6 +115,28 @@ public sealed partial class FsaWebsite
         return html == null ? (null, error) : (FsaTypeParser.ParseSpecs(html), null);
     }
 
+    /// <summary>
+    /// The seats an aircraft has NOW (its Detailed info page's Configurations box, which the page loads by itself
+    /// from <c>aircraft_config.php</c>): economy, business, first. Null when it cannot be read.
+    /// </summary>
+    public async Task<(int Economy, int Business, int First)?> GetAircraftSeatsAsync(int vaId, int pilotId, int aircraftId, Func<Task<bool>> signIn)
+    {
+        try
+        {
+            if (!_signedIn && !await signIn().ConfigureAwait(false)) return null;
+            string url = $"{Base}/crewcenter/aircraft_config.php?id={aircraftId.ToString(CultureInfo.InvariantCulture)}&p={pilotId.ToString(CultureInfo.InvariantCulture)}&va={vaId.ToString(CultureInfo.InvariantCulture)}";
+            return ParseAircraftSeats(await _http.GetStringAsync(url).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
+    }
+
+    /// <summary>The box's own figures for the layout in use (<c>AircraftConfigCheck.economy = 376;</c>); pure.</summary>
+    public static (int Economy, int Business, int First)? ParseAircraftSeats(string html)
+    {
+        int? Of(string name) => Regex.Match(html, @"AircraftConfigCheck\." + name + @"\s*=\s*(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+        return Of("economy") is int e && Of("business") is int b && Of("first") is int f ? (e, b, f) : null;
+    }
+
     // ---------------- packages (the crew centre's Packages page; listing with pay, and loading, are not in the API) ----------------
 
     /// <summary>

@@ -84,3 +84,14 @@ public class PreBookingRoomTests
         Assert.Null(FsaCompanion.Services.FsaPayloadRoom.PreBookingRoom(237683, null, null, 450, null));
     }
 }
+
+public class AircraftSeatsTests
+{
+    [Fact]
+    public void The_layout_in_use_is_read_from_the_configurations_box()
+    {
+        const string box = "AircraftConfigCheck.capacity = 550;\n AircraftConfigCheck.first = 13;\n AircraftConfigCheck.business = 125;\n AircraftConfigCheck.economy = 248;";
+        Assert.Equal((248, 125, 13), FsaCompanion.Services.FsaWebsite.ParseAircraftSeats(box));
+        Assert.Null(FsaCompanion.Services.FsaWebsite.ParseAircraftSeats("<html>sign in</html>"));
+    }
+}

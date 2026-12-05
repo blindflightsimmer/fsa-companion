@@ -2448,8 +2448,16 @@ public sealed partial class FsAirlinesService : IDisposable
         }
         var w = FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
         double? fsaMzfw = await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), dow = await TypeSpecKgAsync(typeId, "Dry Operating Weight");
+        // the seats the aircraft has NOW, from its own page: the airline's log remembers the most it ever carried,
+        // which is wrong for a while after a layout change; the log only when the page cannot be read
         int? seats = null;
-        try { seats = (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao); } catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); }
+        try
+        {
+            var login = await EnsureLoginAsync();
+            if (login.Ok && await Web.GetAircraftSeatsAsync(Credentials().Item1, Pilot!.PilotId, aircraftId, WebSignIn) is { } now) seats = now.Economy + now.Business + now.First;
+            seats ??= (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao);
+        }
+        catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); }
         double? room = FsaPayloadRoom.PreBookingRoom(fsaMzfw, w?.MzfwKg, dow, seats, plan?.CargoKg);
         Log.Info("packages", FormattableString.Invariant($"room before booking {aircraftId} ({icao}) {dep}-{arr}: FSA MZFW {fsaMzfw}, SimBrief MZFW {w?.MzfwKg}, DOW {dow}, seats {seats}, plan cargo {plan?.CargoKg}, room {room}"));
         string note = room == null
