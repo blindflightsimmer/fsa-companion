@@ -4,7 +4,7 @@ namespace FsaCompanion.Services;
 
 /// <summary>Why a flight is suggested.</summary>
 public enum FlyNextKind { MoneyMaker, SomewhereNew, LonelyAircraft, HomesickAircraft, Favourite, LongHaulChallenge, LandingChallenge, RaceChallenge,
-    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training, RealWorld, AtcOnline, DustOffType }
+    LandingPractice, KeepStreak, FlyTogether, ChangeOfScenery, Training, RealWorld, AtcOnline, DustOffType, ChallengingWeather, CalmWeather }
 
 /// <summary>One reason: its kind, a light first line, then the facts behind it.</summary>
 public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
@@ -27,6 +27,8 @@ public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
         FlyNextKind.RealWorld => "Real-world route",
         FlyNextKind.AtcOnline => "ATC online",
         FlyNextKind.DustOffType => "Dust off a type",
+        FlyNextKind.ChallengingWeather => "Challenging weather",
+        FlyNextKind.CalmWeather => "Calm weather",
         _ => "",
     };
 
@@ -58,7 +60,8 @@ public sealed record FlyNextInput(
     IReadOnlyList<(string pilot, string arr)>? FlyingNow = null,
     bool? TraineeRank = null,
     Func<string, string, FsaRealWorldRoute?>? RealWorld = null,
-    Func<string, string?>? AtcAt = null);
+    Func<string, string?>? AtcAt = null,
+    Func<string, FlyNextWeather?>? WeatherAt = null);
 
 /// <summary>
 /// Pure: "Where to fly next" — a short list of scheduled flights worth flying now, each with an aircraft and the
@@ -100,6 +103,10 @@ public sealed record FlyNextInput(
 /// <item><b>Dust off a type</b>: a type the pilot has flown <see cref="DustOffMinFlights"/> or more times but not for
 /// <see cref="DustOffDays"/> days, on the best-paying flight from here with one of them free.</item>
 /// </list>
+/// And two from the weather now (<see cref="FsaFlyNextWeather"/>; only with <see cref="FlyNextInput.WeatherAt"/>, the
+/// public aviation weather service, none of the FS Airlines allowance): <b>Challenging weather</b> — a destination
+/// whose weather is demanding but not poor — and <b>Calm weather</b>, <see cref="WeatherOffers"/> of each, the best
+/// earner first. An airport with no report is never offered for its weather.
 /// Then, at the end, a few from other airports, each after a move: <b>Homesick aircraft</b> above, and <b>Change of
 /// scenery</b> — the best flight for each hour flown from the airline's busiest airports (the most departures in its
 /// log), at most <see cref="SceneryMax"/>. A pilot with no flights on record is offered the airline's <b>Training
@@ -114,7 +121,8 @@ public static class FsaFlyNext
 {
     public const int MaxOptions = 8, MaxElsewhere = 4, SceneryMax = 2, HubsConsidered = 6, MinRouteFlights = 2, LonelyDays = 7, AwayDays = 3, BaseMinFlights = 3, FavouriteMin = 4,
         RealWorldOffers = 2, FavouriteOf = 10, LongHaulMinMinutes = 360, HardLandingFpm = 250, LandingMinFlights = 5, RaceMinFlights = 3, MinCondition = 60,
-        PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5, AtcOffers = 2, DustOffDays = 60, DustOffMinFlights = 3;
+        PracticeAfterFpm = 400, PracticeMinMinutes = 40, TypePayMinFlights = 5, AtcOffers = 2, DustOffDays = 60, DustOffMinFlights = 3,
+        WeatherOffers = 1, WeatherAirportsChecked = 70;
     public const double BaseMinShare = 0.4;
 
     /// <summary>Block time from distance: 440 knots over the distance plus 25 minutes of taxi, climb and descent.</summary>
@@ -162,7 +170,63 @@ public static class FsaFlyNext
         return $"{o.Route.Number} to {airportName(o.Route.Arr)}{length}. {FsaRealWorldRoutes.Describe(o.Real)}{aircraft}";
     }
 
-    public static List<FlyNextOption> Suggest(FlyNextInput x)
+    public static List<FlyNextOption> Suggest(FlyNextInput x) => Work(x, null);
+
+    /// <summary>A flight from the pilot's airport that could be suggested: the route, the aircraft for it, what it
+    /// should earn.</summary>
+    private sealed record Candidate(FsaRoute Route, FsaAircraft Aircraft, double Earned, int Minutes, double DistanceNm);
+
+    /// <summary>The flights from here the suggestions choose from, best earner first; none for a pilot in training.</summary>
+    private static List<Candidate> Candidates(FlyNextInput x)
+    {
+        var list = new List<Candidate>();
+        Work(x, list);
+        return list;
+    }
+
+    /// <summary>The destinations whose weather is worth asking for: those of the flights the suggestions choose from,
+    /// best earner first, at most <see cref="WeatherAirportsChecked"/>. Empty for a pilot in training.</summary>
+    public static List<string> WeatherCandidates(FlyNextInput x) =>
+        Candidates(x).Select(c => c.Route.Arr.Trim().ToUpperInvariant()).Distinct().Take(WeatherAirportsChecked).ToList();
+
+    /// <summary>
+    /// Where to fly next's Challenging weather and Calm weather lists: every destination that can be flown to from
+    /// here whose weather now (<see cref="FlyNextInput.WeatherAt"/>) has that appeal, one flight for each (its best
+    /// earner), best earner first. Empty for a pilot in training, and with no weather.
+    /// </summary>
+    public static List<FlyNextOption> WeatherList(FlyNextInput x, WeatherAppeal appeal)
+    {
+        var list = new List<FlyNextOption>();
+        if (x.WeatherAt == null || appeal == WeatherAppeal.Neither) return list;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in Candidates(x))
+        {
+            if (!seen.Add(c.Route.Arr.Trim())) continue;
+            if (x.WeatherAt(c.Route.Arr) is not { } w || w.Appeal != appeal) continue;
+            list.Add(new FlyNextOption(c.Route, c.Aircraft, new List<FlyNextReason> { WeatherReason(w, Named(x, c.Route.Arr)) }, false,
+                c.Earned, c.Minutes, c.DistanceNm));
+        }
+        return list;
+    }
+
+    /// <summary>"Challenging weather: Dublin, wind 240 at 22 knots gusting 35, about 14 knots across runway 28L.
+    /// BVI0412, about 1 hour 10 minutes, with G-ABCD (A320neo)."</summary>
+    public static string DescribeWeather(FlyNextOption o, Func<string, string> airportName)
+    {
+        var reason = o.Reasons[0];
+        string length = o.Minutes > 0 ? $", about {FsaOnTime.Span(o.Minutes)}" : "";
+        string tired = FsaAircraftHealth.Low(o.Aircraft.Condition) ? $" {o.Aircraft.Registration} is below 95 percent condition." : "";
+        return $"{reason.Title}: {airportName(o.Route.Arr)}, {reason.Detail} {o.Route.Number}{length}, with {o.Aircraft.Registration} ({FsaLiveTracker.ShortTypeName(o.Aircraft.Icao)}).{tired}";
+    }
+
+    private static string Named(FlyNextInput x, string icao) => x.AirportName?.Invoke(icao) is { Length: > 0 } n ? n : icao;
+
+    private static FlyNextReason WeatherReason(FlyNextWeather w, string airport) =>
+        new(w.Appeal == WeatherAppeal.Challenging ? FlyNextKind.ChallengingWeather : FlyNextKind.CalmWeather, $"at {airport} now,", w.Words + ".");
+
+    /// <summary>The suggestions; or, with <paramref name="candidates"/>, only the flights from here they would choose
+    /// from, put in that list best earner first (and nothing returned).</summary>
+    private static List<FlyNextOption> Work(FlyNextInput x, List<Candidate>? candidates)
     {
         string here = x.PilotLocation.Trim().ToUpperInvariant();
         char today = (char)('0' + ((int)x.NowUtc.DayOfWeek == 0 ? 7 : (int)x.NowUtc.DayOfWeek));   // FS Airlines: 1 = Monday
@@ -266,6 +330,12 @@ public static class FsaFlyNext
                     "New pilots fly the airline's training flights, in its training aircraft, and need a 100 percent rating on two of them to be promoted."));
             return options.Values.ToList();
         }
+        if (candidates != null)
+        {
+            candidates.AddRange(fromHere.Select(p => new Candidate(p.r, p.a, Estimate(p.r, p.a), Minutes(p.r), Dist(p.r)))
+                .OrderByDescending(c => c.Earned).ThenBy(c => c.Route.Number, StringComparer.Ordinal));
+            return new List<FlyNextOption>();
+        }
 
         // ---- money makers: best earnings for the time it takes (a pilot's evening is the limit, not the map) ----
         double PerHour(FsaRoute r, FsaAircraft a) => Minutes(r) > 0 ? Estimate(r, a) / (Minutes(r) / 60.0) : 0;
@@ -304,6 +374,19 @@ public static class FsaFlyNext
                     ? $", and {atcHere} here at {here}."
                     : $". No tower, ground or approach is online here at {here} yet.");
                 if (Offer(r, a, new(FlyNextKind.AtcOnline, $"controllers are waiting at {Name(r.Arr)}.", detail)) && ++atc >= AtcOffers) break;
+            }
+        }
+
+        // ---- the weather now: one demanding destination (never a poor one) and one calm one ----
+        if (x.WeatherAt != null)
+        {
+            var judged = fromHere.Select(p => (p.r, p.a, w: x.WeatherAt(p.r.Arr))).Where(p => p.w != null)
+                .OrderByDescending(p => Estimate(p.r, p.a)).ThenBy(p => p.r.Number, StringComparer.Ordinal).ToList();
+            foreach (var appeal in new[] { WeatherAppeal.Challenging, WeatherAppeal.Calm })
+            {
+                int offered = 0;
+                foreach (var (r, a, w) in judged.Where(p => p.w!.Appeal == appeal))
+                    if (Offer(r, a, WeatherReason(w!, Name(r.Arr))) && ++offered >= WeatherOffers) break;
             }
         }
 

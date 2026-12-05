@@ -100,7 +100,8 @@ public static class FsaWeatherCheck
         return new WeatherVerdict(reasons.Count > 0, string.Join(", ", parts), reasons, vis, ceiling, wind, gust);
     }
 
-    private static string Visibility(int metres) =>
+    /// <summary>"10 kilometres or more", "6 kilometres", "1,200 metres".</summary>
+    public static string Visibility(int metres) =>
         metres >= 9999 ? "10 kilometres or more"
         : metres >= 5000 ? Inv($"{Math.Round(metres / 1000.0)} kilometres")
         : Inv($"{metres:N0} metres");
