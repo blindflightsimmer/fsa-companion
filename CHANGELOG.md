@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.3 - 5 December 2026
+- Charter: once an aircraft is chosen, the cargo limit box shows the most that aircraft type can take, so when you tick the limit you start at the top and step down. The box's name says the maximum too. A limit you already ticked, or one filled in from your SimBrief plan, is left alone.
+- Charter: the cargo limit is now labelled as FS Airlines' own cargo, with packages separate, so it is clear that a lower limit leaves room for packages.
+
 ## 1.28.2 - 5 December 2026
 - Ready check: when the simulator aircraft is lighter than the booking, the warning now says you can fly it lighter and that FS Airlines pays for the booked load either way. When FS Airlines loaded the booking to the aircraft's maximum zero fuel weight, it says so, because a plan with less room has to leave some of the load behind.
 - Packages: when nothing fits under the maximum zero fuel weight, the message now says how little room is left and why (the booking's own passengers and cargo), and on a charter that booking it with less cargo leaves room for packages. It no longer ends with a sentence meant for a load that goes ahead.
