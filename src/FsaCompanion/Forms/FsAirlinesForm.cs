@@ -1847,6 +1847,9 @@ public sealed partial class FsAirlinesForm : Form
         var details = new Button { Text = "Aircraft &details", AutoSize = true };
         details.Click += async (_, _) => await ShowAircraftDetailsAsync();
         buttons.Controls.Add(details);
+        var story = new Button { Text = "Aircraft's &story", AutoSize = true };
+        story.Click += async (_, _) => await SafelyAsync(ShowAircraftStoryAsync);
+        buttons.Controls.Add(story);
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadFleetAsync(refresh: true); };
         buttons.Controls.Add(flights); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
@@ -2030,6 +2033,46 @@ public sealed partial class FsAirlinesForm : Form
         var lines = await _svc.AircraftDetailsAsync(a);
         _fleetStatus.Text = $"{_fleet?.Count ?? 0} aircraft.";
         using var dlg = new FsaPickDialog($"{a.Registration} details", "Details", lines, "&Close");
+        dlg.ShowDialog(this);
+    }
+
+    /// <summary>
+    /// The selected aircraft's story (FsaAircraftStory): what the fleet list says of it and what the airline's kept
+    /// logbook holds for its aircraft id, with airport names and positions from the navigation database when there
+    /// is one. No FS Airlines call of its own: the fleet list shown and the kept logbook. The database is read off
+    /// the window's thread. Nothing is spoken: the window opens on the first line, which the screen reader reads.
+    /// </summary>
+    private async Task ShowAircraftStoryAsync()
+    {
+        if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
+        int shownCount = _fleet?.Count ?? 0;
+        _fleetStatus.Text = $"Reading the story of {a.Registration}...";
+        List<string> lines;
+        try
+        {
+            var log = await _svc.AirlineLogAsync();
+            string fleetName = _fleets.FirstOrDefault(f => f.Id == a.FleetId)?.Name ?? a.FleetName;
+            var db = _svc.Airports;
+            var codes = (log ?? new List<FsaAirlineFlight>()).Where(f => f.AircraftId == a.Id)
+                .SelectMany(f => new[] { f.Dep, f.Arr }).Append(a.Location)
+                .Select(c => c.Trim().ToUpperInvariant()).Where(c => c.Length > 0).Distinct().ToList();
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            IReadOnlyDictionary<string, (double lat, double lon)>? positions = null;
+            if (db != null)
+                await Task.Run(() =>
+                {
+                    positions = db.AllPositions();
+                    foreach (var c in codes) names[c] = FsAirlinesService.AirportName(db, c);
+                });
+            var places = new AircraftStoryPlaces(
+                c => names.TryGetValue(c, out var n) ? n : c,
+                c => positions != null && positions.TryGetValue(c, out var p) ? p : null,
+                FsaChallenges.CountryForCount,
+                FsaChallenges.ContinentOf);
+            lines = FsaAircraftStory.Lines(a, _svc.TypeName(a), fleetName, log, DateTime.UtcNow, places);
+        }
+        finally { _fleetStatus.Text = $"{shownCount} aircraft."; }
+        using var dlg = new FsaPickDialog($"The story of {a.Registration}", "Story", lines, "", showOk: false, cancelText: "&Close");
         dlg.ShowDialog(this);
     }
 

@@ -60,7 +60,8 @@ public static class FsaAircraftCsv
         int Col(string name) => head.FindIndex(h => h.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
         int id = Col("id"), man = Col("manufacturer"), type = Col("type"), acdb = Col("acdb_id"), icao = Col("icao"), reg = Col("registration"),
             name = Col("name"), fleet = Col("fleet"), loc = Col("location"), status = Col("status"), fuel = Col("fuel"), state = Col("state"),
-            last = Col("last flight"), maint = Col("last maintenance");
+            last = Col("last flight"), maint = Col("last maintenance"), flights = Col("total flights"), hours = Col("total hours"),
+            leased = Col("leased from");
         var list = new List<FsaAircraft>();
         foreach (var line in lines.Skip(1))
         {
@@ -74,9 +75,22 @@ public static class FsaAircraftCsv
                 S(status).Equals("Free For Booking", StringComparison.OrdinalIgnoreCase) ? 0 : 1, T(maint), I(acdb))
             {
                 FleetName = S(fleet), StatusText = S(status), LastFlightUtc = T(last), Manufacturer = S(man), TypeName = S(type),
+                TotalFlights = I(flights), TotalHours = TotalHours(S(hours)), LeasedFrom = S(leased),
             });
         }
         return list;
+    }
+
+    /// <summary>The export's "total hours": a plain number of hours, or "1230:30" should it ever be written as hours
+    /// and minutes; 0 when it does not read.</summary>
+    public static double TotalHours(string cell)
+    {
+        cell = cell.Trim();
+        if (double.TryParse(cell, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return Math.Max(0, v);
+        var parts = cell.Split(':');
+        return parts.Length >= 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int h)
+               && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int m) && h >= 0 && m is >= 0 and < 60
+            ? h + m / 60.0 : 0;
     }
 
     /// <summary>

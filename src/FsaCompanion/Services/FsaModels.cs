@@ -68,6 +68,11 @@ public sealed record FsaAircraft(int Id, string Icao, string Registration, strin
     public DateTime? LastFlightUtc { get; init; }
     public string Manufacturer { get; init; } = "";
     public string TypeName { get; init; } = "";
+    /// <summary>The export's "total flights" and "total hours" for the aircraft; 0 when not known (the API's list has neither).</summary>
+    public int TotalFlights { get; init; }
+    public double TotalHours { get; init; }
+    /// <summary>The export's "leased from"; empty when owned or not known.</summary>
+    public string LeasedFrom { get; init; } = "";
 
     /// <summary>Free to book: the export's words where they are known, else the API's status number (0 is free).</summary>
     public bool FreeForBooking => StatusText.Length > 0 ? StatusText.Equals("Free For Booking", StringComparison.OrdinalIgnoreCase) : Status == 0;
