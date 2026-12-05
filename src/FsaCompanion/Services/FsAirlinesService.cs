@@ -2408,6 +2408,59 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private readonly Dictionary<int, double?> _mtowByType = new();
 
+    private readonly Dictionary<int, List<string>?> _specsByType = new();
+
+    private async Task<double?> TypeSpecKgAsync(int typeId, string label)
+    {
+        if (typeId <= 0) return null;
+        if (!_specsByType.TryGetValue(typeId, out var specs))
+        {
+            var login = await EnsureLoginAsync();
+            if (!login.Ok) return null;
+            var (va, _) = Credentials();
+            (specs, _) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, typeId, WebSignIn);
+            if (specs != null) _specsByType[typeId] = specs;
+        }
+        var line = specs?.FirstOrDefault(l => l.StartsWith(label + ":", StringComparison.OrdinalIgnoreCase));
+        double? kg = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
+        return kg is > 0 ? kg : null;
+    }
+
+    /// <summary>
+    /// The room for packages on an aircraft the pilot is ABOUT to book (<see cref="FsaPayloadRoom.PreBookingRoom"/>):
+    /// FS Airlines' type page for the empty and maximum zero fuel weights (the website), SimBrief's maximum, the
+    /// aircraft's seats from the kept airline log, and the pilot's SimBrief plan's cargo when the plan is for this
+    /// type and this route. No API call. <c>RoomKg</c> null: not known, only FS Airlines' free payload limits it.
+    /// </summary>
+    public async Task<PackageRoom> PreBookingRoomAsync(int aircraftId, int typeId, string icao, string dep, string arr)
+    {
+        icao = icao.Trim().ToUpperInvariant();
+        SimBriefPlan? plan = null;
+        if (S.SimBriefUsername.Trim().Length > 0)
+        {
+            try
+            {
+                var p = (await SimBriefPlans.FetchAsync(S.SimBriefUsername)).plan;
+                if (p != null && p.AircraftIcao.Equals(icao, StringComparison.OrdinalIgnoreCase) &&
+                    p.Origin.Equals(dep, StringComparison.OrdinalIgnoreCase) && p.Destination.Equals(arr, StringComparison.OrdinalIgnoreCase)) plan = p;
+            }
+            catch (Exception ex) { Log.Info("packages", $"SimBrief plan: {ex.Message}"); }
+        }
+        var w = FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
+        double? fsaMzfw = await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), dow = await TypeSpecKgAsync(typeId, "Dry Operating Weight");
+        int? seats = null;
+        try { seats = (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao); } catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); }
+        double? room = FsaPayloadRoom.PreBookingRoom(fsaMzfw, w?.MzfwKg, dow, seats, plan?.CargoKg);
+        Log.Info("packages", FormattableString.Invariant($"room before booking {aircraftId} ({icao}) {dep}-{arr}: FSA MZFW {fsaMzfw}, SimBrief MZFW {w?.MzfwKg}, DOW {dow}, seats {seats}, plan cargo {plan?.CargoKg}, room {room}"));
+        string note = room == null
+            ? "How much this aircraft can take under its maximum zero fuel weight is not known, so only FS Airlines' free payload limits the load."
+            : plan != null
+                ? FormattableString.Invariant($"Your SimBrief plan carries {FsaWeight.Text(plan.CargoKg)} of cargo, so that is the most packages loaded.")
+                : "That leaves room for a full cabin under the maximum zero fuel weight.";
+        double? mz = (fsaMzfw, w?.MzfwKg) switch { (double a, double b) => Math.Min(a, b), (double a, _) => a, (_, double b) => b, _ => null };
+        return new(room, mz, null, note) { Source = w?.Source ?? "" };
+    }
+
     private readonly Dictionary<int, double?> _cargoSpaceByType = new();
 
     /// <summary>The type's cargo space as FS Airlines has it (its type page, read with the website sign-in, kept for

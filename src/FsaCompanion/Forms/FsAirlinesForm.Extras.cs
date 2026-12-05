@@ -115,40 +115,68 @@ public sealed partial class FsAirlinesForm
     private Task LoadPackagesAsync(string destIcao, int? aircraftId) =>
         OnceAsync("packages", false, async () => { await LoadPackagesCoreAsync(destIcao, aircraftId); return true; });
 
-    private async Task LoadPackagesCoreAsync(string destIcao, int? aircraftId)
+    /// <summary>
+    /// Before a flight is booked: offers to load the best packages to its destination onto the chosen aircraft, so
+    /// FS Airlines fills only what is left with its own cargo (booked first, that cargo takes the room and no package
+    /// fits; packages pay several times more per kg). Silent when there is nothing to offer. Returns the kg loaded.
+    /// </summary>
+    private async Task<double> OfferPackagesBeforeBookingAsync(int aircraftId, int typeId, string icao, string dep, string dest)
     {
+        try
+        {
+            var room = await _svc.PreBookingRoomAsync(aircraftId, typeId, icao, dep, dest);
+            return await LoadPackagesCoreAsync(dest, aircraftId, room);
+        }
+        catch (Exception ex)
+        {
+            Log.Info("packages", $"offer before booking: {ex.Message}");   // never in the way of the booking
+            return 0;
+        }
+    }
+
+    /// <param name="beforeBooking">The room worked out for an aircraft about to be booked; null for the Packages
+    /// tab and the booked flight. With it, nothing is said when there is nothing to load.</param>
+    private async Task<double> LoadPackagesCoreAsync(string destIcao, int? aircraftId, FsAirlinesService.PackageRoom? beforeBooking = null)
+    {
+        bool pre = beforeBooking != null;
         _pkgStatus.Text = $"Loading the packages to {destIcao}...";
         var (page, error) = await _svc.PackagesAsync(destIcao, 100000);
-        if (page == null) { SayResult((error ?? "The packages could not be read") + "."); return; }
-        if (page.Aircraft.Count == 0) { SayResult("No aircraft at your airport can take packages."); return; }
+        if (page == null) { if (!pre) SayResult((error ?? "The packages could not be read") + "."); return 0; }
+        if (page.Aircraft.Count == 0) { if (!pre) SayResult("No aircraft at your airport can take packages."); return 0; }
         FsaPackageAircraft? ac = aircraftId is int id ? page.Aircraft.FirstOrDefault(a => a.AircraftId == id) : null;
         if (ac == null)
         {
-            if (aircraftId != null) { SayResult("The booked aircraft is not at your airport, so it cannot take packages here."); return; }
+            if (pre) return 0;
+            if (aircraftId != null) { SayResult("The booked aircraft is not at your airport, so it cannot take packages here."); return 0; }
             using var pick = new FsaPickDialog($"Load packages to {destIcao}", "Aircraft",
                 page.Aircraft.Select(a => FormattableString.Invariant($"{a.Label}, free payload {FsaWeight.Text(a.AvailableKg)}, packages up to {FsaWeight.Text(a.MaxPackageKg)}")).ToList(), "&Choose");
-            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return 0;
             ac = page.Aircraft[pick.ChosenIndex];
         }
         var candidates = page.Packages.Where(p => p.Destination.EndsWith(destIcao, StringComparison.OrdinalIgnoreCase)).ToList();
         // the load is limited by FS Airlines' free payload and, for the booked aircraft, by the room left under its
         // maximum zero fuel weight (FS Airlines' figure knows nothing of that), worked out afresh each time
         _pkgStatus.Text = "Checking the aircraft's maximum zero fuel weight...";
-        var room = await _svc.PackageRoomAsync(ac.AircraftId);
-        if (room.RoomKg is <= 0) { SayResult(room.Note + " No more packages fit."); return; }
+        // before a booking nothing is loaded on a guess: with no room worked out, FS Airlines' free payload alone
+        // would let the packages and a full cabin pass the maximum zero fuel weight
+        if (pre && (candidates.Count == 0 || beforeBooking!.RoomKg == null)) return 0;
+        var room = beforeBooking ?? await _svc.PackageRoomAsync(ac.AircraftId);
+        if (room.RoomKg is <= 0) { if (!pre) SayResult(room.Note + " No more packages fit."); return 0; }
         double limit = room.RoomKg is double r ? Math.Min(ac.AvailableKg, r) : ac.AvailableKg;
         bool zfwLimits = room.RoomKg is double r2 && r2 < ac.AvailableKg;
         var chosen = FsaPackagePicker.Pick(candidates, limit, ac.MaxPackageKg);
         if (chosen.Count == 0)
         {
+            if (pre) return 0;
             SayResult(zfwLimits
                 ? FsaPayloadRoom.NoneFitWords(destIcao, limit, room.MzfwKg, room.Source, room.ZfwKg, room.Charter)
                 : FormattableString.Invariant($"No packages to {destIcao} fit {ac.Label}: free payload {FsaWeight.Text(ac.AvailableKg)}, packages up to {FsaWeight.Text(ac.MaxPackageKg)}."));
-            return;
+            return 0;
         }
         double kg = chosen.Sum(p => p.SizeKg);
         int leftOut = candidates.Count(p => ac.MaxPackageKg <= 0 || p.SizeKg <= ac.MaxPackageKg) - chosen.Count;
-        string summary = FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {FsaWeight.Text(kg)}, ") +
+        string summary = (pre ? "Before the flight is booked: packages pay more than FS Airlines' own cargo, which fills whatever room is left once you book. " : "") +
+                         FormattableString.Invariant($"Load {chosen.Count} packages to {destIcao} onto {ac.Label}: {FsaWeight.Text(kg)}, ") +
                          FormattableString.Invariant($"paying {chosen.Sum(p => p.Payment):N0} v$, {chosen.Count(p => p.Priority)} of them priority. ") +
                          (zfwLimits
                              ? FormattableString.Invariant($"The maximum zero fuel weight leaves room for {FsaWeight.Text(limit)} (FS Airlines' free payload is {FsaWeight.Text(ac.AvailableKg)}). ")
@@ -167,13 +195,14 @@ public sealed partial class FsAirlinesForm
             // No (the default button, so Enter answers it) used to end in silence, which a pilot took for a load that
             // FS Airlines never confirmed (2026-12-03): say plainly that nothing was loaded
             _pkgStatus.Text = "No packages loaded.";
-            SayResult("No packages loaded.");
-            return;
+            if (!pre) SayResult("No packages loaded.");
+            return 0;
         }
         var (ok, message) = await _svc.LoadPackagesAsync(ac, chosen);
         _pkgStatus.Text = message;
         if (ok && _hasFlight) await RefreshFlightAsync();   // the booked flight lists what is on board
-        SayResult(message);
+        if (!pre || !ok) SayResult(message);
+        return ok ? kg : 0;
     }
 
     /// <summary>

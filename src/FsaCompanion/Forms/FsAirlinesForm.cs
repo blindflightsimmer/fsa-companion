@@ -1461,7 +1461,11 @@ public sealed partial class FsAirlinesForm : Form
             if (aircraft.All(a => a.Id != arrived.Id)) aircraft = aircraft.Append(arrived).ToList();   // FS Airlines may take a moment to list it
             preferAircraftId = arrived.Id;
         }
+        // packages first: once booked, FS Airlines' own cargo has taken the room (not for training flights)
+        double packedKg = trainingAircraftOnly ? 0 : await OfferPackagesBeforeBookingAsync(ac.Id, ac.TypeId, ac.Icao, route.Dep, route.Arr);
+        if (packedKg > 0) lead += FormattableString.Invariant($"Loaded {FsaWeight.Text(packedKg)} of packages. ");
         var r = await _svc.PilotCallAsync(p => _svc.Api.BookFlightAsync(p, route.Id, ac.Id));
+        if (!r.Ok && packedKg > 0) lead += $"The packages are still on {ac.Registration}: book it again, or unload them on the Packages tab. ";
         if (r.Ok)
         {
             _preferAircraftId = null;
@@ -1657,6 +1661,10 @@ public sealed partial class FsAirlinesForm : Form
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
                          + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?";
         if (MessageBox.Show(this, summary, "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        // packages first; a cargo limit (the SimBrief plan's cargo) then covers both, so the packages come off it
+        var fullAc = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == ac.Id);
+        double packedKg = await OfferPackagesBeforeBookingAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, _svc.Pilot?.Location ?? "", dest);
+        if (packedKg > 0 && cargo is int limitKg) cargo = Math.Max(0, limitKg - (int)Math.Ceiling(packedKg));
         _charterStatus.Text = "Booking the charter...";
         var r = await _svc.BookCharterAsync(ac.Id, dest, pax, cargo);
         // the website may answer with a confirmation step: show its words and ask again
@@ -1672,7 +1680,7 @@ public sealed partial class FsAirlinesForm : Form
         }
         _charterStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
         if (r.Booked) { _debriefShown = false; await RefreshFlightAsync(); }
-        SayResult(r.Booked ? $"Charter booked, {ac.Registration} to {dest}." +
+        SayResult(r.Booked ? (packedKg > 0 ? FormattableString.Invariant($"Loaded {FsaWeight.Text(packedKg)} of packages. ") : "") + $"Charter booked, {ac.Registration} to {dest}." +
                              (_svc.MyTourLegWords(_svc.Pilot?.Location ?? "", dest, ac.Icao) is { } tourLeg ? $" This is {tourLeg}." : TourWrongTypeWords(_svc.Pilot?.Location ?? "", dest, ac.Icao))
                            : r.Message);
     }

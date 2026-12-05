@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.4 - 5 December 2026
+- Booking: packages are now offered before the flight is booked. Once you have chosen the aircraft for a scheduled flight or a charter, the app offers the best packages to the destination that fit, loads them if you say yes, and then books. FS Airlines fills only what room is left with its own cargo. Booked the other way round, that cargo took the room and no package fitted. Packages pay several times more per kilogram than FS Airlines' own cargo.
+- The load is kept within the maximum zero fuel weight with a full cabin. When your SimBrief plan is for the same aircraft type and route, the packages never weigh more than the plan's cargo, so the booking still matches the plan. On a charter with a cargo limit, the packages come off that limit.
+- Nothing is asked when there are no packages to the destination, when none fit, or on a training flight.
+
 ## 1.28.3 - 5 December 2026
 - Charter: once an aircraft is chosen, the cargo limit box shows the most that aircraft type can take, so when you tick the limit you start at the top and step down. The box's name says the maximum too. A limit you already ticked, or one filled in from your SimBrief plan, is left alone.
 - Charter: the cargo limit is now labelled as FS Airlines' own cargo, with packages separate, so it is clear that a lower limit leaves room for packages.

@@ -67,6 +67,36 @@ public static class FsaPayloadRoom
                (charter ? " To carry packages on a charter, book it with less cargo." : "");
     }
 
+    /// <summary>FS Airlines' weight for a passenger with a bag (77 + 25 kg) and for a cabin crew member, and one
+    /// crew member per this many seats (9 on 450 seats, 3 on 121), as its briefings show.</summary>
+    public const double FsaPaxKg = 102, FsaCrewKg = 85;
+    public const int SeatsPerCrew = 50;
+    /// <summary>Kept under the maximum before a booking, where the passengers are an estimate.</summary>
+    public const double PreBookingMarginKg = 250;
+
+    /// <summary>
+    /// The room for packages on an aircraft BEFORE it is booked, kg: what the lower maximum zero fuel weight (FS
+    /// Airlines' and SimBrief's) leaves after FS Airlines' empty weight, a full cabin and its crew, less a margin; and
+    /// never more than the plan's cargo when the pilot flies a SimBrief plan (<paramref name="planCargoKg"/>). FS
+    /// Airlines fills what is left with its own cargo when the flight is booked, so packages loaded first take the
+    /// room that cargo would have had (they pay several times more per kg). Null when it cannot be worked out. Pure.
+    /// </summary>
+    public static double? PreBookingRoom(double? fsaMzfwKg, double? simMzfwKg, double? fsaDowKg, int? seats, double? planCargoKg)
+    {
+        double? mzfw = (fsaMzfwKg, simMzfwKg) switch
+        {
+            (double a and > 0, double b and > 0) => Math.Min(a, b),
+            (double a and > 0, _) => a,
+            (_, double b and > 0) => b,
+            _ => null,
+        };
+        double? room = null;
+        if (mzfw is double m && fsaDowKg is double dow && dow > 0 && seats is int n && n >= 0)
+            room = Math.Floor(m - dow - n * FsaPaxKg - Math.Ceiling(n / (double)SeatsPerCrew) * FsaCrewKg - PreBookingMarginKg);
+        if (planCargoKg is double pc && pc >= 0) room = room is double r ? Math.Min(r, Math.Floor(pc)) : Math.Floor(pc);
+        return room;
+    }
+
     /// <summary>The weights in the pilot's SimBrief plan when it is for this type; null otherwise.</summary>
     public static FsaAirframeWeights? FromPlan(SimBriefPlan? plan, string icao)
     {

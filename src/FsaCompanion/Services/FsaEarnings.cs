@@ -172,6 +172,10 @@ public sealed class FsaEarnings
     /// <summary>The load the airline's fares predict at a fare-to-typical ratio (0 to 1).</summary>
     public double LoadAt(double ratio) => _loadByBucket.Length == 0 ? 1 : _loadByBucket[Bucket(ratio)];
 
+    /// <summary>How many seats the aircraft has (the most of each class the airline's log saw it carry), else its
+    /// type's; null when the log has neither.</summary>
+    public int? SeatCount(int aircraftId, string type) => SeatsFor(aircraftId, type)?.Count;
+
     private Seats? SeatsFor(int aircraftId, string type) =>
         _seatsByAircraft.TryGetValue(aircraftId, out var s) && s.W > 0 ? s
         : type.Length > 0 && _seatsByType.TryGetValue(type, out var t) && t.W > 0 ? t : null;

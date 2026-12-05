@@ -64,3 +64,23 @@ public class LighterAircraftAndNoRoomTests
         Assert.DoesNotContain("charter", FsaCompanion.Services.FsaPayloadRoom.NoneFitWords("NTAA", 66, 58500, "", 58384, charter: false));
     }
 }
+
+public class PreBookingRoomTests
+{
+    [Fact]
+    public void A_777_300ER_with_450_seats_has_room_for_about_23_tonnes()
+    {
+        // FS Airlines: MZFW 237,683, DOW 167,829; 450 seats x 102 kg, 9 crew x 85 kg; the log shows 23,189 kg filled
+        double? room = FsaCompanion.Services.FsaPayloadRoom.PreBookingRoom(237683, 237682, 167829, 450, null);
+        Assert.Equal(237682 - 167829 - 45900 - 765 - 250, room);
+    }
+
+    [Fact]
+    public void The_lower_maximum_wins_and_a_plan_caps_it()
+    {
+        Assert.Equal(1000 - 250, FsaCompanion.Services.FsaPayloadRoom.PreBookingRoom(90000, 61000, 50000, 100, null) - (61000 - 50000 - 10200 - 170 - 1000));
+        Assert.Equal(3000, FsaCompanion.Services.FsaPayloadRoom.PreBookingRoom(237683, null, 167829, 450, 3000));
+        Assert.Equal(4000, FsaCompanion.Services.FsaPayloadRoom.PreBookingRoom(null, null, null, null, 4000.7));
+        Assert.Null(FsaCompanion.Services.FsaPayloadRoom.PreBookingRoom(237683, null, null, 450, null));
+    }
+}
