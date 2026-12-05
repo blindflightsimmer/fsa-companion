@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.27.1 - 5 December 2026
+- When a scheduled flight only allows certain aircraft types and none of them is free at its departure, FSA Companion now says so instead of "No aircraft is available", for example: "BVI0367 is only flown with the Boeing 737-800, and none is free at EGNX. The aircraft free there, McDonnell Douglas MD-11 or Airbus A320neo, cannot fly it."
+- Booking a flight from another airport in the Airline schedule list now checks for an aircraft that can fly it before your move there is paid. If there is none and you do not move one in, you are not moved and nothing is paid.
+
 ## 1.27.0 - 4 December 2026
 - Tours: a new Tours tab with more than 170 tours, each a set of flights flown in order. There are capitals and island hops, around the world in forty flights, famous routes such as the Kangaroo Route, aircraft tours such as A350 Long Haul, A380 Hubs of the World and 777 Cargo Bonanza, and tours built from the airline's own schedule.
 - Every airport on every tour has an ILS and a runway long enough for the tour's aircraft.

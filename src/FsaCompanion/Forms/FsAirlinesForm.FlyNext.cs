@@ -264,11 +264,13 @@ public sealed partial class FsAirlinesForm
         if (answer is MoveAnswer.No or MoveAnswer.Failed) return (false, null);
         if (!aircraftThere)
         {
-            var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is free at {route.Dep} for {route.Number}.", preferIcao: preferIcao);
+            string none = FsaFlyNext.NoAircraftWords(route, route.Dep, fleet, _svc.TypeNameById);
+            var (handled, arrived) = await OfferAircraftMoveAsync(route.Dep, route, route.Arr, none, preferIcao: preferIcao);
             if (arrived == null)
             {
-                if (!handled) SayResult($"No aircraft is free at {route.Dep} for {route.Number} right now.");
-                if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {route.Dep} for {route.Number}, so you were not moved there.");
+                // one utterance: a second SayResult would cut the reason off
+                if (!handled) SayResult(none + (answer == MoveAnswer.Yes ? " You were not moved there." : ""));
+                else if (answer == MoveAnswer.Yes) SayResult($"No aircraft was moved to {route.Dep} for {route.Number}, so you were not moved there.");
                 return (false, null);
             }
             aircraft = arrived;

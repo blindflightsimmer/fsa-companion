@@ -1370,10 +1370,11 @@ public sealed partial class FsAirlinesForm : Form
         // FS Airlines offers aircraft only for where the pilot is. Booking a flight from another airport (the list
         // Fleet's "Book a flight with this aircraft" shows after a No to the move) used to ask it anyway, get nothing
         // back and say "No aircraft is available at EIDW" with aircraft standing there. Ask the move again instead.
-        var moved = await MoveToAsync(route.Dep, $"{route.Number} departs {route.Dep}.");
-        if (moved == null) return;   // the move failed, and said why
-        if (moved == false) { SayResult($"Not booked. {route.Number} leaves from {route.Dep}, and FS Airlines only books from the airport you are at."); return; }
-        await BookRouteAsync(route, preferAircraftId: _preferAircraftId);
+        // The aircraft is settled BEFORE the pilot's paid move (PrepareDepartureAsync): 2026-12-05 the move to EGNX
+        // was paid for BVI0367, a 737-800-only flight, with no 737-800 there.
+        var (ready, there) = await PrepareDepartureAsync(route, null, $"{route.Number} departs {route.Dep}.");
+        if (!ready) return;   // said No, or nothing can fly it from there: already said
+        await BookRouteAsync(route, preferAircraftId: there?.Id ?? _preferAircraftId);
     }
 
     /// <summary>
@@ -1393,8 +1394,9 @@ public sealed partial class FsAirlinesForm : Form
             bool none = acs.Ok || acs.Status == "NOT FOUND";
             if (!none) { SayResult(lead + acs.Explain()); return false; }
             // none free there: offer to move one of the airline's aircraft, then carry on with it
-            var (handled, arrived) = trainingAircraftOnly ? (false, null) : await OfferAircraftMoveAsync(route.Dep, route, route.Arr, $"No aircraft is available at {route.Dep} for {route.Number}.");
-            if (arrived == null) { if (!handled) SayResult(lead + $"No aircraft is available for {route.Number}."); return false; }
+            string why = FsaFlyNext.NoAircraftWords(route, route.Dep, await _svc.FleetListAsync(), _svc.TypeNameById);
+            var (handled, arrived) = trainingAircraftOnly ? (false, null) : await OfferAircraftMoveAsync(route.Dep, route, route.Arr, why);
+            if (arrived == null) { if (!handled) SayResult(lead + why); return false; }
             using (FsaCallGate.Fresh()) acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
             if (!acs.Ok || acs.Data is not { Count: > 0 }) { SayResult(lead + $"{arrived.Registration} is at {route.Dep}, but FS Airlines does not offer it for {route.Number} yet. Try booking again in a moment."); return false; }
             preferAircraftId = arrived.Id;

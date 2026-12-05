@@ -483,6 +483,42 @@ public static class FsaFlyNext
             .Contains(a.TypeId.ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>
+    /// Why no aircraft can be booked for <paramref name="r"/> at <paramref name="at"/>, in words. A flight whose
+    /// schedule entry names aircraft types is only offered those types: with other aircraft standing at the airport,
+    /// "No aircraft is available" on its own read as a fault (BVI0367 from EGNX, 2026-12-05: 737-800 only, and the
+    /// airport held an MD-11, an A320neo and three light aircraft). <paramref name="typeName"/> names a type id, or
+    /// null when it is not known; the fleet's own rows are asked next.
+    /// </summary>
+    public static string NoAircraftWords(FsaRoute r, string at, IReadOnlyCollection<FsaAircraft>? fleet, Func<int, string?>? typeName = null)
+    {
+        string list = r.AircraftTypes.Trim();
+        if (list.Length == 0 || list == "-1") return $"No aircraft is free at {at} for {r.Number}.";
+        var names = new List<string>();
+        bool allNamed = true;
+        foreach (string part in list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string? name = int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) ? typeName?.Invoke(id) : null;
+            if (string.IsNullOrWhiteSpace(name) && fleet?.FirstOrDefault(a => a.TypeId == id && a.TypeId > 0) is { } known)
+                name = $"{known.Manufacturer} {known.TypeName}".Trim();
+            if (string.IsNullOrWhiteSpace(name)) { allNamed = false; continue; }
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+        }
+        string only = !allNamed || names.Count == 0 ? "certain aircraft types"
+            : names.Count <= 3 ? "the " + Join(names)
+            : $"the {string.Join(", ", names.Take(3))} and {names.Count - 3} more types";
+        string text = $"{r.Number} is only flown with {only}, and none is free at {at}.";
+        var others = fleet?.Where(a => a.FreeForBooking && string.Equals(a.Location, at, StringComparison.OrdinalIgnoreCase) && !Allowed(r, a))
+            .Select(a => $"{a.Manufacturer} {a.TypeName}".Trim()).Where(n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (others is { Count: > 0 })
+            text += $" The aircraft free there, {Join(others.Take(5).ToList())}{(others.Count > 5 ? " and others" : "")}, cannot fly it.";
+        return text;
+
+        static string Join(IReadOnlyList<string> n) =>
+            n.Count == 1 ? n[0] : string.Join(", ", n.Take(n.Count - 1)) + " or " + n[^1];
+    }
+
     /// <summary>An aircraft of the airline's training fleet that is a jet (a type of airliner range; the Mooneys are not).</summary>
     public static bool TrainingJet(FsaAircraft a) =>
         a.FleetName.Contains("training", StringComparison.OrdinalIgnoreCase) && FsaAircraftRange.Of(a.Icao) is >= 1300;

@@ -2794,6 +2794,10 @@ public sealed partial class FsAirlinesService : IDisposable
     }
 
     /// <summary>"Airbus A350-900ULR (A359)" when the type is known, else the ICAO code's name.</summary>
+    /// <summary>"Boeing 737-800" for a type id of FS Airlines' type table; null when the table is not read yet or lacks it.</summary>
+    public string? TypeNameById(int typeId) =>
+        _types != null && _types.TryGetValue(typeId, out var t) ? $"{t.Manufacturer} {t.Type}".Trim() : null;
+
     public string TypeName(FsaAircraft a)
     {
         if (a.TypeId > 0 && _types != null && _types.TryGetValue(a.TypeId, out var t))
