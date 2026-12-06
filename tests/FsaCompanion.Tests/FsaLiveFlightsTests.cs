@@ -198,6 +198,8 @@ public class FsaLiveFlightsTests
         var ended = changes.Step(Array.Empty<FsaLiveFlight>()).ended;   // missing twice: it ended, last seen near Hong Kong
         var said = FsaLiveFlights.Notices(Array.Empty<FsaLiveFlight>(), ended, _ => false, t => "A350-900");
         Assert.Equal(new[] { "Robin Kipp has landed in Hong Kong." }, said);
+        // the landing's report will be read out: the landed notice is left out, not said twice
+        Assert.Empty(FsaLiveFlights.Notices(Array.Empty<FsaLiveFlight>(), ended, _ => false, t => t, reportFollows: true));
         Assert.Empty(FsaLiveFlights.Notices(new[] { robin }, ended, _ => true, t => t));
         var started = FsaLiveFlights.Notices(new[] { robin }, Array.Empty<FsaLiveFlight>(), _ => false, t => "A350-900 (A359)");
         Assert.Equal(new[] { "Robin Kipp has started BVI3480, Boston to Hong Kong, A350-900 (A359)." }, started);

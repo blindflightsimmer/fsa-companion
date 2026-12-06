@@ -523,10 +523,12 @@ public static class FsaLiveFlights
     /// Boston to Hong Kong, A350-900." A flight gone in <paramref name="current"/> AND in <paramref name="previous"/>'s
     /// own absence check is decided by the caller (it must be missing twice running, so one missed read is not a
     /// landing): gone near its destination, "Robin Kipp has landed in Hong Kong."; gone elsewhere, "Robin Kipp's flight
-    /// BVI3480 to Hong Kong has ended." The pilot's own flight is never announced.
+    /// BVI3480 to Hong Kong has ended." The pilot's own flight is never announced. With <paramref name="reportFollows"/>
+    /// true, a landing is left out: its report is read out a minute later and says it ("…'s flight to Hong Kong is
+    /// in: …"), so it was heard twice.
     /// </summary>
     public static List<string> Notices(IReadOnlyList<FsaLiveFlight> started, IReadOnlyList<FsaLiveFlight> ended, Func<FsaLiveFlight, bool> isMine, Func<string, string> typeName,
-        Func<FsaLiveFlight, bool>? backInHangar = null)
+        Func<FsaLiveFlight, bool>? backInHangar = null, bool reportFollows = false)
     {
         var said = new List<string>();
         foreach (var f in started.Where(f => !isMine(f)))
@@ -536,7 +538,8 @@ public static class FsaLiveFlights
         }
         foreach (var f in ended.Where(f => !isMine(f)))
         {
-            bool landed = f.ArrLat is double a && f.ArrLon is double b && DistanceNm(f.Lat, f.Lon, a, b) <= LandedWithinNm;
+            bool landed = Landed(f);
+            if (landed && reportFollows) continue;
             // gone far from its destination and booked again: FS Airlines kept the booking (the client exited or crashed)
             said.Add(landed ? $"{Who(f)} has landed in {f.To}."
                 : backInHangar?.Invoke(f) == true ? $"{Who(f)}'s flight {f.Number} to {f.To} stopped before landing and is back in the hangar."
@@ -544,6 +547,10 @@ public static class FsaLiveFlights
         }
         return said;
     }
+
+    /// <summary>Gone from the map within <see cref="LandedWithinNm"/> of its destination: landed.</summary>
+    public static bool Landed(FsaLiveFlight f) =>
+        f.ArrLat is double a && f.ArrLon is double b && DistanceNm(f.Lat, f.Lon, a, b) <= LandedWithinNm;
 
     private static string Who(FsaLiveFlight f) =>
         !string.IsNullOrWhiteSpace(f.Pilot) ? f.Pilot : string.IsNullOrWhiteSpace(f.Airline) ? "A pilot" : $"A {f.Airline} pilot";

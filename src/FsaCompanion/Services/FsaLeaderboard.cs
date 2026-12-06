@@ -149,8 +149,8 @@ public static class FsaLeaderboard
     }
 
     /// <summary>
-    /// The sentence spoken when FSA Companion starts: the pilot's FS Airlines location, and a congratulation for
-    /// whoever leads this week's standings (the Airline tab's rule: time in the air). Either half may be missing —
+    /// The sentence spoken when FSA Companion starts: the pilot's FS Airlines location, and a congratulation when the
+    /// pilot leads this week's standings (the Airline tab's rule: time in the air). Either half may be missing —
     /// no location without a sign-in, no flights early in the week — and nothing at all returns "".
     /// </summary>
     public static string Welcome(string? location, string? airportName, IReadOnlyList<FsaAirlineFlight>? all, int myPilotId, DateTime nowUtc)
@@ -166,7 +166,7 @@ public static class FsaLeaderboard
             var pilots = Totals(all.Where(f => f.When is { } w && w >= from && w < to));
             if (pilots.Count == 0) parts.Add("Nobody has flown this week yet, so the lead is yours for the taking.");
             else if (pilots[0].PilotId == myPilotId) parts.Add("Congratulations, you are leading the standings this week!");
-            else parts.Add($"Congratulations {pilots[0].Pilot}, leading the standings this week!");
+            // another pilot leading is not news for this pilot at every start (the Airline tab has the standings)
         }
         return string.Join(" ", parts);
     }

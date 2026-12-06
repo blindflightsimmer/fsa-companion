@@ -192,11 +192,12 @@ public static class FsaCompetition
         return (n, thisWeek);
     }
 
-    /// <summary>The streak at start-up, from 2 weeks on.</summary>
+    /// <summary>The streak at start-up, from 2 weeks on, and only while this week is still to fly: once it is flown
+    /// there is nothing to do about it, and every flight's news already says "That is N weeks in a row".</summary>
     public static string? StreakLine(int weeks, bool flownThisWeek)
     {
-        if (weeks < 2) return null;
-        return flownThisWeek ? $"You have flown {weeks} weeks in a row." : $"You have flown {weeks} weeks in a row. Fly this week to make it {weeks + 1}.";
+        if (weeks < 2 || flownThisWeek) return null;
+        return $"You have flown {weeks} weeks in a row. Fly this week to make it {weeks + 1}.";
     }
 
     /// <summary>Whether a filed report is the flight that just left the live map: same pilot and flight number,
@@ -216,13 +217,15 @@ public static class FsaCompetition
     /// airline's last 2,000 flights, across sims; the gentlest real ones are 6 to 30 feet per minute), never a
     /// perfect landing, so it is said as not recorded and never wins anything.
     /// </summary>
-    public static string OtherPilotReport(IReadOnlyList<FsaAirlineFlight> airline, FsaAirlineFlight f, string toName, DateTime nowUtc)
+    public static string OtherPilotReport(IReadOnlyList<FsaAirlineFlight> airline, FsaAirlineFlight f, string toName, DateTime nowUtc, bool landed = true)
     {
         var parts = new List<string> { Inv($"rating {f.Rating:0.#}") };
         parts.Add(f.LandingVs != 0 ? $"landed at {Math.Abs(f.LandingVs)} feet per minute" : "landing rate not recorded");
         if (f.Earned > 0) parts.Add(Inv($"earned the airline {f.Earned:N0} v$"));
         string where = toName.Trim().Length > 0 ? toName.Trim() : f.Arr;
-        string line = $"{f.Pilot}'s flight to {where} is in: {string.Join(", ", parts)}.";
+        // "is in" only for a flight that left the map at its destination; one that ended elsewhere was not "in"
+        string line = landed ? $"{f.Pilot}'s flight to {where} is in: {string.Join(", ", parts)}."
+                             : $"{f.Pilot}'s report for the flight to {where}: {string.Join(", ", parts)}.";
         return LandingAchievement(airline, f, nowUtc) is { } a ? line + " " + a : line;
     }
 
