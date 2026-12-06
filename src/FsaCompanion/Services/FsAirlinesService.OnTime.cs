@@ -146,19 +146,25 @@ public sealed partial class FsAirlinesService
         var l = new List<string>();
         // with a plan the report's own line says the time, the plan's and the taxi, flight or block time
         var mine = t.Plan == null ? new List<string>() : t.Report().Where(x => x.StartsWith(what + " ", StringComparison.Ordinal)).ToList();
-        if (mine.Count > 0) { l.AddRange(mine); l.Add("Times are UTC."); }
+        // "UTC" with the report's own time, not a filler line of its own
+        if (mine.Count > 0) l.AddRange(mine.Select(UtcAfterFirstTime));
         else if (at is { } a) l.Add($"{what} at {a.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)} UTC.");
         if (t.Plan == null)
         {
-            l.Add(t.WrongDatePlanOut != null
-                ? "Your SimBrief plan was for another date, so there is nothing to compare with."
-                : "No SimBrief plan for this flight, so there is nothing to compare with.");
+            // said once, in the first report: with no plan there is nothing to compare with, and four reports a
+            // flight saying so told the pilot nothing new (a plan for another date is worth hearing once: it can be fixed)
+            if (what == "Off blocks" && t.WrongDatePlanOut != null)
+                l.Add("Your SimBrief plan was for another date, so there is nothing to compare with.");
             return l;
         }
         // the verdict's sentences after its first ("On blocks 4 minutes late."), which the lines above already say
         if (said != null) l.AddRange(SplitSentences(said).Skip(1));
         return l;
     }
+
+    /// <summary>"Off blocks 16:52, planned 16:40: …" becomes "Off blocks 16:52 UTC, planned 16:40: …".</summary>
+    internal static string UtcAfterFirstTime(string line) =>
+        new System.Text.RegularExpressions.Regex(@"\b(\d{1,2}:\d{2})\b(?! UTC)").Replace(line, "$1 UTC", 1);
 
     private static List<string> SplitSentences(string s) =>
         System.Text.RegularExpressions.Regex.Split(s.Trim(), @"(?<=[.!?])\s+").Where(x => x.Length > 0).ToList();

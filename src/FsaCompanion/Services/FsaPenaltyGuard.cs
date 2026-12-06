@@ -28,7 +28,7 @@ public readonly record struct FsaSample(
 /// invented one and stayed silent for heavies up to 300 kt). Warned like the taxi speed, at 15 s and 45 s, and not
 /// at all once the pilot has pressed the client's High Speed Approved.</item>
 /// <item>"low altitude": below 500 ft above ground more than 5 nm from both airports. Needs the airports.</item>
-/// <item>"parking brakes not enabled" / "still rolling when ending flight": a reminder once stopped after landing.</item>
+/// <item>"parking brakes not enabled" / "still rolling when ending flight": a reminder once stopped for a minute after landing, again at the next such stop after taxiing on.</item>
 /// <item>simulation rate above the route's limit ("exceeded too many times" aborts the flight).</item>
 /// <item>"refueling during flight": fuel going UP after the flight has started.</item>
 /// </list>
@@ -57,6 +57,9 @@ public sealed class FsaPenaltyGuard
     private bool _landed;
     private DateTime? _stoppedSince;
     private bool _brakeWarned;
+
+    /// <summary>The refuel warning has been said this flight (the client's own refuel line is then not said again).</summary>
+    public bool FuelWarned => _fuelWarned;
     private bool _simRateWarned;
     private double? _minFuelKg;
     private bool _fuelWarned;
@@ -149,15 +152,23 @@ public sealed class FsaPenaltyGuard
         else if (s.AglFt > 700 || !far) _lowWarned = false;
     }
 
+    /// <summary>Stopped this long after landing without the parking brake: reminded. Long enough that an ordinary
+    /// hold short on the taxi in is usually over first; once per stop, again after taxiing on (above
+    /// <see cref="BrakeRearmKts"/>), so it is heard at the stand, not only at the first stop after landing.</summary>
+    public const int BrakeReminderSeconds = 60;
+    public const double BrakeRearmKts = 5;
+
     private void ParkingBrake(FsaSample s, List<string> said)
     {
+        // taxiing again (a hold short is over): the next long stop may be the stand, where the reminder belongs
+        if (s.GroundSpeedKts > BrakeRearmKts) _brakeWarned = false;
         if (!_landed || !s.OnGround || s.GroundSpeedKts > 1 || s.ParkingBrakeSet)
         {
             _stoppedSince = null;
             return;
         }
         _stoppedSince ??= s.Utc;
-        if (!_brakeWarned && (s.Utc - _stoppedSince.Value).TotalSeconds >= 20)
+        if (!_brakeWarned && (s.Utc - _stoppedSince.Value).TotalSeconds >= BrakeReminderSeconds)
         {
             _brakeWarned = true;
             said.Add("Set the parking brake before ending the FS Airlines flight.");

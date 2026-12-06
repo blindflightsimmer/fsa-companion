@@ -149,8 +149,26 @@ public class FsAirlinesPenaltyGuardTests
         g.Process(Air(1, 150, 3000));
         var said = new List<string>();
         for (int i = 2; i < 30; i++) said.AddRange(g.Process(Ground(i, 0)));
+        Assert.Empty(said);   // a hold short on the taxi in: not yet
+        for (int i = 30; i < 80; i++) said.AddRange(g.Process(Ground(i, 0)));
         Assert.Single(said);
         Assert.Contains("parking brake", said[0]);
+    }
+
+    [Fact]
+    public void Parking_brake_reminder_again_after_taxiing_on()
+    {
+        var g = new FsaPenaltyGuard();
+        g.StartFlight();
+        g.Process(Ground(0, 10));
+        g.Process(Air(1, 150, 3000));
+        var said = new List<string>();
+        for (int i = 2; i < 70; i++) said.AddRange(g.Process(Ground(i, 0)));      // a long hold short: reminded
+        for (int i = 70; i < 100; i++) said.AddRange(g.Process(Ground(i, 12)));   // taxiing on
+        for (int i = 100; i < 170; i++) said.AddRange(g.Process(Ground(i, 0)));   // at the stand: reminded again
+        Assert.Equal(2, said.Count);
+        for (int i = 170; i < 240; i++) said.AddRange(g.Process(Ground(i, 0)));   // still stopped: not repeated
+        Assert.Equal(2, said.Count);
     }
 
     [Fact]

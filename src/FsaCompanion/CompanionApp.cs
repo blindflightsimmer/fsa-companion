@@ -57,8 +57,9 @@ internal sealed class CompanionApp
         if (SettingsManager.Current.FsAirlinesStartClient)
         {
             var (started, note) = FsaClientLauncher.Start(SettingsManager.Current.FsAirlinesClientAutoLogin, SettingsManager.Current.FsAirlinesClientReadOnlyFuel, SettingsManager.Current.FsAirlinesClientAutosaveOff);
-            if (started) _announcer.AnnounceWithQueue("Starting the FS Airlines client.");
-            if (note != null) _announcer.AnnounceWithQueue(note);
+            // "Starting" is not said: "FS Airlines client connected" follows in seconds. With the client hidden, a
+            // missing saved login is said by the hidden-login watch instead (it shows the client, so it can be acted on)
+            if (note != null && !(started && SettingsManager.Current.FsAirlinesHideClient)) _announcer.AnnounceWithQueue(note);
         }
         _service.Start();
         _sim.Start();
@@ -138,16 +139,28 @@ internal sealed class CompanionApp
         catch (Exception ex) { Log.Warn("Training", ex.Message); }
     }
 
+    /// <summary>Lower-cases the first letter only ("FS Airlines" keeps its capitals mid-sentence).</summary>
+    private static string LowerFirst(string s) => s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s[1..];
+
+    /// <summary>The day the activity reminder was last said (UTC, yyyy-MM-dd): at most once a day, not every start.</summary>
+    private static string ActivityReminderDayFile => Path.Combine(AppPaths.DataFolder, "activity_reminder_day.txt");
+
     private async Task AnnounceActivityReminderAsync()
     {
         try
         {
+            string today = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            if (File.Exists(ActivityReminderDayFile) && File.ReadAllText(ActivityReminderDayFile).Trim() == today) return;
             await Task.Delay(2000);
             var login = await _service.EnsureLoginAsync();
             if (!login.Ok || _form.IsDisposed) return;
             var reports = await _service.Api.GetFlightReportsAsync(login.Data!.PilotId, 1);
             if (!reports.Ok || reports.Data is not { Count: > 0 } list || _form.IsDisposed) return;
-            if (FsaPolicy.ActivityReminder(list[0].When, DateTime.UtcNow) is { } text) _announcer.AnnounceWithQueue(text);
+            if (FsaPolicy.ActivityReminder(list[0].When, DateTime.UtcNow) is { } text)
+            {
+                _announcer.AnnounceWithQueue(text);
+                AtomicFile.Write(ActivityReminderDayFile, today);
+            }
         }
         catch (Exception ex) { Log.Warn("Activity", ex.Message); }
     }
@@ -266,7 +279,7 @@ internal sealed class CompanionApp
             var booked = _service.Booked != null
                 ? new FsaResult<FsaBookedFlight>("SUCCESS", _service.Booked)
                 : await _service.LoadBookedFlightAsync();
-            parts.Add(booked.Ok && booked.Data is { } b ? $"booked {b.Number}, {b.Dep} to {b.Arr}" : booked.Explain().ToLowerInvariant());
+            parts.Add(booked.Ok && booked.Data is { } b ? $"booked {b.Number}, {b.Dep} to {b.Arr}" : LowerFirst(booked.Explain()));
         }
         else parts.Add("not signed in to FS Airlines");
         _announcer.AnnounceImmediate(string.Join(". ", parts) + ".");

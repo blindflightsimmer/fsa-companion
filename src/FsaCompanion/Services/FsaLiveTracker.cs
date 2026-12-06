@@ -95,6 +95,10 @@ public sealed class FsaLiveTracker : IDisposable
     /// flight in place of the website's, which lags.</summary>
     public Func<string?>? MyLivePhase { get; set; }
 
+    /// <summary>Another pilot's landing is said by its report, read out a minute later (the owner's competition news):
+    /// the landed notice is then left out.</summary>
+    public Func<bool>? ReportFollows { get; set; }
+
     public event Action? Updated;
 
     /// <summary>An airline flight started or ended (true when one ended): aircraft have moved, and an ended flight
@@ -240,7 +244,7 @@ public sealed class FsaLiveTracker : IDisposable
                 if (f.ArrLat is double la && f.ArrLon is double lo && FsaLiveFlights.DistanceNm(f.Lat, f.Lon, la, lo) <= FsaLiveFlights.LandedWithinNm)
                     _startsSaid.Landed(f);
             if (_speakNotices())
-                foreach (var line in FsaLiveFlights.Notices(newlyStarted, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, bookedNow)))
+                foreach (var line in FsaLiveFlights.Notices(newlyStarted, ended, IsMine, ShortTypeName, f => FsaLiveFlights.IsBookedAgain(f, bookedNow), ReportFollows?.Invoke() == true))
                 {
                     Log.Info("live", "said: " + line);
                     _say(line);

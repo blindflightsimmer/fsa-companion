@@ -91,6 +91,10 @@ public sealed partial class FsAirlinesService : IDisposable
     private DateTime _routesAt, _aircraftAt;
     public FsaBookedFlight? Booked { get; private set; }
 
+    /// <summary>The booking the last uploaded report was for (set as the report is uploaded, before
+    /// <see cref="Booked"/> is cleared), for whatever moves on after the flight (the roster).</summary>
+    public FsaBookedFlight? LastFlownBooking { get; private set; }
+
     public event EventHandler? StateChanged;
 
     /// <summary>Raised (UI thread) when the client has uploaded a flight's report: the flight is over.</summary>
@@ -142,6 +146,8 @@ public sealed partial class FsAirlinesService : IDisposable
         Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
         Api.AirlineLogStillCurrent = AirlineLogStillCurrentAsync;
         Live.MyLivePhase = () => Guard.FlightActive ? _lastPhase : null;
+        // a landing whose report will be read out (OnOtherFlightsEnded) is said by that report, not twice
+        Live.ReportFollows = () => Enabled && S.SpeakCompetitionNews && HasLogin;
         // who booked the hangar flights: the pilots' profile pages and the aircraft export, website only (never the API)
         Live.ProfilePage = async id => HasLogin && Pilot != null ? (await Web.GetProfilePageAsync(Credentials().vaId, id, WebSignIn)).html : null;
         Live.Fleet = async since => (await FleetFromWebsiteAsync(refresh: _fleetCsvAt < since).ConfigureAwait(true)) ?? Api.ParseKeptAircraftList();
@@ -259,7 +265,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 {
                     _saidOtherReports.Add(OtherReportKey(report));
                     _awaitedReports.Remove(a);
-                    string line = FsaCompetition.OtherPilotReport(log.Data, report, a.flight.To, now);
+                    string line = FsaCompetition.OtherPilotReport(log.Data, report, a.flight.To, now, FsaLiveFlights.Landed(a.flight));
                     Log.Info("fsairlines", "other pilot's report: " + line);
                     string? challenge = await ChallengeNewsAsync(log.Data, report);
                     if (challenge != null) Log.Info("challenges", challenge);
@@ -322,6 +328,18 @@ public sealed partial class FsAirlinesService : IDisposable
     /// <summary>The client's aborted-flight page is showing (Continue Flight / Delete Flight): an abort is pending,
     /// also when FSA Companion was not running when it happened.</summary>
     /// <summary>After the client reset mid-flight: what FS Airlines now says about the booking (one read).</summary>
+    /// <summary>The client lost the simulator: said a few seconds later, unless the client aborts the flight for it
+    /// meanwhile (its abort line says the same, "aborted the flight: the client lost the simulator").</summary>
+    private async Task SaySimLostUnlessAbortedAsync()
+    {
+        try
+        {
+            await Task.Delay(5000);
+            if (Guard.FlightActive) Say("The FS Airlines client lost the simulator.");
+        }
+        catch (Exception ex) { Log.Info("fsairlines", $"sim lost: {ex.Message}"); }
+    }
+
     private async Task RefreshBookingAfterResetAsync()
     {
         try
@@ -343,6 +361,8 @@ public sealed partial class FsAirlinesService : IDisposable
 
     /// <summary>The aborted flight is over (continued, deleted, or no longer in progress on FS Airlines).</summary>
     private DateTime _abortedAtUtc;
+    /// <summary>The client's "Flight Aborted" box has been spoken: its later abort log line is not.</summary>
+    private bool _abortBoxSpoken;
 
     /// <summary>The client's Flying page is showing: the flight is under way again — unless the abort was only a
     /// moment ago, when the client can still be painting the page it is about to leave.</summary>
@@ -353,6 +373,7 @@ public sealed partial class FsAirlinesService : IDisposable
 
     public void ClearAborted()
     {
+        _abortBoxSpoken = false;
         if (!AbortedPending) return;
         AbortedPending = false;
         Log.Info("fsairlines", "aborted flight cleared");
@@ -672,7 +693,10 @@ public sealed partial class FsAirlinesService : IDisposable
                 MarkAborted();
                 PolicyExit.Reset();   // the client stopped the flight itself: nothing left to submit
                 Log.Info("fsairlines", "flight aborted (the client's own message box)");
-                Say($"FS Airlines aborted the flight: {text}. {buttons}. Answer it on the Flight tab of FSA Companion.");
+                _abortBoxSpoken = true;   // the log's abort line, written once the box is answered, is not said again
+                // the box's title is "Flight Aborted": "aborted the flight: Flight Aborted" said it twice
+                string why = dlg.Text.Trim().TrimEnd('.');
+                Say($"FS Airlines aborted the flight{(why.Length > 0 ? ": " + why : "")}. {buttons}. Answer it on the Flight tab of FSA Companion.");
             }
             else Say($"FS Airlines client asks: {text}. {buttons}. Answer it on the Flight tab of FSA Companion.");
         }
@@ -791,8 +815,9 @@ public sealed partial class FsAirlinesService : IDisposable
                 // over the airline's limit this is always spoken, events setting or not: the client is about to close
                 if (speak || overLimit)
                 {
-                    string verdict = rate > 600 ? " That counts as a hard landing." : "";
-                    string rule = overLimit ? " " + FsaPolicyExit.ArmedText(FsaPolicy.HardLandingReason(vs, S.FsAirlinesHardLandingLimitFpm)) : "";
+                    // over the limit, the rule's sentence says how hard it was; the rate is not said a second time
+                    string verdict = rate > 600 && !overLimit ? " That counts as a hard landing." : "";
+                    string rule = overLimit ? " " + FsaPolicyExit.HardLandingRuleText(S.FsAirlinesHardLandingLimitFpm, PolicyExit.LastArmAddedReason) : "";
                     Say($"FS Airlines touchdown rate {rate} feet per minute.{verdict}{rule}");
                 }
                 break;
@@ -825,6 +850,7 @@ public sealed partial class FsAirlinesService : IDisposable
                     KeepLogin(refreshTime: false);
                 }
                 // the booking was used up by the flight: known without asking (until any real read, or a booking)
+                LastFlownBooking = Booked;   // the window's roster needs it after this (FlightReportUploaded)
                 Booked = null;
                 _noBookingAfterReport = true;
                 if (speak) Say("FS Airlines report uploaded.");
@@ -849,7 +875,8 @@ public sealed partial class FsAirlinesService : IDisposable
                 EndedWithoutReport();
                 ClearOnTime();   // an aborted flight has no times worth keeping
                 Api.Gate.Forget(FsaApiClient.BookingState);
-                bool alreadyTold = AbortedPending && (DateTime.UtcNow - _abortedAtUtc).TotalSeconds < 120;   // its message box said it
+                bool alreadyTold = _abortBoxSpoken;   // its message box said it (answered however much later)
+                _abortBoxSpoken = false;
                 MarkAborted();
                 if (PolicyExit.Current == FsaPolicyExit.Stage.ExitPressed)
                 {
@@ -881,17 +908,17 @@ public sealed partial class FsAirlinesService : IDisposable
                 Api.Gate.Forget(FsaApiClient.BookingState);
                 MarkAborted();
                 PolicyExit.Reset();
-                Say("The FS Airlines client went back to its start without a report, so this flight is no longer being tracked. FSA Companion is checking your booking with FS Airlines.");
+                Say("The FS Airlines client went back to its start without a report, so this flight is no longer being tracked.");
                 _ = RefreshBookingAfterResetAsync();
                 break;
             case FsaLogEventKind.SimConnectionLost:
-                if (Guard.FlightActive) Say("The FS Airlines client lost the simulator.");
+                if (Guard.FlightActive) _ = SaySimLostUnlessAbortedAsync();
                 break;
             case FsaLogEventKind.HighSpeedApproved:
                 Guard.ApproveHighSpeed();   // pressed by the pilot (here or in the client): nothing to announce
                 break;
             case FsaLogEventKind.InflightRefuel:
-                Say("FS Airlines noticed fuel being added during the flight.");
+                if (!Guard.FuelWarned) Say("FS Airlines noticed fuel being added during the flight.");   // the guard said it first
                 break;
             case FsaLogEventKind.ServerProblem:
                 if ((DateTime.UtcNow - _lastServerWarning).TotalMinutes >= 10)
@@ -1084,8 +1111,12 @@ public sealed partial class FsAirlinesService : IDisposable
         _lastPenaltyScan = DateTime.UtcNow;
         var page = await ReadPageAsync(5000);
         if (page == null || !page.Title.StartsWith("Fly", StringComparison.OrdinalIgnoreCase)) return;
+        // with the client's log followed, penalties are spoken from the log (its own wording, once each); the page's
+        // spelling differs (and OCR misreads it), so speaking both said one penalty twice. The page still feeds the
+        // list and the policy check.
+        bool fromLog = _log.AttachedAt.path != null;
         foreach (var p in FsaInFlight.PenaltiesFromPage(page))
-            if (_penaltiesSpoken.Add(p))
+            if (!fromLog && _penaltiesSpoken.Add(p))
             {
                 // the words spoken are logged: without them a wrongly spoken line cannot be traced afterwards
                 Log.Info("fsairlines", $"penalty read from the client's Flying page and spoken: \"{p}\"");
@@ -1205,6 +1236,11 @@ public sealed partial class FsAirlinesService : IDisposable
         _pageMaxLandingKg = kg;
     }
 
+    /// <summary>What to say for a reason just armed: the whole rule, or for a reason added to one already under way,
+    /// only the new reason (the rule itself was said moments ago).</summary>
+    private string ArmSpeech(string reason, bool immediate) =>
+        PolicyExit.LastArmAddedReason ? FsaPolicyExit.AddedText(reason, immediate) : FsaPolicyExit.ArmedText(reason, immediate);
+
     /// <summary>Arms the rule when a touchdown is harder than the limit. True when it is over the limit.</summary>
     private bool ArmHardLandingIfOver(int touchdownFpm, bool speak)
     {
@@ -1214,7 +1250,7 @@ public sealed partial class FsAirlinesService : IDisposable
         if (PolicyExit.Arm(reason, DateTime.UtcNow))
         {
             Log.Info("fsairlines", $"policy: {reason}; the client will be exited");
-            if (speak) Say(FsaPolicyExit.ArmedText(reason));
+            if (speak) Say(ArmSpeech(reason, false));
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
         return true;
@@ -1241,7 +1277,7 @@ public sealed partial class FsAirlinesService : IDisposable
             bool atOnce = FsaPolicy.ExitsAtOnce(name);
             if (!PolicyExit.Arm(reason, DateTime.UtcNow, atOnce)) continue;
             Log.Info("fsairlines", $"policy: {reason}; the client will be exited{(atOnce ? " at once" : "")}");
-            Say(FsaPolicyExit.ArmedText(reason, atOnce));
+            Say(ArmSpeech(reason, atOnce));
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -1300,8 +1336,8 @@ public sealed partial class FsAirlinesService : IDisposable
         string text = FsaPolicyExit.ClosedText(PolicyExit.Reason, Booked?.Dep ?? "");
         PolicyExitNote = text;
         Log.Info("fsairlines", "policy exit: done, flight not submitted");
-        Say(text);
-        PolicyExitClientClosed?.Invoke(text);
+        // the window says it (a dialog when it is in front, else spoken); spoken here only with no window listening
+        if (PolicyExitClientClosed is { } closed) closed(text); else Say(text);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1379,8 +1415,8 @@ public sealed partial class FsAirlinesService : IDisposable
         }
         Say(airborne
             ? "The FS Airlines client has stopped tracking. Hold your altitude if you can: a climb or descent it does not see can make it abort the flight when it wakes. "
-              + "FSA Companion is trying to wake it and will say when it is tracking again."
-            : "The FS Airlines client has stopped tracking. Stay on the ground if you can until it is tracking again; FSA Companion is trying to wake it and will say when it is.");
+              + "FSA Companion is trying to wake it."
+            : "The FS Airlines client has stopped tracking. Stay on the ground if you can until it is tracking again. FSA Companion is trying to wake it.");
         Log.Warn("fsairlines", $"client freeze told to the pilot ({(airborne ? "airborne" : "on the ground")})");
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1429,6 +1465,8 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private string? _wxDest;
     private bool _wxFar, _wxNear, _wxBusy, _wxSaidPoor;
+    /// <summary>The report the poor-weather warning was spoken from (the second look stays quiet on the same one).</summary>
+    private string? _wxPoorMetar;
     private int _wxTries;
     private DateTime _wxNextTryUtc;
 
@@ -1436,6 +1474,7 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         _wxDest = null;
         _wxFar = _wxNear = _wxSaidPoor = false;
+        _wxPoorMetar = null;
         _wxTries = 0;
         _wxNextTryUtc = default;
         DestinationWeatherLine = null;
@@ -1484,6 +1523,12 @@ public sealed partial class FsAirlinesService : IDisposable
             string name = AirportName(db, dest);
             DestinationWeatherLine = FsaDiversionAdvice.ListLine(name, weather);
             Log.Info("weather", $"{dest} at {(near ? WeatherRecheckNm : WeatherCheckNm):0} nm: {weather.Summary}{(weather.Poor ? " (poor)" : "")}");
+            // the second look with the same report: the warning was spoken in full and kept as a message already
+            if (weather.Poor && _wxSaidPoor && string.Equals(metarText?.Trim(), _wxPoorMetar, StringComparison.Ordinal))
+            {
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
             if (weather.Poor)
             {
                 string? type = b.Aircraft?.Icao is { Length: > 0 } ti && FsaAirportFit.MinRunwayFt(ti) != null ? ti : null;
@@ -1491,6 +1536,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 if (!string.Equals(dest, _wxDest, StringComparison.OrdinalIgnoreCase) || !Guard.FlightActive) return;
                 var (alternates, outOfFuel) = WithDiversionFuel(found, dest, apt, b);
                 _wxSaidPoor = true;
+                _wxPoorMetar = metarText?.Trim();
                 Log.Info("weather", $"alternates for {dest}: {(alternates.Count == 0 ? "none" : string.Join("; ", alternates.Select(a => a.Line + (a.LandingFuelKg is double k ? $", lands with {k:0} kg" : ""))))}"
                                     + (outOfFuel.Count > 0 ? $"; beyond the fuel: {string.Join(", ", outOfFuel)}" : ""));
                 string warning = FsaDiversionAdvice.Spoken(name, weather, alternates, type != null ? TypeName(b.Aircraft!) : null, outOfFuel);
@@ -1500,8 +1546,11 @@ public sealed partial class FsAirlinesService : IDisposable
             else if (_wxSaidPoor)
             {
                 _wxSaidPoor = false;
+                _wxPoorMetar = null;
                 string better = $"The weather at {name} has improved: {weather.Summary}.";
-                if (!await AcarsWeatherUpdateAsync(dest, metarText, better)) Say(better);
+                // the pilot was told they may need to divert: the all-clear is spoken, not left inside a message
+                Say(better);
+                await AcarsWeatherUpdateAsync(dest, metarText, better);
             }
             else if (near) await AcarsWeatherUpdateAsync(dest, metarText, null);   // a newer report than the arrival weather: an update
             StateChanged?.Invoke(this, EventArgs.Empty);

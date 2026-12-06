@@ -159,7 +159,7 @@ public class FsaCompetitionTests
         Assert.Equal((3, true), FsaCompetition.WeekStreak(weeks, Now));
         Assert.Equal((2, false), FsaCompetition.WeekStreak(weeks.Skip(1), Now));   // not flown this week yet: last week's streak still counts
         Assert.Equal((0, false), FsaCompetition.WeekStreak(new[] { LastMon.AddDays(-9) }, Now));
-        Assert.Equal("You have flown 3 weeks in a row.", FsaCompetition.StreakLine(3, true));
+        Assert.Null(FsaCompetition.StreakLine(3, true));   // flown this week: nothing to do about it, not said at start
         Assert.Equal("You have flown 2 weeks in a row. Fly this week to make it 3.", FsaCompetition.StreakLine(2, false));
         Assert.Null(FsaCompetition.StreakLine(1, true));
     }

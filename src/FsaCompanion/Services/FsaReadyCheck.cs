@@ -33,7 +33,7 @@ public static class FsaReadyCheck
     {
         var w = new List<string>();
         if (i.BookedIcao.Length > 0 && i.SimIcao.Length > 0 && !string.Equals(i.BookedIcao, i.SimIcao, StringComparison.OrdinalIgnoreCase))
-            w.Add($"The simulator aircraft is a {i.SimIcao}; the booked aircraft is {i.BookedTypeName}.");
+            w.Add($"The aircraft in the simulator is the {FsaLiveTracker.ShortTypeName(i.SimIcao)}; the booked aircraft is {i.BookedTypeName}.");
         if (i.DistanceFromDepartureNm is double d && d > AwayFromDepartureNm)
             w.Add(FormattableString.Invariant($"You are {d:N0} nautical miles from the departure airport, {i.DepartureIcao}."));
         if (i.EstimatedFuelKg is double est && est > 0 && i.SimFuelKg < est)

@@ -78,10 +78,13 @@ public sealed partial class FsAirlinesForm
         };
         // the never-submit rule exited the client: tell the pilot in a dialog, but never over the simulator (a dialog
         // there takes the keyboard away mid-taxi). Shown now if this window is in front, else when it is next opened.
+        // Said once: the dialog when this window is in front (the screen reader reads it), else spoken now and the
+        // dialog kept for when the window is next opened (the service leaves the speaking to this handler).
         _svc.PolicyExitClientClosed += text => OnUi(() =>
         {
             _pendingPolicyExitNote = text;
             if (GetForegroundWindow() == Handle) ShowPolicyExitNote();
+            else _announcer.AnnounceWithQueue(text);
             _ = RefreshFlightAsync();
         });
         Activated += (_, _) =>
@@ -100,7 +103,8 @@ public sealed partial class FsAirlinesForm
             _reports = null;
             _careerList.Items.Clear();
             _debriefShown = true;
-            var flown = _svc.Booked;   // the flight just filed, before the refresh forgets it
+            // the flight just filed: the service clears Booked as the report uploads, before this event is raised
+            var flown = _svc.LastFlownBooking ?? _svc.Booked;
             _svc.ForgetFleetExport();
             await RefreshFlightAsync();
             await Task.Delay(3000);   // the report reaches the airline's list a moment after the client's upload
@@ -492,8 +496,9 @@ public sealed partial class FsAirlinesForm
             var (handled, arrived) = await OfferAircraftMoveAsync(trip.Origin, null, trip.Destination, $"The airline has no aircraft free at {trip.Origin} to charter.");
             if (arrived == null)
             {
-                if (!handled) SayResult($"The airline has no aircraft free at {trip.Origin} to charter right now.");
-                if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {trip.Origin} to charter, so you were not moved there.");
+                // one utterance: a second SayResult would cut the reason off
+                if (!handled) SayResult($"The airline has no aircraft free at {trip.Origin} to charter right now." + (answer == MoveAnswer.Yes ? " You were not moved there." : ""));
+                else if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {trip.Origin} to charter, so you were not moved there.");
                 return;
             }
             arrivedId = arrived.Id;

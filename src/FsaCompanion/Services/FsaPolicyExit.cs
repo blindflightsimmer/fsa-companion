@@ -56,10 +56,12 @@ public sealed class FsaPolicyExit
     /// flight, there is no landing roll to keep out of, and the sooner the client is out the less can be uploaded.</param>
     public bool Arm(string reason, DateTime now, bool immediate = false)
     {
+        LastArmAddedReason = false;
         if (Current == Stage.Closed || Reason.Contains(reason, StringComparison.OrdinalIgnoreCase)) return false;
         if (immediate) _immediate = true;
         if (Active || Current == Stage.Failed)
         {
+            LastArmAddedReason = Reason.Length > 0;
             Reason = Reason.Length == 0 ? reason : $"{Reason}, and {reason}";
             return true;
         }
@@ -71,6 +73,10 @@ public sealed class FsaPolicyExit
         _exitPresses = _answers = 0;
         return true;
     }
+
+    /// <summary>The last <see cref="Arm"/> that returned true added its reason to a rule already under way (so only the
+    /// new reason is worth saying: <see cref="AddedText"/>), rather than starting the rule.</summary>
+    public bool LastArmAddedReason { get; private set; }
 
     /// <summary>The client logged that it aborted the flight after our Exit: the rule has done its job, even if
     /// the client stays open. True when this finished it.</summary>
@@ -175,6 +181,17 @@ public sealed class FsaPolicyExit
         $"{Sentence(reason)}, so under the airline's policy this flight must not be submitted. " +
         (immediate ? "FSA Companion is exiting the FS Airlines client now. Your booking is kept."
                    : "Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept.");
+
+    /// <summary>Spoken for a further reason while the rule is already under way: the reason alone (the rule was said
+    /// moments ago), and that the exit is now at once when this reason makes it so.</summary>
+    public static string AddedText(string reason, bool immediate = false) =>
+        $"Also, {reason}." + (immediate ? " FSA Companion is exiting the FS Airlines client now." : "");
+
+    /// <summary>The rule's sentence after the touchdown rate has just been said ("FS Airlines touchdown rate 850 feet
+    /// per minute."): the limit, without the rate again.</summary>
+    public static string HardLandingRuleText(int limitFpm, bool added = false) =>
+        added ? $"Also, that is harder than the airline's limit of {limitFpm} feet per minute."
+              : ArmedText($"that is harder than the airline's limit of {limitFpm} feet per minute");
 
     /// <summary>Spoken, and shown in the dialog, once the client has closed.</summary>
     public static string ClosedText(string reason, string departure) =>
