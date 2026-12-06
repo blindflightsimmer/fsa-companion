@@ -65,6 +65,30 @@ public static class FsaSigmets
         return list;
     }
 
+    // ---------------- reissues ----------------
+
+    /// <summary>How long after a SIGMET ends a new one for the same hazard and area still counts as its reissue.</summary>
+    public static readonly TimeSpan ReissueGrace = TimeSpan.FromMinutes(30);
+
+    /// <summary>A warned SIGMET as kept in the log: hazard, qualifier and area, and when it ends.</summary>
+    public static string Warned(FsaSigmet s) =>
+        $"{s.Hazard}|{s.Qualifier}|{s.Region}|{s.UntilUtc.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>True when a SIGMET with the same hazard, qualifier and area was already warned about and was still in
+    /// force (or ended within <see cref="ReissueGrace"/>) when this one began: the office reissued it, often every few
+    /// hours for one storm, and a new warning each time told the pilot nothing new.</summary>
+    public static bool IsReissue(FsaSigmet s, IEnumerable<string> warned)
+    {
+        string head = $"{s.Hazard}|{s.Qualifier}|{s.Region}|";
+        foreach (var w in warned)
+        {
+            if (!w.StartsWith(head, StringComparison.Ordinal)
+                || !long.TryParse(w.AsSpan(head.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticks)) continue;
+            if (new DateTime(ticks, DateTimeKind.Utc) + ReissueGrace >= s.FromUtc.ToUniversalTime()) return true;
+        }
+        return false;
+    }
+
     // ---------------- the route ----------------
 
     /// <summary>The planned route as points about every 10 nautical miles, with altitude and time between waypoints

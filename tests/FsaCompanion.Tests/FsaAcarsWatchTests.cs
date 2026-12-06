@@ -91,8 +91,8 @@ public class FsaAcarsWatchTests
         var m = FsaAcars.Atis("arr-atis", "Arrival", "Dortmund", list[0].ToAtis(), updated: true, Now);
         Assert.Equal("Arrival ATIS updated, information Golf", m.Title);
         Assert.Equal("VATSIM ATIS for Dortmund, information Golf, on 125.130.", m.Lines[0]);
-        Assert.Contains("wind 170 at 8 knots", m.Lines[2]);
-        Assert.Contains("expect vectors for ILS approach runway 24", m.Lines[2]);
+        Assert.Contains("wind 170 at 8 knots", m.Lines[1]);
+        Assert.Contains("expect vectors for ILS approach runway 24", m.Lines[1]);
         Assert.StartsWith("As broadcast: ATIS EDLW G", m.Lines[^1]);
     }
 

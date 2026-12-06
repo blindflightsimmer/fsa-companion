@@ -251,6 +251,18 @@ public class FlightAdviceTests
     }
 
     [Fact]
+    public void The_plan_promises_the_request_reminder_only_where_it_will_come()
+    {
+        var leg = FsaOceanic.Find(Atlantic())!;
+        const string promise = "You will be reminded when it is time to send the request.";
+        Assert.Contains(promise, FsaOceanic.PlanLines(leg, "VATSIM", Now.AddHours(1), "BVI123", Now));
+        Assert.Contains(promise, FsaOceanic.PlanLines(leg, "SayIntentions", null, "BVI123", Now));
+        // flying offline there is no request reminder, so no promise of one (and none of the entry or exit reminders)
+        var offline = FsaOceanic.PlanLines(leg, null, null, "BVI123", Now);
+        Assert.DoesNotContain(offline, x => x.Contains("reminded"));
+    }
+
+    [Fact]
     public void The_request_reminder_fits_the_time_left()
     {
         var leg = FsaOceanic.Find(Atlantic())!;

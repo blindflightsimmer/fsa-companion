@@ -34,6 +34,14 @@ public sealed partial class FsAirlinesService
     private DateTime _acarsPlanTriedUtc = DateTime.MinValue, _acarsAtisCheckedUtc = DateTime.MinValue, _acarsSigmetCheckedUtc = DateTime.MinValue,
                      _acarsVatsimCheckedUtc = DateTime.MinValue, _acarsFuelCheckedUtc = DateTime.MinValue;
     private DateTime? _acarsPivotalSince;
+    /// <summary>When the take-off-or-landing state was last worked out (each guard frame of an active flight).</summary>
+    private DateTime _acarsPivotalSeenUtc = DateTime.MinValue;
+
+    /// <summary>Taking off or landing NOW: the latch, but only while the flight is active and frames still come.
+    /// An abort on the take-off roll or a simulator lost on the approach leaves the latch set with nothing to clear
+    /// it, and every announcement and crew-centre message was then held until the next flight.</summary>
+    private bool AcarsPivotalNow =>
+        _acarsPivotal && Guard.FlightActive && DateTime.UtcNow - _acarsPivotalSeenUtc < TimeSpan.FromSeconds(10);
     private DateTime _acarsArrivalTriedUtc = DateTime.MinValue;
     private bool _acarsOnVatsim, _acarsVatsimSeenLastLook, _acarsSiWasRunning;
     private int _acarsVatsimMisses;
@@ -63,6 +71,8 @@ public sealed partial class FsAirlinesService
         _acarsPlan = null;
         _acarsFuel = null;
         _acarsPending.Clear();
+        _acarsPivotal = false;
+        _acarsPivotalSince = null;
         _acarsOnVatsim = false;
         _acarsVatsimSeenLastLook = false;
         _acarsNetwork = null;
@@ -70,6 +80,7 @@ public sealed partial class FsAirlinesService
         _acarsVatsimMisses = 0;
         _acarsVatsimCheckedUtc = DateTime.MinValue;
         _acarsDepWxTries = 0;
+        _acarsFuelTodSkipped = false;
         ResetHold();
         _stepClimbs = null;
         SaveAcars();
@@ -106,6 +117,19 @@ public sealed partial class FsAirlinesService
     /// <summary>The chime and the spoken type, each as the settings say; held while taking off or landing.</summary>
     private void AcarsNotify(string what)
     {
+        if (_acarsPivotal && !AcarsPivotalNow)
+        {
+            // the latch outlived the flight or its frames: stop holding, and say what was held first
+            _acarsPivotal = false;
+            _acarsPivotalSince = null;
+            if (_acarsPending.Count > 0)
+            {
+                var held = _acarsPending.Distinct().ToList();
+                _acarsPending.Clear();
+                held.Add(what);
+                what = held.Count == 1 ? held[0] : $"{held.Count} messages: {string.Join("; ", held.Distinct())}";
+            }
+        }
         if (_acarsPivotal) { _acarsPending.Add(what); Log.Info("acars", $"held until after the take-off or landing: {what}"); return; }
         if (S.AcarsSound) AcarsChime.Play();
         if (S.SpeakAcars) Say($"ACARS: {what}.");
@@ -154,8 +178,8 @@ public sealed partial class FsAirlinesService
             if (flightPlan != null && hits != null)
                 flightPlan.Lines.Add(hits.Count == 0 ? "En-route SIGMETs: none that affect your route at the planned levels and times."
                                                      : $"En-route SIGMETs: {hits.Count} {(hits.Count == 1 ? "affects" : "affect")} your route; see the en-route weather warning.");
-            if (atis != null) { log.AtisSent["departure"] = atis.Identity; log.AtisNetwork["departure"] = atis.Network; }
-            if (hits != null) log.SigmetKeys.AddRange(hits.Select(h => h.Sigmet.Key));
+            if (atis != null) { log.AtisSent[FsaAcarsLog.AtisKey("departure", b.Dep)] = atis.Identity; log.AtisNetwork[FsaAcarsLog.AtisKey("departure", b.Dep)] = atis.Network; }
+            if (hits != null) { log.SigmetKeys.AddRange(hits.Select(h => h.Sigmet.Key)); log.SigmetWarned.AddRange(hits.Select(h => FsaSigmets.Warned(h.Sigmet))); }
             AcarsBatch(new()
             {
                 (FsaAcars.LoadSheet(briefing, plan, b, aircraft, AcarsAirportName, now), "final load sheet"),
@@ -200,6 +224,7 @@ public sealed partial class FsAirlinesService
         bool critical = FsaAcars.TakeoffOrLanding(f.OnGround > 0.5, f.GroundSpeedKts, f.AglFt, f.VerticalSpeedFpm);
         _acarsPivotalSince = critical ? _acarsPivotalSince ?? DateTime.UtcNow : null;
         bool was = _acarsPivotal;
+        _acarsPivotalSeenUtc = DateTime.UtcNow;
         _acarsPivotal = critical && DateTime.UtcNow - _acarsPivotalSince < TimeSpan.FromMinutes(5);
         if (was && !_acarsPivotal && _acarsPending.Count > 0)
         {
@@ -329,7 +354,7 @@ public sealed partial class FsAirlinesService
             if (!ReferenceEquals(log, _acars) || log.ArrivalSent) return;
             log.ArrivalSent = true;
             log.ArrivalMetar = metar;
-            if (atis != null) { log.AtisSent["arrival"] = atis.Identity; log.AtisNetwork["arrival"] = atis.Network; }
+            if (atis != null) { log.AtisSent[FsaAcarsLog.AtisKey("arrival", dest)] = atis.Identity; log.AtisNetwork[FsaAcarsLog.AtisKey("arrival", dest)] = atis.Network; }
             var now = DateTime.UtcNow;
             // the runway ATC has in use, once a runway change was sent for it, outranks the plan's: the NOTAMs that
             // come first are those about the runway the pilot will land on (EGLL: planned 09L, 27L in use)
@@ -423,12 +448,14 @@ public sealed partial class FsAirlinesService
             if (role == null || icao == null) return;
             var atis = await AcarsAtisAsync(icao, role);
             if (atis == null || !ReferenceEquals(log, _acars)) return;
-            // an ATIS from the other network (the pilot moved from VATSIM to SayIntentions, say) is a first one, not an update
-            bool sameNetwork = !log.AtisNetwork.TryGetValue(role, out var net) || net == atis.Network;
-            bool before = log.AtisSent.TryGetValue(role, out var sent) && sameNetwork;
+            // an ATIS from the other network (the pilot moved from VATSIM to SayIntentions, say) is a first one, not an
+            // update; so is one for another airport (a diversion: the old destination's letter means nothing here)
+            string key = FsaAcarsLog.AtisKey(role, icao);
+            bool sameNetwork = !log.AtisNetwork.TryGetValue(key, out var net) || net == atis.Network;
+            bool before = log.AtisSent.TryGetValue(key, out var sent) && sameNetwork;
             if (before && sent == atis.Identity) return;
-            log.AtisSent[role] = atis.Identity;
-            log.AtisNetwork[role] = atis.Network;
+            log.AtisSent[key] = atis.Identity;
+            log.AtisNetwork[key] = atis.Network;
             string Role = role == "departure" ? "Departure" : "Arrival";
             string letter = atis.Letter.Length > 0 ? $", information {FsaAcars.Phonetic(atis.Letter)}" : "";
             Acars(FsaAcars.Atis(role == "departure" ? "dep-atis" : "arr-atis", Role, AcarsAirportName(icao), atis, before, DateTime.UtcNow),
@@ -614,14 +641,26 @@ public sealed partial class FsAirlinesService
         if (_acars is not { } log || !_cruise.CruiseReached || _acarsPlan is not { Navlog.Count: >= 2 } plan || DestPosition(dest) is not { } pos) return;
         double total = FsaFuelCheck.Nm(plan.Navlog[0].Lat, plan.Navlog[0].Lon, pos.lat, pos.lon);
         string? kind = null, where = null;
+        // a fuel check made in the last quarter of an hour already says it: on a short flight cruise is often reached
+        // past halfway, and the halfway check came ten seconds after the cruise one with nothing new in it
+        bool recent = log.Messages.Any(m => m.Kind.StartsWith("fuel-", StringComparison.Ordinal) && DateTime.UtcNow - m.Utc < FuelCheckGap);
         if (log.Messages.All(m => m.Kind != "fuel-cruise") && !_cruise.Descending && DateTime.UtcNow - _cruise.CruiseReachedUtc > TimeSpan.FromSeconds(30))
             (kind, where) = ("fuel-cruise", "in cruise");
-        else if (!_cruise.Descending && toGo <= total / 2 && log.Messages.All(m => m.Kind != "fuel-mid")) (kind, where) = ("fuel-mid", "halfway");
-        else if (_cruise.Descending && log.Messages.All(m => m.Kind != "fuel-tod")) (kind, where) = ("fuel-tod", "at the top of descent");
+        else if (!_cruise.Descending && toGo <= total / 2 && log.Messages.All(m => m.Kind != "fuel-mid") && !recent) (kind, where) = ("fuel-mid", "halfway");
+        else if (_cruise.Descending && log.Messages.All(m => m.Kind != "fuel-tod") && !_acarsFuelTodSkipped)
+        {
+            if (recent) { _acarsFuelTodSkipped = true; Log.Info("acars", "top of descent fuel check skipped: one was made in the last 15 minutes"); return; }
+            (kind, where) = ("fuel-tod", "at the top of descent");
+        }
         if (kind == null || FuelCheckNow(kind, where!) is not { } fuel || !Acars(fuel.message, null)) return;
         if (fuel.warning != null) Say(fuel.warning);   // acted on now: spoken in full, and kept
         else AcarsNotify("fuel check");
     }
+
+    /// <summary>The least time between two fuel checks (the one on reaching cruise always goes).</summary>
+    private static readonly TimeSpan FuelCheckGap = TimeSpan.FromMinutes(15);
+    /// <summary>This flight's top of descent check was left out because another had just been made.</summary>
+    private bool _acarsFuelTodSkipped;
 
     // ---------------- step climbs ----------------
 
@@ -842,6 +881,12 @@ public sealed partial class FsAirlinesService
             var fresh = hits?.Where(h => !log.SigmetKeys.Contains(h.Sigmet.Key)).ToList();
             if (fresh is not { Count: > 0 } || !ReferenceEquals(log, _acars)) return;
             log.SigmetKeys.AddRange(fresh.Select(h => h.Sigmet.Key));
+            // a reissue of one already warned about (same hazard and area, the old one still in force) is kept quietly
+            var reissued = fresh.Where(h => FsaSigmets.IsReissue(h.Sigmet, log.SigmetWarned)).ToList();
+            if (reissued.Count > 0) Log.Info("acars", $"SIGMET reissue, not warned again: {string.Join(", ", reissued.Select(h => h.Sigmet.Key))}");
+            log.SigmetWarned.AddRange(fresh.Select(h => FsaSigmets.Warned(h.Sigmet)));
+            fresh = fresh.Except(reissued).ToList();
+            if (fresh.Count == 0) { SaveAcars(); return; }
             Acars(FsaAcars.Report("enroute-wx", "En-route weather warning", FsaSigmets.Lines(fresh), DateTime.UtcNow), "en-route weather warning", repeat: true);
         }
         catch (Exception ex) { Log.Info("acars", $"SIGMET watch: {ex.Message}"); }

@@ -241,7 +241,9 @@ public static class FsaHoldFuelSums
         l.Add(f.Minutes is int m
             ? $"That leaves about {W(f.SpareKg)} to burn in the hold: about {m} minute{(m == 1 ? "" : "s")}, until around {nowUtc.AddMinutes(m).ToString("HH:mm", inv)} UTC."
             : $"That leaves about {W(f.SpareKg)} to burn in the hold.");
-        l.Add($"At {W(f.MinimumKg)}, leave for {destName}{(f.AlternateKg > 0 ? " or divert: you can still fly the approach, go around, reach the alternate and land with the final reserve" : ": you can still fly the approach and land with the final reserve, but your plan has no fuel for an alternate")}. FSA Companion tells you when you are 5 minutes from it, and when you reach it.");
+        l.Add($"At {W(f.MinimumKg)}, leave for {destName}{(f.AlternateKg > 0 ? " or divert: you can still fly the approach, go around, reach the alternate and land with the final reserve" : ": you can still fly the approach and land with the final reserve, but your plan has no fuel for an alternate")}." +
+              // the 5-minute call needs the burn, and more than 10 minutes to spare; promise only what will come
+              (f.FlowKgH is > 0 && f.Minutes is >= 10 ? " FSA Companion tells you when you are 5 minutes from it, and when you reach it." : " FSA Companion tells you when you reach it."));
         return l;
     }
 

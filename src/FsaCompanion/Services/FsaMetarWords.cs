@@ -105,8 +105,9 @@ public static class FsaMetarWords
         var l = new List<string>();
         var clouds = new List<string>();
         var weather = new List<string>();
-        foreach (string t in tokens)
+        for (int i = 0; i < tokens.Count; i++)
         {
+            string t = tokens[i];
             if (Wind(t) is { } wind) { l.Add(wind); continue; }
             var vrb = Regex.Match(t, @"^(\d{3})V(\d{3})$");
             if (vrb.Success) { l.Add($"wind varying between {vrb.Groups[1].Value} and {vrb.Groups[2].Value}"); continue; }
@@ -120,7 +121,9 @@ public static class FsaMetarWords
             var sm = Regex.Match(t, @"^([MP])?(\d+)(?:/(\d+))?SM$");
             if (sm.Success)
             {
-                double miles = sm.Groups[3].Success ? double.Parse(sm.Groups[2].Value, Inv) / double.Parse(sm.Groups[3].Value, Inv) : double.Parse(sm.Groups[2].Value, Inv);
+                double miles = sm.Groups[3].Success ? double.Parse(sm.Groups[2].Value, Inv) / Math.Max(1, double.Parse(sm.Groups[3].Value, Inv)) : double.Parse(sm.Groups[2].Value, Inv);
+                // "1 1/2SM" is two groups: the whole mile before the fraction (it was dropped, reading half a mile)
+                if (sm.Groups[3].Success && i > 0 && Regex.IsMatch(tokens[i - 1], @"^\d$")) miles += int.Parse(tokens[i - 1], Inv);
                 l.Add($"visibility {(sm.Groups[1].Value == "P" ? "more than " : sm.Groups[1].Value == "M" ? "less than " : "")}{miles.ToString("0.##", Inv)} statute miles");
                 continue;
             }
@@ -208,8 +211,10 @@ public static class FsaMetarWords
 
     private static string Degrees(string v) => v.StartsWith('M') ? $"minus {int.Parse(v[1..], Inv)}" : int.Parse(v, Inv).ToString(Inv);
 
+    /// <summary>A day and time: hour 24 is the END of that day ("the 12th at 24:00 UTC"), never 00:00 of the same day,
+    /// which made a forecast valid 1206/1224 end before it began.</summary>
     private static string Day(string day, string hour, string minute = "00") =>
-        $"the {Ordinal(int.Parse(day, Inv))} at {(int.Parse(hour, Inv) % 24).ToString("00", Inv)}:{minute} UTC";
+        $"the {Ordinal(int.Parse(day, Inv))} at {Math.Min(24, int.Parse(hour, Inv)).ToString("00", Inv)}:{minute} UTC";
 
     private static string Ordinal(int d) => d + (d % 100 is 11 or 12 or 13 ? "th" : (d % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
 

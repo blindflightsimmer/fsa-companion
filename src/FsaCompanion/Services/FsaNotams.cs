@@ -131,7 +131,7 @@ public static class FsaNotams
         ["FT"] = "feet", ["DEG"] = "degrees", ["AD"] = "aerodrome", ["ARPT"] = "airport", ["INOP"] = "inoperative", ["SVC"] = "service",
         ["RQRD"] = "required", ["REQ"] = "request", ["WI"] = "within", ["DUE"] = "due", ["BRG"] = "bearing", ["DIST"] = "distance",
         ["INT"] = "intersection", ["HEL"] = "helicopter", ["MAINT"] = "maintenance", ["ACT"] = "active", ["OPR"] = "operating", ["OPN"] = "open",
-        ["AFTN"] = "afternoon", ["SKED"] = "schedule", ["EXC"] = "except", ["WKDAYS"] = "weekdays", ["HR"] = "hours", ["HRS"] = "hours",
+        ["SKED"] = "schedule", ["EXC"] = "except", ["WKDAYS"] = "weekdays", ["HR"] = "hours", ["HRS"] = "hours",
         ["MON"] = "Monday", ["TUE"] = "Tuesday", ["WED"] = "Wednesday", ["THU"] = "Thursday", ["FRI"] = "Friday", ["SAT"] = "Saturday", ["SUN"] = "Sunday",
         ["AMSL"] = "above sea level", ["AGL"] = "above the ground", ["LAT"] = "latitude", ["LONG"] = "longitude", ["APRX"] = "approximately",
         ["COORD"] = "coordinates", ["CTL"] = "control", ["TWR"] = "tower", ["GND"] = "ground", ["APP"] = "approach control", ["ACC"] = "area control",
