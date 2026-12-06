@@ -13,6 +13,7 @@ namespace FsaCompanion.Services;
 public static class FsaScheduleTimes
 {
     public const double TooShort = 0.5, TooLong = 2.0;
+    public const int DefaultDep = 930, DefaultArr = 1020, DefaultSlotSlackMinutes = 15;
 
     public static bool ValidHhmm(int t) => t >= 0 && t / 100 < 24 && t % 100 < 60;
 
@@ -52,6 +53,9 @@ public static class FsaScheduleTimes
         if (distanceNm is not double d) return false;
         int est = EstimateMinutes(d);
         if (est <= 0) return false;
+        // FS Airlines' default slot (0930 to 1020) is a placeholder, not a schedule: trust it only on a flight that really
+        // takes about 50 minutes. The half-to-twice test let EGNX to EDDM (about 100 minutes) through at exactly half.
+        if (dep == DefaultDep && arr == DefaultArr) return Math.Abs(est - 50) > DefaultSlotSlackMinutes;
         double ratio = Block(dep, arr) / (double)est;
         return ratio < TooShort || ratio > TooLong;
     }

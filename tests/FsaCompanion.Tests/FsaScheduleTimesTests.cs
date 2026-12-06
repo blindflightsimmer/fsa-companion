@@ -16,6 +16,9 @@ public class FsaScheduleTimesTests
 
     [Theory]
     [InlineData(930, 1020, 8647, true)]    // New York to Sydney in 50 minutes: FS Airlines' default slot
+    [InlineData(930, 1020, 540, true)]     // Newcastle to Munich in 50 minutes: the default slot at exactly half (needs ~100)
+    [InlineData(930, 1020, 180, false)]    // the default slot on a flight that really takes about 50 minutes
+    [InlineData(1000, 1050, 540, false)]   // any other 50-minute slot still gets the half-to-twice test only
     [InlineData(0, 0, 18, true)]           // Fort Lauderdale to Miami in 24 hours
     [InlineData(1330, 1730, 1477, false)]  // a sound 4-hour block for 1,477 nm
     [InlineData(1330, 1600, 1477, false)]  // 2.5 hours: tight, but over half the estimate
