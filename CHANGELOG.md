@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.9 - 6 December 2026
+- Fleet: "Book a flight with this aircraft" and "Charter with this aircraft" now refuse an aircraft that is not free for booking (in maintenance, booked, being sold or being moved) and say why. Before, they could offer to move you, at a cost, to an aircraft FS Airlines would not let you book.
+
 ## 1.28.8 - 6 December 2026
 - ACARS: the arrival NOTAMs now follow the runway in use. When a runway change message has told you ATC is landing on another runway than your SimBrief plan's, the notices about that runway come first and are marked "Runway in use", instead of those about the planned runway. Before, a flight planned for 09L at Heathrow and told 27L was in use still had the 09L notices put first.
 
