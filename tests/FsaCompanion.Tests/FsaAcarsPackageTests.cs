@@ -96,6 +96,22 @@ public class FsaAcarsPackageTests
     }
 
     [Fact]
+    public void A_runway_from_atc_is_called_the_runway_in_use_not_the_planned_one()
+    {
+        var all = new List<FsaNotam>
+        {
+            N("RWY 09L/27R CLSD.", "Runway", "Closed", "QMRLC", icao: "EGLL"),
+            N("RWY 09R/27L CLSD.", "Runway", "Closed", "QMRLC", icao: "EGLL"),
+        };
+        var l = FsaNotams.Lines(all, "EGLL", "Heathrow", "27L", Now, Now.AddHours(2), NotamUse.Arrival, runwayFromAtc: true);
+        Assert.Equal("Heathrow (arrival): 2 notices that matter, most important first. Those about the runway in use, 27L, come first.", l[0]);
+        Assert.StartsWith("Runway in use 27L: Runway 09R/27L closed.", l[1]);
+        Assert.StartsWith("Runway 09L/27R closed.", l[2]);
+        var m = FsaAcars.Notams("arr-notam", "Arrival NOTAMs", all, new[] { ("EGLL", "Heathrow", (string?)"27L", NotamUse.Arrival) }, Now, Now.AddHours(2), Now, "EGLL");
+        Assert.Contains(m!.Lines, x => x.Contains("the runway in use, 27L"));
+    }
+
+    [Fact]
     public void An_alternate_gets_only_the_few_that_matter_most()
     {
         var all = Enumerable.Range(1, 8).Select(i => N($"TWY A{i} CLSD.", "Taxiway", "Closed", "QMXLC"))

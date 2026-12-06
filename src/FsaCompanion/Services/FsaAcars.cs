@@ -429,10 +429,13 @@ public static class FsaAcars
 
     /// <summary>The NOTAMs that matter for the airports given, one section each (see <see cref="FsaNotams"/>).</summary>
     public static FsaAcarsMessage? Notams(string kind, string title, IReadOnlyList<FsaNotam> all,
-        IReadOnlyList<(string icao, string name, string? runway, NotamUse use)> airports, DateTime fromUtc, DateTime toUtc, DateTime utc)
+        IReadOnlyList<(string icao, string name, string? runway, NotamUse use)> airports, DateTime fromUtc, DateTime toUtc, DateTime utc,
+        string? atcRunwayAt = null)
     {
         var l = new List<string>();
-        foreach (var (icao, name, runway, use) in airports) l.AddRange(FsaNotams.Lines(all, icao, name, runway, fromUtc, toUtc, use));
+        // atcRunwayAt: the airport whose runway here is the one ATC has in use, not the plan's
+        foreach (var (icao, name, runway, use) in airports)
+            l.AddRange(FsaNotams.Lines(all, icao, name, runway, fromUtc, toUtc, use, atcRunwayAt != null && icao.Equals(atcRunwayAt, StringComparison.OrdinalIgnoreCase)));
         return l.Count == 0 ? null : Message(kind, title, l, utc);
     }
 

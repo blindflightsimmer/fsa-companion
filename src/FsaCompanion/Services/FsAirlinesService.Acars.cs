@@ -331,7 +331,10 @@ public sealed partial class FsAirlinesService
             log.ArrivalMetar = metar;
             if (atis != null) { log.AtisSent["arrival"] = atis.Identity; log.AtisNetwork["arrival"] = atis.Network; }
             var now = DateTime.UtcNow;
-            var notamAirports = new List<(string, string, string?, NotamUse)> { (dest, AcarsAirportName(dest), diverting ? null : plan?.Summary?.ArrRunway, NotamUse.Arrival) };
+            // the runway ATC has in use, once a runway change was sent for it, outranks the plan's: the NOTAMs that
+            // come first are those about the runway the pilot will land on (EGLL: planned 09L, 27L in use)
+            string? atcRunway = Same(log.ArrivalRunwayAirport ?? "", dest) && !log.ArrivalRunwayFromPlan && log.ArrivalRunwayTold is { Length: > 0 } told ? told : null;
+            var notamAirports = new List<(string, string, string?, NotamUse)> { (dest, AcarsAirportName(dest), diverting ? null : atcRunway ?? plan?.Summary?.ArrRunway, NotamUse.Arrival) };
             notamAirports.AddRange(altIcaos.Select(a => (a, AcarsAirportName(a), (string?)null, NotamUse.Alternate)));
             AcarsBatch(new()
             {
@@ -341,7 +344,7 @@ public sealed partial class FsAirlinesService
                 (traffic, "arrival traffic"),
                 (FsaAcars.Weather("arr-wx", "Arrival weather", AcarsAirportName(dest), metar, taf, now), "arrival weather"),
                 (alternates.Count == 0 ? null : FsaAcars.AlternateWeather(alternates, now), "alternate weather"),
-                (plan == null || diverting ? null : FsaAcars.Notams("arr-notam", "Arrival NOTAMs", plan.Notams, notamAirports, now, now.AddHours(2), now), "arrival NOTAMs"),
+                (plan == null || diverting ? null : FsaAcars.Notams("arr-notam", "Arrival NOTAMs", plan.Notams, notamAirports, now, now.AddHours(2), now, atcRunway != null ? dest : null), "arrival NOTAMs"),
             });
         }
         catch (Exception ex) { Log.Warn("acars", $"arrival package: {ex.Message}"); }

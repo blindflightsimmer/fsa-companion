@@ -66,9 +66,11 @@ public static class FsaNotams
     }
 
     /// <summary>The ACARS message's lines for one airport: a heading, the NOTAMs that matter (most important and the
-    /// planned runway's first, at most <see cref="MaxShown"/>), and what was left out. Empty when it has none at all.</summary>
+    /// planned runway's first, at most <see cref="MaxShown"/>), and what was left out. Empty when it has none at all.
+    /// <paramref name="runwayFromAtc"/>: the runway given is the one ATC has in use (from the ATIS), not the plan's,
+    /// and is worded so.</summary>
     public static List<string> Lines(IEnumerable<FsaNotam> all, string icao, string airportName, string? plannedRunway, DateTime fromUtc, DateTime toUtc,
-        NotamUse use = NotamUse.Arrival)
+        NotamUse use = NotamUse.Arrival, bool runwayFromAtc = false)
     {
         var mine = all.Where(n => n.Icao.Equals(icao, StringComparison.OrdinalIgnoreCase) && InForce(n, fromUtc, toUtc))
             .GroupBy(n => n.Id.Length > 0 ? n.Id : n.Text).Select(g => g.First()).ToList();
@@ -84,9 +86,9 @@ public static class FsaNotams
             return l;
         }
         var shown = kept.Take(use == NotamUse.Alternate ? MaxShownAlternate : MaxShown).ToList();
-        string planned = shown.Any(x => x.rwy) && !string.IsNullOrWhiteSpace(plannedRunway) ? $" Those about your planned runway {plannedRunway} come first." : "";
+        string planned = shown.Any(x => x.rwy) && !string.IsNullOrWhiteSpace(plannedRunway) ? (runwayFromAtc ? $" Those about the runway in use, {plannedRunway}, come first." : $" Those about your planned runway {plannedRunway} come first.") : "";
         l.Add($"{airportName} ({role}): {shown.Count} {(shown.Count == 1 ? "notice" : "notices")} that matter, most important first.{planned}");
-        foreach (var (n, _, rwy) in shown) l.Add(Line(n, rwy ? plannedRunway : null, fromUtc));
+        foreach (var (n, _, rwy) in shown) l.Add(Line(n, rwy ? plannedRunway : null, fromUtc, runwayFromAtc));
         int lessImportant = kept.Count - shown.Count, dropped = mine.Count - kept.Count;
         if (lessImportant + dropped > 0)
         {
@@ -99,7 +101,7 @@ public static class FsaNotams
     }
 
     /// <summary>One NOTAM in words: "Planned runway 22R: Runway 04L/22R closed. Until 3 December 04:30 UTC."</summary>
-    public static string Line(FsaNotam n, string? plannedRunway, DateTime nowUtc)
+    public static string Line(FsaNotam n, string? plannedRunway, DateTime nowUtc, bool runwayFromAtc = false)
     {
         string words = Words(n.Text, n.Icao);
         if (words.Length > 320)
@@ -107,7 +109,7 @@ public static class FsaNotams
             int cut = words.LastIndexOf(' ', 300);
             words = words[..(cut > 0 ? cut : 300)].TrimEnd(',', ';', ':', '.') + "… (the rest is in your SimBrief briefing)";
         }
-        string lead = plannedRunway != null ? $"Planned runway {plannedRunway}: " : "";
+        string lead = plannedRunway != null ? $"{(runwayFromAtc ? "Runway in use" : "Planned runway")} {plannedRunway}: " : "";
         string when = n.UntilUtc is { } u ? $"Until {u.Day} {u.ToString("MMMM HH:mm", Inv)} UTC{(n.UntilEstimated ? ", estimated" : "")}." : n.FromUtc != null ? "Until further notice." : "";
         if (n.FromUtc is { } f && f > nowUtc) when = $"From {f.Day} {f.ToString("MMMM HH:mm", Inv)} UTC. " + when;
         string sched = n.Schedule.Length > 0 && !words.Contains(Words(n.Schedule, n.Icao), StringComparison.OrdinalIgnoreCase) ? $" Times: {Words(n.Schedule, n.Icao)}." : "";

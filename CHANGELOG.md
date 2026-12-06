@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.8 - 6 December 2026
+- ACARS: the arrival NOTAMs now follow the runway in use. When a runway change message has told you ATC is landing on another runway than your SimBrief plan's, the notices about that runway come first and are marked "Runway in use", instead of those about the planned runway. Before, a flight planned for 09L at Heathrow and told 27L was in use still had the 09L notices put first.
+
 ## 1.28.7 - 6 December 2026
 - ACARS: the arrival report now always comes. FS Airlines does not always record its on-blocks moment, and without it there was no arrival report, no gate-to-gate fuel and nothing added to your on-time record. The app now takes it from when you stopped with the parking brake set, once the report is filed.
 - ACARS: the hotkey reads a package in order of usefulness: the load sheet and takeoff data before the NOTAMs, the landing data before the alternates' weather.
