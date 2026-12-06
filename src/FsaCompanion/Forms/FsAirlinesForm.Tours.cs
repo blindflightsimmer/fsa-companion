@@ -166,7 +166,22 @@ public sealed partial class FsAirlinesForm
     }
 
     /// <summary>The joined tour's own copy when there is one (its stops never change under the pilot), else the catalogue's.</summary>
-    private FsaTour TourAsFlown(FsaTour t) => _svc.TourState.Find(t.Id) is { Active: true } e ? e.Tour : t;
+    private FsaTour TourAsFlown(FsaTour t) => _svc.TourState.Find(t.Id) is { Active: true } e ? WithHardApproaches(e.Tour) : t;
+
+    /// <summary>
+    /// A tour as the pilot joined it is a copy made at that moment. One joined before hard approaches were marked has
+    /// none marked, so its skill-tour warning and ", a hard approach" on the leg were never said: they are taken from
+    /// the catalogue's tour of the same id, for the airports the copy still has.
+    /// </summary>
+    private FsaTour WithHardApproaches(FsaTour flown)
+    {
+        if (flown.Hard != null) return flown;
+        var now = _toursAll.FirstOrDefault(t => t.Id.Equals(flown.Id, StringComparison.OrdinalIgnoreCase));
+        if (now?.Hard is not { Length: > 0 } hard) return flown;
+        var keep = hard.Where(a => flown.Airports.Contains(a, StringComparer.OrdinalIgnoreCase)).ToArray();
+        if (keep.Length > 0) flown.Hard = keep;
+        return flown;
+    }
 
     private void ApplyTourFilter(bool keepSelection = false, string? keepId = null)
     {
@@ -249,7 +264,7 @@ public sealed partial class FsAirlinesForm
         int flying = _tourBoard.Count(b => b.Tour.Id == t.Id && FsaTours.StillFlying(b, now));
         string others = flying == 0 ? "" : flying == 1 ? ", 1 other pilot flying it" : $", {flying} other pilots flying it";
         string month = _toursFeatured.Count > 0 && _toursFeatured[0].Id == t.Id ? ", tour of the month" : _toursFeatured.Any(f => f.Id == t.Id) && _tourShow.SelectedIndex != TourShowFeatured ? ", featured" : "";
-        var shown = e is { Active: true } ? e.Tour : t;
+        var shown = e is { Active: true } ? WithHardApproaches(e.Tour) : t;
         string hard = shown.HasHardApproach ? ", with hard approaches" : "";
         return FormattableString.Invariant($"{shown.Name}{month}, {shown.Kind}, {shown.Region}, {FsaTours.FlightsWords(shown.Legs)}, {shown.Nm:N0} nautical miles, {shown.AircraftWords()}{hard}{mine}{others}");
     }
@@ -277,7 +292,7 @@ public sealed partial class FsAirlinesForm
             return;
         }
         var entry = _svc.TourState.Find(chosen.Id);
-        var t = entry is { Active: true } ? entry.Tour : chosen;
+        var t = entry is { Active: true } ? WithHardApproaches(entry.Tour) : chosen;
         // airport names come from the navigation database: read off the window's thread the first time each is needed
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var db = _svc.Airports;

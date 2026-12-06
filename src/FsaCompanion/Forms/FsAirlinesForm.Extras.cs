@@ -124,8 +124,13 @@ public sealed partial class FsAirlinesForm
     {
         try
         {
+            string statusBefore = _pkgStatus.Text;
             var room = await _svc.PreBookingRoomAsync(aircraftId, typeId, icao, dep, dest);
-            return await LoadPackagesCoreAsync(dest, aircraftId, room);
+            double kg = await LoadPackagesCoreAsync(dest, aircraftId, room);
+            // an offer that ended with nothing to say must not leave the Packages tab reading "Loading..." for good
+            if (kg <= 0 && (_pkgStatus.Text.StartsWith("Loading the packages to", StringComparison.Ordinal) || _pkgStatus.Text.StartsWith("Checking the aircraft", StringComparison.Ordinal)))
+                _pkgStatus.Text = statusBefore;
+            return kg;
         }
         catch (Exception ex)
         {

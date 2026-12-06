@@ -2,6 +2,18 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.7 - 6 December 2026
+- ACARS: the arrival report now always comes. FS Airlines does not always record its on-blocks moment, and without it there was no arrival report, no gate-to-gate fuel and nothing added to your on-time record. The app now takes it from when you stopped with the parking brake set, once the report is filed.
+- ACARS: the hotkey reads a package in order of usefulness: the load sheet and takeoff data before the NOTAMs, the landing data before the alternates' weather.
+- ACARS: no more ATIS updates after touchdown. A departure weather the weather service did not give is asked for again, up to three times before take-off.
+- Holding: a hold is no longer dropped by one dip below 2,500 feet above the ground or below 120 knots, which lost the fuel warnings for a quarter of an hour. The fuel warnings are not spoken once you have flown away from the hold. With no alternate fuel in the plan, the warnings no longer speak of an alternate.
+- Step climb: a descent and climb back in cruise no longer stops later step climb messages. A message that comes after the waypoint says it is behind you and to climb now.
+- Charter with packages: the cargo limit covers the packages loaded when booking, and the app says what is left for FS Airlines' own cargo. If the charter is then not booked, you are told the packages are still on the aircraft.
+- Lists of choices: pressing the same letter again steps through every choice that starts with it, as before 1.28.1; typing different letters still searches.
+- Landing: the landing rate line is recognised however the screen read spells it, never taken for a penalty, and its figure is read correctly.
+- Tours joined before 1.28 now say which airports are hard approaches. Aircraft's story uses the logbook already kept and spends no FS Airlines call. The Packages tab no longer stays on "Loading" after an offer with nothing to load.
+- The log now records every line the app speaks, so a wrong announcement can be traced.
+
 ## 1.28.6 - 5 December 2026
 - Landing: the app no longer announces your touchdown rate as a penalty. FS Airlines lists the landing rate under its penalties and events on every landing, and when the screen read of that line came out slightly wrong the app spoke it as "FS Airlines penalty", even after a gentle landing. It is a record, not a penalty, and costs nothing. A real hard landing is still announced.
 - The log now records the exact words of each penalty read from the FS Airlines window, so a wrong announcement can be traced.

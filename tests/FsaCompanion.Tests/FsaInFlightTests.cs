@@ -231,6 +231,16 @@ public class FsaInFlightTests
     [InlineData("- Landing VS: -282", -282)]
     [InlineData("Landing V S: -3O9", -309)]
     [InlineData("Landing: -309", -309)]
+    [InlineData("Landing VS: -3O9", -309)]
+    [InlineData("Landing V5: ~309", -309)]
+    [InlineData("Landing V5: =309", -309)]
+    [InlineData("Landing V5: -309 fpm", -309)]
+    [InlineData("Landing V5: -3 09", -309)]
+    [InlineData("Landing V5! -309", -309)]
+    [InlineData("Land ing VS: -309", -309)]
+    [InlineData("Landmg VS: -309", -309)]
+    [InlineData("Larding VS: -309", -309)]
+    [InlineData("Landing VS 309", -309)]
     public void A_misread_landing_vs_line_is_still_a_record(string read, int rate)
     {
         var page = new FsaPage("Flying", Array.Empty<string>(), new[]
@@ -249,6 +259,15 @@ public class FsaInFlightTests
     [InlineData("Exceeded maximum landing weight")]
     [InlineData("Low altitude")]
     [InlineData("Overspeed taxi")]
+    [InlineData("Landing roll")]
+    [InlineData("Landing stall")]
+    [InlineData("Landing wind 10")]
+    [InlineData("Banking 30")]
+    [InlineData("Low altitude 300")]
+    [InlineData("Parking brakes not enabled")]
+    [InlineData("Refueling during flight")]
+    [InlineData("Still rolling when ending flight")]
+    [InlineData("Overspeed under FL100")]
     public void Real_penalties_are_not_taken_for_the_landing_record(string penalty) =>
         Assert.False(FsaInFlight.IsRecordedEvent(penalty));
 

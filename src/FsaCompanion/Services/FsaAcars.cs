@@ -110,7 +110,9 @@ public static class FsaAcars
 
     /// <summary>
     /// Pure: what the ACARS hotkey reads. The oldest unread message first (so a pilot catching up hears them in the
-    /// order they came), ending with how many more are new; with none unread, the newest, or the one older than
+    /// order they came); of several that came together (a package: one moment), the one highest in the list, which is
+    /// the one that matters most (the load sheet before the NOTAMs, the landing data before the alternates' weather).
+    /// It ends with how many more are new; with none unread, the newest, or the one older than
     /// <paramref name="afterId"/> when stepping back. Returns the message read (null when none) and the words.
     /// </summary>
     public static (FsaAcarsMessage? message, string said) ReadNext(IReadOnlyList<FsaAcarsMessage> newestFirst, string? afterId, bool noFlight)
@@ -121,7 +123,8 @@ public static class FsaAcars
         string tail = "";
         if (unread.Count > 0)
         {
-            pick = unread[^1];
+            var oldest = unread.Min(m => m.Utc);
+            pick = unread.First(m => m.Utc == oldest);
             int more = unread.Count - 1;
             tail = more == 0 ? "" : more == 1 ? " 1 more new message." : $" {more} more new messages.";
         }

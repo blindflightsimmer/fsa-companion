@@ -105,21 +105,23 @@ public static class FsaStepClimb
     public static string Level(int ft) => ft >= 10000 ? $"flight level {ft / 100}" : $"{ft.ToString("N0", CultureInfo.InvariantCulture)} feet";
 
     /// <summary>The message.</summary>
-    /// <param name="aheadNm">How far ahead the waypoint is; 0 or less when it is here or just behind.</param>
+    /// <param name="aheadNm">How far ahead the waypoint is; about 0 when it is here, negative when it is behind.</param>
     /// <param name="withAtc">The pilot flies with ATC (VATSIM or SayIntentions).</param>
     public static List<string> Lines(FsaStepClimbPoint p, double aheadNm, double pressureAltitudeFt, bool withAtc)
     {
-        string where = aheadNm >= 5
-            ? $"at {p.Ident}, about {Math.Round(aheadNm / 5) * 5:0} nautical miles ahead"
-            : $"at {p.Ident}, where you are now";
+        bool behind = aheadNm <= -5, here = !behind && aheadNm < 5;
+        string where = behind ? $"at {p.Ident}, about {Math.Round(-aheadNm / 5) * 5:0} nautical miles behind you"
+            : here ? $"at {p.Ident}, where you are now"
+            : $"at {p.Ident}, about {Math.Round(aheadNm / 5) * 5:0} nautical miles ahead";
         int nowFt = (int)(Math.Round(pressureAltitudeFt / 500) * 500);
         var l = new List<string>
         {
-            $"Step climb ahead: your plan climbs to {Level(p.ToFt)} {where}.",
+            behind ? $"Step climb due: your plan climbed to {Level(p.ToFt)} {where}." : $"Step climb ahead: your plan climbs to {Level(p.ToFt)} {where}.",
             $"You are at {Level(nowFt)}.",
         };
         if (p.HeldMinutes > 0) l.Add($"The plan stays at {Level(p.ToFt)} for about {Duration(p.HeldMinutes)}.");
         l.Add(withAtc ? $"Ask ATC for {Level(p.ToFt)} first, and climb when cleared."
+                      : behind || here ? $"Climb to {Level(p.ToFt)} now."
                       : $"Climb to {Level(p.ToFt)} when you reach {p.Ident}.");
         l.Add("If the aircraft is too heavy to climb yet, stay level: the plan is a guide.");
         return l;

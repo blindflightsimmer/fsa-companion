@@ -94,7 +94,9 @@ public static class FsaPackageParser
 
     internal static double Kg(string s)
     {
-        string digits = Regex.Replace(s ?? "", @"[^\d]", "");
+        // a second figure in brackets ("136,078 kg (300,000 lb)") is another unit, never more digits of this one
+        string first = (s ?? "").Split('(')[0];
+        string digits = Regex.Replace(first, @"[^\d]", "");
         return double.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out double v) ? v : 0;
     }
 

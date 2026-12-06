@@ -32,6 +32,12 @@ public sealed class FsaHoldDetector
     private readonly List<Sample> _samples = new();
     private double _turn, _lastTrack = double.NaN, _lastClosed, _started, _closingSince = double.NaN, _closingSeen;
     private (double lat, double lon) _anchor;
+    private double _now;
+
+    /// <summary>How long since the aircraft was last flying over its own track (a lap closed), in the clock's
+    /// seconds. In a hold this stays near zero; once the aircraft has flown away it grows, well before the hold is
+    /// called over (<see cref="LeftNm"/>). Infinite when not holding.</summary>
+    public double SecondsOffTrack => Holding ? Math.Max(0, _now - _lastClosed) : double.PositiveInfinity;
 
     public bool Holding { get; private set; }
     /// <summary>Laps closed in the hold in progress.</summary>
@@ -55,6 +61,7 @@ public sealed class FsaHoldDetector
     public FsaHoldEvent Step(double seconds, double lat, double lon, double trackDeg, double groundSpeedKts, double fuelKg, bool eligible)
     {
         if (!eligible) return End(seconds);
+        _now = seconds;
         if (_samples.Count > 0)
         {
             var prev = _samples[^1];
@@ -234,17 +241,21 @@ public static class FsaHoldFuelSums
         l.Add(f.Minutes is int m
             ? $"That leaves about {W(f.SpareKg)} to burn in the hold: about {m} minute{(m == 1 ? "" : "s")}, until around {nowUtc.AddMinutes(m).ToString("HH:mm", inv)} UTC."
             : $"That leaves about {W(f.SpareKg)} to burn in the hold.");
-        l.Add($"At {W(f.MinimumKg)}, leave for {destName} or divert: you can still fly the approach, go around, reach the alternate and land with the final reserve. FSA Companion tells you when you are 5 minutes from it, and when you reach it.");
+        l.Add($"At {W(f.MinimumKg)}, leave for {destName}{(f.AlternateKg > 0 ? " or divert: you can still fly the approach, go around, reach the alternate and land with the final reserve" : ": you can still fly the approach and land with the final reserve, but your plan has no fuel for an alternate")}. FSA Companion tells you when you are 5 minutes from it, and when you reach it.");
         return l;
     }
 
     /// <summary>Spoken at once when there is nothing to spare.</summary>
     public static string Warning(FsaHoldFuel f, string destName) =>
-        $"Fuel warning in the hold: {FsaWeight.Text(Round10(f.FuelOnBoardKg))} on board is no more than the {FsaWeight.Text(f.MinimumKg)} needed for {destName}, the alternate and the final reserve. Do not hold: continue to {destName} or divert now.";
+        $"Fuel warning in the hold: {FsaWeight.Text(Round10(f.FuelOnBoardKg))} on board is no more than the {FsaWeight.Text(f.MinimumKg)} needed for {NeededFor(f, destName)}. Do not hold: continue to {destName}{(f.AlternateKg > 0 ? " or divert" : "")} now.";
+
+    /// <summary>"Lisbon, the alternate and the final reserve", or without the alternate when the plan has no fuel for one.</summary>
+    public static string NeededFor(FsaHoldFuel f, string destName) =>
+        f.AlternateKg > 0 ? $"{destName}, the alternate and the final reserve" : $"{destName} and the final reserve";
 
     /// <summary>Spoken when under 10 minutes can be spared.</summary>
     public static string ShortWarning(FsaHoldFuel f, string destName) =>
-        $"Holding fuel: only about {f.Minutes} minute{(f.Minutes == 1 ? "" : "s")} to spare. Leave the hold for {destName}, or divert, with no less than {FsaWeight.Text(f.MinimumKg)} on board.";
+        $"Holding fuel: only about {f.Minutes} minute{(f.Minutes == 1 ? "" : "s")} to spare. Leave the hold for {destName}{(f.AlternateKg > 0 ? ", or divert," : "")} with no less than {FsaWeight.Text(f.MinimumKg)} on board.";
 
     /// <summary>The message when the sums cannot be made.</summary>
     public static List<string> NoPlanLines(string destName, int heldMinutes, double toGoNm, double fuelOnBoardKg, double? flowKgH, string why)

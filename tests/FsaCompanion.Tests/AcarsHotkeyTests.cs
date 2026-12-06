@@ -23,6 +23,26 @@ public class AcarsHotkeyTests
     }
 
     [Fact]
+    public void Of_a_package_that_came_together_the_one_highest_in_the_list_is_read_first()
+    {
+        // the departure package: one moment, the load sheet at the top of the list and the NOTAMs at the bottom
+        var newestFirst = new List<FsaAcarsMessage>
+        {
+            M("sheet", "Final load sheet", 10, false, "Passengers 150"),
+            M("takeoff", "Takeoff data", 10, false, "Runway 22L"),
+            M("notam", "Departure NOTAMs", 10, false, "None"),
+        };
+        var (m, said) = FsaAcars.ReadNext(newestFirst, null, noFlight: false);
+        Assert.Equal("sheet", m!.Id);
+        Assert.EndsWith("2 more new messages.", said);
+        m.Read = true;
+        Assert.Equal("takeoff", FsaAcars.ReadNext(newestFirst, null, false).message!.Id);
+        // an older unread message still comes before the package
+        newestFirst.Add(M("old", "Schedule report", 5, false, "On time"));
+        Assert.Equal("old", FsaAcars.ReadNext(newestFirst, null, false).message!.Id);
+    }
+
+    [Fact]
     public void With_nothing_new_it_reads_the_newest_then_steps_back()
     {
         var newestFirst = new List<FsaAcarsMessage> { M("b", "Landing data", 30, true, "Runway 22L."), M("a", "Final load sheet", 10, true, "Passengers 150") };

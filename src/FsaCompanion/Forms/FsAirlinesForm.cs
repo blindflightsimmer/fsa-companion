@@ -1089,7 +1089,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly TextBox _charterDestName = new() { Width = 360, ReadOnly = true, AccessibleName = "Destination airport", BorderStyle = BorderStyle.FixedSingle };
     private readonly CheckBox _limitPax = new() { Text = "Limit passengers to", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly NumericUpDown _limitPaxValue = new() { Minimum = 0, Maximum = 1000, Width = 80, Enabled = false, AccessibleName = "Passenger limit" };
-    private readonly CheckBox _limitCargo = new() { Text = "Limit FS Airlines' own cargo to (kg), packages are separate", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _limitCargo = new() { Text = "Limit cargo to (kg), including packages loaded when booking", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly NumericUpDown _limitCargoValue = new() { Minimum = 0, Maximum = 200000, Increment = 500, Width = 100, Enabled = false, AccessibleName = "Cargo limit in kilograms" };
     private List<FsaCharterAircraft> _charterList = new();
     private List<string> _charterTypes = new();
@@ -1664,7 +1664,15 @@ public sealed partial class FsAirlinesForm : Form
         // packages first; a cargo limit (the SimBrief plan's cargo) then covers both, so the packages come off it
         var fullAc = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == ac.Id);
         double packedKg = await OfferPackagesBeforeBookingAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, _svc.Pilot?.Location ?? "", dest);
-        if (packedKg > 0 && cargo is int limitKg) cargo = Math.Max(0, limitKg - (int)Math.Ceiling(packedKg));
+        // said with the result: the limit asked for covers the packages too, so FS Airlines' own cargo gets what is left
+        string cargoLeft = "";
+        if (packedKg > 0 && cargo is int limitKg)
+        {
+            cargo = Math.Max(0, limitKg - (int)Math.Ceiling(packedKg));
+            cargoLeft = FormattableString.Invariant($"Your cargo limit of {limitKg:N0} kilograms covers the packages, so FS Airlines' own cargo is limited to {cargo:N0} kilograms. ");
+        }
+        // packages loaded for a charter that is then not booked stay on the aircraft: the pilot is told
+        string stillLoaded = packedKg > 0 ? $" The packages are still on {ac.Registration}: book the charter again, or unload them on the Packages tab." : "";
         _charterStatus.Text = "Booking the charter...";
         var r = await _svc.BookCharterAsync(ac.Id, dest, pax, cargo);
         // the website may answer with a confirmation step: show its words and ask again
@@ -1673,16 +1681,17 @@ public sealed partial class FsAirlinesForm : Form
             if (MessageBox.Show(this, (pending.Text.Length > 0 ? pending.Text : "FS Airlines asks you to confirm the charter.") + $"\n\nPress Yes to {pending.SubmitLabel}.",
                     "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
-                _charterStatus.Text = "Charter not booked.";
+                _charterStatus.Text = "Charter not booked." + stillLoaded;
+                SayResult(_charterStatus.Text);
                 return;
             }
             r = await _svc.ConfirmCharterAsync(pending);
         }
-        _charterStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message;
+        _charterStatus.Text = r.Booked ? $"Charter booked: {ac.Registration} to {dest}." : r.Message + stillLoaded;
         if (r.Booked) { _debriefShown = false; await RefreshFlightAsync(); }
-        SayResult(r.Booked ? (packedKg > 0 ? FormattableString.Invariant($"Loaded {FsaWeight.Text(packedKg)} of packages. ") : "") + $"Charter booked, {ac.Registration} to {dest}." +
+        SayResult(r.Booked ? (packedKg > 0 ? FormattableString.Invariant($"Loaded {FsaWeight.Text(packedKg)} of packages. ") : "") + cargoLeft + $"Charter booked, {ac.Registration} to {dest}." +
                              (_svc.MyTourLegWords(_svc.Pilot?.Location ?? "", dest, ac.Icao) is { } tourLeg ? $" This is {tourLeg}." : TourWrongTypeWords(_svc.Pilot?.Location ?? "", dest, ac.Icao))
-                           : r.Message);
+                           : r.Message + stillLoaded);
     }
 
     /// <summary>Move me to an airport: asks where, then the usual move (its cost, Yes or No, any failure spoken).</summary>
@@ -2084,7 +2093,9 @@ public sealed partial class FsAirlinesForm : Form
         List<string> lines;
         try
         {
-            var log = await _svc.AirlineLogAsync();
+            // the kept logbook as it is: a story is no reason to spend an FS Airlines call on a fresher one (asked for
+            // only when nothing has been kept yet)
+            var log = _svc.Api.ParseKeptAirlineLog() ?? await _svc.AirlineLogAsync();
             string fleetName = _fleets.FirstOrDefault(f => f.Id == a.FleetId)?.Name ?? a.FleetName;
             var db = _svc.Airports;
             var codes = (log ?? new List<FsaAirlineFlight>()).Where(f => f.AircraftId == a.Id)

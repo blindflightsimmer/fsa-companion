@@ -23,6 +23,21 @@ public class ComboTypeAheadTests
     public void No_match_is_minus_one(string typed) => Assert.Equal(-1, ComboTypeAhead.Find(Airports, typed));
 
     [Fact]
+    public void The_same_letter_again_steps_through_the_choices_that_start_with_it()
+    {
+        // Airports: Anywhere(0), At my airport(1), EGLL(2), EKCH(3), LEBL(4), LPFR(5), LPPT(6)
+        Assert.Equal(4, ComboTypeAhead.Next(Airports, "l", 0));    // the first L
+        Assert.Equal(5, ComboTypeAhead.Next(Airports, "ll", 4));   // the next
+        Assert.Equal(6, ComboTypeAhead.Next(Airports, "lll", 5));
+        Assert.Equal(4, ComboTypeAhead.Next(Airports, "llll", 6)); // and round again
+        Assert.Equal(5, ComboTypeAhead.Next(Airports, "l", 4));    // one letter on a choice that starts with it moves on
+        Assert.Equal(3, ComboTypeAhead.Next(Airports, "e", 2));
+        Assert.Equal(5, ComboTypeAhead.Next(Airports, "lp", 0));   // different letters are still a search
+        Assert.Equal(-1, ComboTypeAhead.Next(Airports, "z", 0));
+        Assert.Equal(1, ComboTypeAhead.Next(new[] { "All types", "BBJ", "Boeing 737" }, "bb", 0));   // a choice really starting BB wins
+    }
+
+    [Fact]
     public void A_word_inside_a_type_name_matches() =>
         Assert.Equal(1, ComboTypeAhead.Find(new[] { "All types", "Boeing 777-300ER", "Airbus A320" }, "777"));
 }

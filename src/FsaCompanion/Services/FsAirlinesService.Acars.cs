@@ -69,6 +69,7 @@ public sealed partial class FsAirlinesService
         _acarsRunwaySeen = null;
         _acarsVatsimMisses = 0;
         _acarsVatsimCheckedUtc = DateTime.MinValue;
+        _acarsDepWxTries = 0;
         ResetHold();
         _stepClimbs = null;
         SaveAcars();
@@ -204,6 +205,7 @@ public sealed partial class FsAirlinesService
         {
             var held = _acarsPending.Distinct().ToList();
             _acarsPending.Clear();
+            Log.Info("acars", $"take-off or landing over: announcing {held.Count} held");
             AcarsNotify(held.Count == 1 ? held[0] : $"{held.Count} messages: {string.Join("; ", held)}");
         }
 
@@ -218,6 +220,15 @@ public sealed partial class FsAirlinesService
         if (_cruise.Step(DateTime.UtcNow, f.PressureAltitudeFt, f.OnGround > 0.5, PlannedCruiseFt())) OnCruiseReached();
 
         if (EnsureAcars() is not { } log) return;   // after a restart, reads acars.json back
+        // the departure weather the package could not get (the weather service did not answer): asked for again
+        // every 3 minutes, at most 3 times, while still on the ground before take-off
+        if (!_acarsDepWxBusy && _acarsDepWxTries < 3 && f.OnGround > 0.5 && _onTime?.Off == null && !_acarsPivotal
+            && log.Messages.Any(m => m.Kind == "loadsheet") && log.Messages.All(m => m.Kind != "dep-wx")
+            && (DateTime.UtcNow - log.Messages.First(m => m.Kind == "loadsheet").Utc).TotalMinutes >= 3 * (_acarsDepWxTries + 1))
+        {
+            _acarsDepWxTries++;
+            _ = RetryDepartureWeatherAsync(log, b.Dep);
+        }
         if (DestPosition(dest) is not { } pos) return;
         double toGo = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, pos.lat, pos.lon);
 
@@ -249,6 +260,24 @@ public sealed partial class FsAirlinesService
             _acarsSigmetCheckedUtc = DateTime.UtcNow;
             _ = WatchSigmetsAsync(toGo, f.GroundSpeedKts);
         }
+    }
+
+    private bool _acarsDepWxBusy;
+    private int _acarsDepWxTries;
+
+    private async Task RetryDepartureWeatherAsync(FsaAcarsLog log, string dep)
+    {
+        _acarsDepWxBusy = true;
+        try
+        {
+            string metar = await PublicMetar.GetAsync(dep) ?? "";
+            string taf = await PublicMetar.GetTafAsync(dep) ?? "";
+            if (!ReferenceEquals(log, _acars) || log.Messages.Any(m => m.Kind == "dep-wx")) return;
+            bool got = Acars(FsaAcars.Weather("dep-wx", "Departure weather", AcarsAirportName(dep), metar, taf, DateTime.UtcNow), "departure weather");
+            Log.Info("acars", $"departure weather, try {_acarsDepWxTries} after the package: {(got ? "received" : "still none")}");
+        }
+        catch (Exception ex) { Log.Info("acars", $"departure weather retry: {ex.Message}"); }
+        finally { _acarsDepWxBusy = false; }
     }
 
     private async Task FetchAcarsPlanAsync(FsaBookedFlight b)
@@ -376,7 +405,7 @@ public sealed partial class FsAirlinesService
     }
 
     /// <summary>Every half minute: the departure ATIS until take-off, the arrival ATIS from the arrival package until
-    /// on blocks. A new letter (or new text where there is no letter) is a message at once; so is the first ATIS when
+    /// touchdown. A new letter (or new text where there is no letter) is a message at once; so is the first ATIS when
     /// a controller comes online after the package went out.</summary>
     private async Task WatchAtisAsync(SimConnectManager.FsaGuardData f, FsaBookedFlight b, string dest)
     {
@@ -386,7 +415,8 @@ public sealed partial class FsAirlinesService
             if (_acars is not { } log) return;
             string? role = null, icao = null;
             if (_onTime?.Off == null && f.OnGround > 0.5 && log.Messages.Any(m => m.Kind == "loadsheet")) (role, icao) = ("departure", b.Dep);
-            else if (log.ArrivalSent && _onTime?.In == null) (role, icao) = ("arrival", dest);
+            // until touchdown: a new ATIS letter while taxiing in is no use to anyone
+            else if (log.ArrivalSent && _onTime?.On == null && _onTime?.In == null) (role, icao) = ("arrival", dest);
             if (role == null || icao == null) return;
             var atis = await AcarsAtisAsync(icao, role);
             if (atis == null || !ReferenceEquals(log, _acars)) return;
@@ -617,12 +647,16 @@ public sealed partial class FsAirlinesService
         log.StepClimbsDone.Add(p.Key);
         SaveAcars();
         if (!due.Send) { Log.Info("acars", $"step climb {p.Key}: nothing said (already at the level, or well past the waypoint)"); return; }
-        double ahead = toGo > p.ToGoNm ? FsaFuelCheck.Nm(f.Latitude, f.Longitude, p.Lat, p.Lon) : 0;
+        // ahead of the aircraft, or (negative) how far behind: a message that comes late says so
+        double ahead = toGo > p.ToGoNm ? FsaFuelCheck.Nm(f.Latitude, f.Longitude, p.Lat, p.Lon) : -(p.ToGoNm - toGo);
         Acars(FsaAcars.Report("step-climb", "Step climb", FsaStepClimb.Lines(p, ahead, f.PressureAltitudeFt, _acarsNetwork != null), DateTime.UtcNow),
-            $"step climb ahead, {FsaStepClimb.Level(p.ToFt)}", repeat: true);
+            ahead <= -5 ? $"step climb due, {FsaStepClimb.Level(p.ToFt)}" : $"step climb ahead, {FsaStepClimb.Level(p.ToFt)}", repeat: true);
     }
 
     // ---------------- holding ----------------
+
+    /// <summary>The fuel warnings in a hold are spoken only while the aircraft was over its own track this recently.</summary>
+    public const double HoldWarnOffTrackSeconds = 90;
 
     private void ResetHold()
     {
@@ -643,8 +677,13 @@ public sealed partial class FsAirlinesService
     {
         var now = DateTime.UtcNow;
         bool air = f.OnGround < 0.5;
-        if (!air || f.AglFt < 2500) _holdLowUtc = now;
-        bool eligible = air && f.AglFt >= 2500 && f.GroundSpeedKts >= 120 && !_acarsPivotal && (now - _holdLowUtc).TotalMinutes >= 10;
+        // a hold already found is kept through a dip (a ridge under one lap, a slow turn): ended only below 1,500
+        // feet or 100 knots. Dropping it on one low frame lost the promised fuel warnings for a quarter of an hour
+        bool holding = _hold.Holding;
+        if (!air || f.AglFt < (holding ? 1500 : 2500)) _holdLowUtc = now;
+        bool eligible = holding
+            ? air && f.AglFt >= 1500 && f.GroundSpeedKts >= 100 && !_acarsPivotal
+            : air && f.AglFt >= 2500 && f.GroundSpeedKts >= 120 && !_acarsPivotal && (now - _holdLowUtc).TotalMinutes >= 10;
         // the simulator's own clock when it gives one: a pause is then no time, and a faster sim rate is still right
         double clock = f.SimAbsoluteSeconds > 0 ? f.SimAbsoluteSeconds : (now - DateTime.UnixEpoch).TotalSeconds;
         double track = f.GroundTrackTrueDeg != 0 ? f.GroundTrackTrueDeg : f.HeadingTrueDeg;
@@ -660,11 +699,14 @@ public sealed partial class FsAirlinesService
                 break;
         }
         if (!_hold.Holding || _holdFuel is not { SpareKg: > 0 } hf || fuelKg <= 0) return;
+        // off its own track for a minute and a half: the aircraft is flying away (the hold is called over only 12
+        // miles out), and "leave the hold" then is a warning about a hold already left
+        if (_hold.SecondsOffTrack > HoldWarnOffTrackSeconds) return;
         if (!_holdWarnedMinimum && fuelKg <= hf.MinimumKg)
         {
             _holdWarnedMinimum = _holdWarnedFive = true;
             string name = AcarsAirportName(dest);
-            string text = $"Holding fuel used: {FsaWeight.Text(Math.Round(fuelKg / 10) * 10)} on board, the least for {name}, the alternate and the final reserve. Leave the hold for {name} now, or divert.";
+            string text = $"Holding fuel used: {FsaWeight.Text(Math.Round(fuelKg / 10) * 10)} on board, the least for {FsaHoldFuelSums.NeededFor(hf, name)}. Leave the hold for {name} now{(hf.AlternateKg > 0 ? ", or divert" : "")}.";
             Say(text);
             Acars(FsaAcars.Report("hold-min", "Holding fuel used", SplitSentences(text), now), null, repeat: true);
         }

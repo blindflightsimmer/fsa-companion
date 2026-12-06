@@ -57,6 +57,10 @@ public sealed class FsaCruiseDetector
             }
         }
         if (CruiseReached && !Descending && LevelFor(utc, LevelAtPlan)) _cruiseFt = Math.Max(_cruiseFt, pressureAltitudeFt);
+        // back up at the cruise level and level there: that was a level change on the way (a plan or ATC that goes
+        // down and up again across a boundary), not the descent. Left set, every later step climb was lost
+        if (Descending && CruiseReached && _cruiseFt > 0 && pressureAltitudeFt >= _cruiseFt - PlanMarginFt && LevelFor(utc, LevelAtPlan))
+            Descending = false;
         if (!Descending)
         {
             bool goingDown = _recent.Count >= 2 && _recent[^1].ft < _recent[Math.Max(0, _recent.Count - 6)].ft;

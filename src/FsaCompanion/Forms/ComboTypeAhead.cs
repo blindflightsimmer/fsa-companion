@@ -27,6 +27,30 @@ public static class ComboTypeAhead
         return -1;
     }
 
+    /// <summary>
+    /// The choice a key leads to from the one selected now (pure). One letter, or the same letter pressed again and
+    /// again, steps through the choices that start with it and wraps, as Windows does: "b", "b", "b" walks every
+    /// choice beginning with B. A run of different letters is <see cref="Find"/>. -1 when nothing matches.
+    /// </summary>
+    public static int Next(IReadOnlyList<string> items, string typed, int current)
+    {
+        typed = typed.Trim();
+        if (typed.Length == 0) return -1;
+        bool oneLetter = typed.All(c => char.ToUpperInvariant(c) == char.ToUpperInvariant(typed[0]));
+        if (!oneLetter) return Find(items, typed);
+        // "bb" is first a choice that really starts "BB"; with none, the next one starting with B
+        if (typed.Length > 1)
+            for (int i = 0; i < items.Count; i++)
+                if (items[i].StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return i;
+        string letter = typed[..1];
+        for (int step = 1; step <= items.Count; step++)
+        {
+            int i = ((current < 0 ? -1 : current) + step) % items.Count;
+            if (items[i].StartsWith(letter, StringComparison.OrdinalIgnoreCase)) return i;
+        }
+        return Find(items, letter);
+    }
+
     /// <summary>Gives a list box of choices the longer memory. Keys that are not letters, digits or a space (arrows,
     /// Enter, Escape, F4) are left to Windows.</summary>
     public static ComboBox Attach(ComboBox box)
@@ -43,12 +67,12 @@ public static class ComboTypeAhead
             e.Handled = true;
             var items = new List<string>(box.Items.Count);
             foreach (var it in box.Items) items.Add(box.GetItemText(it) ?? "");
-            int i = Find(items, typed);
+            int i = Next(items, typed, box.SelectedIndex);
             if (i < 0 && typed.Length > 1)
             {
                 // nothing matches the run of letters: start again from this key, as Windows does
                 typed = e.KeyChar.ToString();
-                i = Find(items, typed);
+                i = Next(items, typed, box.SelectedIndex);
             }
             if (i >= 0 && i != box.SelectedIndex) box.SelectedIndex = i;
         };

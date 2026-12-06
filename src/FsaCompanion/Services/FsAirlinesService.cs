@@ -798,6 +798,9 @@ public sealed partial class FsAirlinesService : IDisposable
                 break;
             }
             case FsaLogEventKind.ReportUploaded:
+                // the client does not always log its On Block phase (three flights in a row for one pilot, 2026-12):
+                // without it there was no arrival report, no on-blocks time and nothing for the on-time record
+                OnTimeBlocksFallback();
                 ClearAborted();
                 _reportUploadFailed = false;
                 Guard.EndFlight();
@@ -2414,17 +2417,22 @@ public sealed partial class FsAirlinesService : IDisposable
     private readonly Dictionary<int, double?> _mtowByType = new();
 
     private readonly Dictionary<int, List<string>?> _specsByType = new();
+    private readonly Dictionary<int, DateTime> _specsFailedUtc = new();
 
     private async Task<double?> TypeSpecKgAsync(int typeId, string label)
     {
         if (typeId <= 0) return null;
         if (!_specsByType.TryGetValue(typeId, out var specs))
         {
+            // a page that could not be read is not asked for again for a minute (one booking asks for several figures
+            // of the same type), but never remembered as empty for the session
+            if (_specsFailedUtc.TryGetValue(typeId, out var failed) && (DateTime.UtcNow - failed).TotalSeconds < 60) return null;
             var login = await EnsureLoginAsync();
             if (!login.Ok) return null;
             var (va, _) = Credentials();
             (specs, _) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, typeId, WebSignIn);
-            if (specs != null) _specsByType[typeId] = specs;
+            if (specs != null) { _specsByType[typeId] = specs; _specsFailedUtc.Remove(typeId); }
+            else _specsFailedUtc[typeId] = DateTime.UtcNow;
         }
         var line = specs?.FirstOrDefault(l => l.StartsWith(label + ":", StringComparison.OrdinalIgnoreCase));
         double? kg = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
@@ -2474,22 +2482,9 @@ public sealed partial class FsAirlinesService : IDisposable
         return new(room, mz, null, note) { Source = w?.Source ?? "" };
     }
 
-    private readonly Dictionary<int, double?> _cargoSpaceByType = new();
-
     /// <summary>The type's cargo space as FS Airlines has it (its type page, read with the website sign-in, kept for
-    /// the session), or null. The most cargo FS Airlines can put on a charter of that type.</summary>
-    public async Task<double?> TypeCargoSpaceAsync(int typeId)
-    {
-        if (typeId <= 0) return null;
-        if (_cargoSpaceByType.TryGetValue(typeId, out var known)) return known;
-        var login = await EnsureLoginAsync();
-        if (!login.Ok) return null;
-        var (va, _) = Credentials();
-        var (specs, _) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, typeId, WebSignIn);
-        var line = specs?.FirstOrDefault(l => l.StartsWith("Cargo Space:", StringComparison.OrdinalIgnoreCase));
-        double? kg = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
-        return _cargoSpaceByType[typeId] = kg is > 0 ? kg : null;
-    }
+    /// the session with the type's other figures), or null. The most cargo FS Airlines can put on a charter of that type.</summary>
+    public Task<double?> TypeCargoSpaceAsync(int typeId) => TypeSpecKgAsync(typeId, "Cargo Space");
 
     private async Task<double?> TypeMtowAsync(int typeId)
     {

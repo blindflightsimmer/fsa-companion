@@ -117,6 +117,19 @@ public class FsaStepClimbTests
         Assert.Contains("Ask ATC for flight level 360", l[3]);
         var off = FsaStepClimb.Lines(p, 0, 34000, withAtc: false);
         Assert.Contains("where you are now", off[0]);
-        Assert.Contains("Climb to flight level 360 when you reach WP3", string.Join(" ", off));
+        Assert.Contains("Climb to flight level 360 now.", string.Join(" ", off));
+        Assert.DoesNotContain("when you reach", string.Join(" ", off));
+        // still ahead without ATC: climb at the waypoint
+        Assert.Contains("Climb to flight level 360 when you reach WP3", string.Join(" ", FsaStepClimb.Lines(p, 38, 34000, withAtc: false)));
+    }
+
+    [Fact]
+    public void A_message_that_comes_late_says_the_waypoint_is_behind()
+    {
+        var p = Find(C, Z(340), Z(340), Z(340), Z(360), Z(360), Z(360), Z(360), D)[0];
+        var l = FsaStepClimb.Lines(p, -50, 34000, withAtc: false);
+        Assert.Equal("Step climb due: your plan climbed to flight level 360 at WP3, about 50 nautical miles behind you.", l[0]);
+        Assert.Contains("Climb to flight level 360 now.", l);
+        Assert.DoesNotContain(l, x => x.Contains("where you are now") || x.Contains("when you reach"));
     }
 }

@@ -92,6 +92,34 @@ public class FsaCruiseDetectorTests
     }
 
     [Fact]
+    public void A_dip_and_a_climb_back_to_the_cruise_level_is_cruise_again()
+    {
+        // a plan or ATC that goes down and up again across a boundary: flight level 360, 230, 360
+        Climb(0, 36000, 36000);
+        Hold(36000, TimeSpan.FromMinutes(2), 36000);
+        Climb(36000, 23000, 36000);
+        Hold(23000, TimeSpan.FromMinutes(10), 36000);
+        Assert.True(_d.Descending);
+        Climb(23000, 36000, 36000);
+        Assert.True(_d.Descending);                       // not until it is level up there
+        Hold(36000, TimeSpan.FromMinutes(2), 36000);
+        Assert.False(_d.Descending);
+        Assert.True(_d.InCruise);
+        Climb(36000, 32000, 36000);                       // and the real descent is still found afterwards
+        Assert.True(_d.Descending);
+    }
+
+    [Fact]
+    public void Levelling_off_on_the_way_down_is_still_the_descent()
+    {
+        Climb(0, 36000, 36000);
+        Hold(36000, TimeSpan.FromMinutes(2), 36000);
+        Climb(36000, 30000, 36000);
+        Hold(30000, TimeSpan.FromMinutes(10), 36000);
+        Assert.True(_d.Descending);
+    }
+
+    [Fact]
     public void A_step_climb_keeps_cruise_and_raises_the_level_descent_is_measured_from()
     {
         Climb(0, 35000, 35000);

@@ -96,6 +96,15 @@ public sealed partial class FsAirlinesService
         if (phase is "Taxi" or "Take-off" or "On blocks") SaveOnTime(force: true);
     }
 
+    /// <summary>The report is filed and the client never gave its On Block phase after a landing: the on-blocks
+    /// milestone is made now, timed from when the aircraft stopped with the parking brake set (when that was seen).</summary>
+    private void OnTimeBlocksFallback()
+    {
+        if (_onTime is not { On: not null, In: null }) return;
+        Log.Info("ontime", $"on blocks: the client gave no On Block phase; taken from the report being filed (parked since {_onTimeParkedSince?.ToString("HH:mm:ss") ?? "not seen"})");
+        OnTimePhase("On blocks");
+    }
+
     /// <summary>The app's own cruise check (<see cref="FsaCruiseDetector"/>) found cruise: the schedule report, and the
     /// delay question when running 15 minutes or more late. Not the client's "Cruise", which an early level-off sets.</summary>
     private void OnCruiseReached()

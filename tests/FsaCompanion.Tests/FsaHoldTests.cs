@@ -229,3 +229,31 @@ public class FsaHoldTests
         Assert.Contains("2 hours 30 minutes until the tanks are empty", string.Join(" ", no));
     }
 }
+
+public class FsaHoldWordsTests
+{
+    [Fact]
+    public void A_plan_with_no_alternate_fuel_is_never_told_about_an_alternate()
+    {
+        var none = FsaHoldFuelSums.Work(1500, 600, 30, 220, 0, 1100, 2400)!;
+        Assert.True(none.SpareKg <= 0);
+        string warning = FsaHoldFuelSums.Warning(none, "Dublin");
+        Assert.Contains("needed for Dublin and the final reserve", warning);
+        Assert.DoesNotContain("alternate", warning);
+        Assert.DoesNotContain("divert", warning);
+        var some = FsaHoldFuelSums.Work(6000, 600, 30, 220, 0, 1100, 2400)!;
+        var lines = FsaHoldFuelSums.Lines(some, "Dublin", null, 4, 30, new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc));
+        Assert.Contains(lines, l => l.Contains("no fuel for an alternate"));
+        Assert.DoesNotContain(lines, l => l.Contains("reach the alternate"));
+        // with alternate fuel the words are as before
+        var with = FsaHoldFuelSums.Work(1500, 600, 30, 220, 1400, 1100, 2400)!;
+        Assert.Contains("Dublin, the alternate and the final reserve", FsaHoldFuelSums.Warning(with, "Dublin"));
+    }
+
+    [Fact]
+    public void Off_track_time_is_infinite_outside_a_hold()
+    {
+        var d = new FsaHoldDetector();
+        Assert.True(double.IsPositiveInfinity(d.SecondsOffTrack));
+    }
+}

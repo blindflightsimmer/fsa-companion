@@ -29,6 +29,9 @@ internal sealed class CompanionApp
         if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext)
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         _announcer = new ScreenReaderAnnouncer(IntPtr.Zero);
+        // every spoken line is written to the log, so "it said something odd" can be traced afterwards (a wrongly
+        // spoken penalty could not be, 2026-12-05)
+        _announcer.Trace = (how, text) => Log.Info("said", $"{how}: {text}");
         Forms.DisplayListBox.Announce = text => _announcer.AnnounceImmediate(text);
         _sim = new SimConnectManager();
         _nav = NavDatabase.Find(SettingsManager.Current.NavDatabasePath);

@@ -189,36 +189,44 @@ public static class FsaInFlight
     /// reasons the rating went down, where the penalty is "Hard landing" (listed apart, above 600 feet per minute).
     /// Calling it a penalty told pilots a gentle landing had been marked down; its figure is the touchdown line's.
     /// </summary>
-    internal static bool IsRecordedEvent(string text) => LandingVs.IsMatch(text) || LandingVsMisread.IsMatch(text);
+    internal static bool IsRecordedEvent(string text) => LandingRecord(text).record;
 
-    private static readonly Regex LandingVs = new(@"^\W{0,3}Landing\s*V/?S\b\s*:?\s*(?<v>[-–—−+]?\s*\d+)?",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>A figure that ends the line, after a space or a mark: its sign as the screen read gives it (a minus
+    /// comes out as a dash, "~", "=" or "_"), then digits with the letters a digit is misread as, then at most a unit.</summary>
+    private static readonly Regex EndFigure = new(
+        @"(?:^|[\s:;.,!|])(?<sign>[-–—−~=_+]?)\s*(?<num>[\dOoIlQqgSsB][\dOoIlQqgSsB ]{0,5})\s*(?:fpm|ft\s*/?\s*min|feet\s+per\s+minute)?\W*$",
+        RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// The same line as the screen read gets it wrong ("Landing V5: -309", "Landlng VS -309", "· Landing US: —309"):
-    /// a word shaped like "Landing", at most four more characters, then a figure that ends the line. A pilot heard
-    /// "FS Airlines penalty: Landing … -309" on a 309 feet per minute landing because the exact spelling was not
-    /// read (2026-12-05). A real penalty never ends in a figure straight after "Landing": "Hard landing" and
-    /// "Landing lights off below FL100" do not match.
+    /// Whether a line is the client's landing-rate record, and its rate, however the screen read spelt it ("Landing V5:
+    /// -309", "Landmg VS: ~309", "· Landing VS: -3O9 fpm"). A pilot heard "FS Airlines penalty: Landing … -309" on a
+    /// 309 feet per minute landing because only the exact spelling was dropped (2026-12-05). The words before the
+    /// figure, letters and digits only, must begin with L (or the I or 1 it is misread as) and be within three
+    /// changes of "landingvs"; the figure must hold a real digit. So "Hard landing", "Landing lights off below FL100",
+    /// "Landing roll" and "Banking 30" are not it. With no figure at all, only "Landing VS" itself (one change) is.
     /// </summary>
-    private static readonly Regex LandingVsMisread = new(
-        @"^\W{0,3}\S{0,2}an\S{1,3}n[gq9]\s*[A-Za-z0-9/$. ]{0,5}\s*[:;.,]?\s*(?<v>[-–—−+]?\s*[\dOoIl]{1,4})\s*$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static (bool record, int? rate) LandingRecord(string text)
+    {
+        var m = EndFigure.Match(text);
+        bool figure = m.Success && m.Groups["num"].Value.Any(char.IsDigit);
+        string head = figure ? text[..m.Index] : text;
+        string h = new string(head.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        if (h.Length == 0 || h.Length > 14 || !"li1".Contains(h[0])) return (false, null);
+        int changes = FsaPageBuilder.Levenshtein(h, "landingvs");
+        if (!figure) return (changes <= 1, null);
+        if (changes > 3) return (false, null);
+        string digits = m.Groups["num"].Value.Replace(" ", "").Replace('O', '0').Replace('o', '0').Replace('Q', '0').Replace('q', '9')
+            .Replace('I', '1').Replace('l', '1').Replace('g', '9').Replace('S', '5').Replace('s', '5').Replace('B', '8');
+        if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n)) return (true, null);
+        // a landing rate is a descent: the client writes it negative, and a sign the screen read lost is still one
+        return (true, m.Groups["sign"].Value == "+" ? n : -n);
+    }
 
     /// <summary>The touchdown rate the client's Flying page lists ("Landing VS: -300"), or null.</summary>
     public static int? LandingVsFromPage(FsaPage page)
     {
         foreach (var line in page.Lines)
-        {
-            string text = CleanPenalty(line.Text);
-            var m = LandingVs.Match(text);
-            if (!m.Success || !m.Groups["v"].Success) m = LandingVsMisread.Match(text);
-            if (!m.Success || !m.Groups["v"].Success) continue;
-            string figure = Regex.Replace(m.Groups["v"].Value, @"\s", "").Replace('–', '-').Replace('—', '-').Replace('−', '-')
-                .Replace('O', '0').Replace('o', '0').Replace('I', '1').Replace('l', '1');
-            if (int.TryParse(figure, System.Globalization.NumberStyles.AllowLeadingSign,
-                    System.Globalization.CultureInfo.InvariantCulture, out int vs)) return vs;
-        }
+            if (LandingRecord(CleanPenalty(line.Text)) is { record: true, rate: int vs }) return vs;
         return null;
     }
 
