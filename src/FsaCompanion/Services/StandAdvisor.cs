@@ -183,7 +183,7 @@ public sealed class StandAdvisor
             _arrPick = null; _arrLine = null; _arrRechecked = false; _parkedOn = null;
             _arrNone = false; _arrTriedUtc = DateTime.MinValue;
             _arrVacateChecked = false; _arrOnRunwaySeen = false; _arrClearSince = DateTime.MaxValue;
-            _siApplied = null; _siWaitSaid = false;
+            _siApplied = null;
         }
         _arrDest = dest;
         bool onGround = f.OnGround > 0.5;
@@ -204,7 +204,7 @@ public sealed class StandAdvisor
         if (_siApplied != null)
         {
             // SI stopped (or changed destination): back to the VATSIM pick from scratch
-            _siApplied = null; _siWaitSaid = false;
+            _siApplied = null;
             _arrPick = null; _arrLine = null; _arrRechecked = false; _arrNone = false; _arrTriedUtc = DateTime.MinValue;
         }
 
@@ -264,18 +264,13 @@ public sealed class StandAdvisor
     private DateTime _siReadUtc = DateTime.MinValue;
     /// <summary>The SI gate text the arrival line was last built from ("" = SI running, none assigned yet).</summary>
     private string? _siApplied;
-    private bool _siWaitSaid;
 
     private void SayIntentionsArrival(SayIntentionsArrival si, IAirportDataProvider db, string dest, bool onGround, double nm)
     {
         if (si.Gate.Length == 0)
         {
             if (_siApplied == null) { _siApplied = ""; _arrPick = null; _arrLine = $"Arrival stand at {dest}: SayIntentions has not assigned one yet."; _changed(); }
-            if (!_siWaitSaid && !onGround && nm <= _arrivalPickNm())
-            {
-                _siWaitSaid = true;
-                _arrMsg("Arrival stand: from SayIntentions", $"SayIntentions is running, so your arrival stand at {AirportWords(db, dest)} will come from SayIntentions. A message follows when it assigns one.");
-            }
+            // no message until SayIntentions actually assigns a stand: a notice that one will follow tells the pilot nothing
             return;
         }
         if (si.Gate == _siApplied) return;
@@ -400,7 +395,6 @@ public sealed class StandAdvisor
         _parkedOn = null;
         _slowSince = DateTime.MaxValue;
         _siApplied = null;
-        _siWaitSaid = false;
     }
 
     // ---------------- shared ----------------
