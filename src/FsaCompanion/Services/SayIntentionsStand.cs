@@ -32,6 +32,14 @@ public static class SayIntentionsStand
     public static bool IsRunning(DateTime? lastWriteUtc, bool programRunning, DateTime nowUtc) =>
         lastWriteUtc is { } w && nowUtc - w <= ActiveWithin && (programRunning || nowUtc - w <= SureWithin);
 
+    /// <summary>Reads of flight.json in a row that must fail before a stand SayIntentions assigned is let go while
+    /// its program still runs: SI rewrites the file as it goes, so one read can catch it half-written.</summary>
+    public const int MissesBeforeGone = 3;
+
+    /// <summary>Whether the last good SayIntentions reading still stands after <paramref name="missesInARow"/> failed
+    /// reads: yes while SayIntentions runs and fewer than <see cref="MissesBeforeGone"/> reads have failed. Pure.</summary>
+    public static bool StillAssigned(int missesInARow, bool running) => running && missesInARow < MissesBeforeGone;
+
     private static (DateTime at, bool running) _program = (DateTime.MinValue, false);
 
     /// <summary>Whether SayIntentions is running now (<see cref="IsRunning(DateTime?, bool, DateTime)"/>); the program

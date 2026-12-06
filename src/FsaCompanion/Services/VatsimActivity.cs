@@ -242,9 +242,12 @@ public static class VatsimEvents
     private static string Time(DateTime t, DateTime now) =>
         t.Date == now.Date ? $"{t:HHmm} UTC" : t.Date == now.Date.AddDays(1) ? $"tomorrow {t:HHmm} UTC" : $"{t.ToString("dddd d MMMM", CultureInfo.InvariantCulture)} {t:HHmm} UTC";
 
-    private static string Until(TimeSpan span) =>
-        span.TotalMinutes < 60 ? $"in {Math.Max(1, (int)span.TotalMinutes)} minutes"
-        : span.TotalHours < 48 ? $"in {(int)Math.Round(span.TotalHours)} hours" : $"in {(int)Math.Round(span.TotalDays)} days";
+    internal static string Until(TimeSpan span) =>
+        span.TotalMinutes < 60 ? $"in {Count(Math.Max(1, (int)span.TotalMinutes), "minute")}"
+        : span.TotalHours < 48 ? $"in {Count((int)Math.Round(span.TotalHours), "hour")}" : $"in {Count((int)Math.Round(span.TotalDays), "day")}";
+
+    /// <summary>"1 minute", "2 minutes".</summary>
+    internal static string Count(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")}";
 
     private static string JoinAnd(List<string> items) =>
         items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
@@ -332,7 +335,7 @@ public static class VatsimFlights
         if (at < startUtc)
         {
             var early = startUtc - at;
-            string gap = early.TotalHours >= 24 ? $"{(int)early.TotalDays} day{((int)early.TotalDays == 1 ? "" : "s")}" : early.TotalHours >= 1 ? $"about {(int)Math.Round(early.TotalHours)} hour{(Math.Round(early.TotalHours) == 1 ? "" : "s")}" : $"{(int)early.TotalMinutes} minutes";
+            string gap = early.TotalHours >= 24 ? VatsimEvents.Count((int)early.TotalDays, "day") : early.TotalHours >= 1 ? $"about {VatsimEvents.Count((int)Math.Round(early.TotalHours), "hour")}" : VatsimEvents.Count(Math.Max(1, (int)early.TotalMinutes), "minute");
             return (1, $"you would {verb} about {clock} UTC, {gap} before the event starts");
         }
         if (at > endUtc) return (2, $"you would {verb} about {clock} UTC, after the event ends at {endUtc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC");

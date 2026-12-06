@@ -138,7 +138,7 @@ public sealed class NavDatabase : IAirportDataProvider
             c.Open();
             using var cmd = c.CreateCommand();
             cmd.CommandText = @"SELECT ident, icao, name, city, country, laty, lonx, altitude, mag_var FROM airport
-                                WHERE icao = @i OR ident = @i LIMIT 1";
+                                WHERE icao = @i OR ident = @i ORDER BY (ident = @i) DESC LIMIT 1";   // the same airport GetStands picks
             cmd.Parameters.AddWithValue("@i", icao.Trim().ToUpperInvariant());   // idents are stored in capitals, so a plain compare uses the index
             using var r = cmd.ExecuteReader();
             if (!r.Read()) return null;

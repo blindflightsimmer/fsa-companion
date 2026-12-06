@@ -163,15 +163,35 @@ public static class StandPicker
     /// The pilot's own VATSIM connection, told by position (the FS Airlines flight number need not be the VATSIM
     /// callsign): the one pilot within 1 nm of the sim's aircraft, at a similar altitude when airborne. Two or more
     /// candidates (a busy apron) is not an answer, so nothing is excluded or assigned on a guess.
+    /// <para>
+    /// The VATSIM feed is 15-45 seconds old when it is read, so a moving aircraft's own position in it lags by about
+    /// <see cref="FeedLagSeconds"/> of its ground speed: 1-5 nm at cruise, a few hundred metres taxiing. With
+    /// <paramref name="groundSpeedKts"/> and <paramref name="destination"/> given, when nobody is within the close
+    /// radius, the one pilot within that lag distance whose filed destination is <paramref name="destination"/> is
+    /// taken instead (the filed destination is what stops a stranger on a busy apron being taken for us).
+    /// </para>
     /// </summary>
-    public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround, double airborneMetres = 1852)
+    public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround,
+        double airborneMetres = 1852, double groundSpeedKts = 0, string? destination = null)
     {
-        var near = (pilots ?? Enumerable.Empty<VatsimPilot>())
-            .Where(p => Metres(p.Latitude, p.Longitude, lat, lon) <= (onGround ? OwnAircraftGroundMetres : airborneMetres)
-                        && (onGround || Math.Abs(p.AltitudeFt - altitudeFt) <= 1000))
-            .Take(2).ToList();
-        return near.Count == 1 ? near[0].Callsign : null;
+        var all = (pilots ?? Enumerable.Empty<VatsimPilot>()).ToList();
+        bool AltOk(VatsimPilot p) => onGround || Math.Abs(p.AltitudeFt - altitudeFt) <= 1000;
+        double close = onGround ? OwnAircraftGroundMetres : airborneMetres;
+        var near = all.Where(p => Metres(p.Latitude, p.Longitude, lat, lon) <= close && AltOk(p)).Take(2).ToList();
+        if (near.Count == 1) return near[0].Callsign;
+        if (near.Count > 1 || string.IsNullOrEmpty(destination)) return null;
+        double lag = LagMetres(groundSpeedKts);
+        if (lag <= close) return null;
+        var filed = all.Where(p => p.Arrival.Equals(destination, StringComparison.OrdinalIgnoreCase)
+                                   && Metres(p.Latitude, p.Longitude, lat, lon) <= lag && AltOk(p)).Take(2).ToList();
+        return filed.Count == 1 ? filed[0].Callsign : null;
     }
+
+    /// <summary>How old, in seconds, the VATSIM position can be when it is compared (cache plus feed refresh).</summary>
+    public const double FeedLagSeconds = 60;
+
+    /// <summary>How far an aircraft moving at <paramref name="groundSpeedKts"/> covers in <see cref="FeedLagSeconds"/>.</summary>
+    public static double LagMetres(double groundSpeedKts) => Math.Max(0, groundSpeedKts) * 1852.0 / 3600.0 * FeedLagSeconds;
 
     public static double Metres(double lat1, double lon1, double lat2, double lon2)
     {
