@@ -54,7 +54,7 @@ public sealed partial class FsAirlinesService
                 {
                     json = await r.Content.ReadAsStringAsync();
                     // only a list that reads is kept: a broken edit on GitHub must not empty everyone's challenges
-                    if (FsaChallenges.Parse(json).Count > 0) File.WriteAllText(ChallengesFile, json);
+                    if (FsaChallenges.Parse(json).Count > 0) AtomicFile.Write(ChallengesFile, json);
                     else { Log.Info("challenges", "the GitHub copy does not read; keeping the last one"); json = null; }
                 }
                 else Log.Info("challenges", $"HTTP {(int)r.StatusCode}");

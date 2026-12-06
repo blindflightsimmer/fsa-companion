@@ -411,14 +411,17 @@ public static class FsaFlyNext
         // ---- somewhere new ----
         int fresh = 0;
         foreach (var (r, a) in fromHere.Where(p => !landedAt.Contains(p.r.Arr.ToUpperInvariant())).OrderByDescending(p => Estimate(p.r)))
-            if (Offer(r, a, new(FlyNextKind.SomewhereNew, $"{Name(r.Arr)} has never seen you.", $"You have not landed at {r.Arr} in any of your {x.MyHistory.Count} flights."))
+            if (Offer(r, a, new(FlyNextKind.SomewhereNew, $"{Name(r.Arr)} has never seen you.", x.MyHistory.Count == 1 ? $"You have not landed at {r.Arr} on your one flight." : $"You have not landed at {r.Arr} in any of your {x.MyHistory.Count} flights."))
                 && ++fresh >= 2) break;
 
         // ---- lonely aircraft here ----
         if (byAirport.TryGetValue(here, out var parked))
         {
             int lonely = 0;
-            foreach (var a in parked.OrderBy(a => lastFlown.TryGetValue(a.Id, out var w) ? w : DateTime.MinValue))
+            var byIdle = parked.OrderBy(a => lastFlown.TryGetValue(a.Id, out var w) ? w : DateTime.MinValue).ToList();
+            // "the longest" is said only of the aircraft that really has waited longest, not the first one with a route
+            var longestIdle = byIdle.FirstOrDefault();
+            foreach (var a in byIdle)
             {
                 bool logged = lastFlown.TryGetValue(a.Id, out var last);
                 if (logged && (x.NowUtc - last).TotalDays < LonelyDays) break;
@@ -429,7 +432,7 @@ public static class FsaFlyNext
                 string lead = Pick(a.Id, $"{a.Registration} is feeling lonely in {Name(here)}.", $"{a.Registration} is bored of being in {Name(here)}.",
                     $"{a.Registration} is ready to get out of {Name(here)}.");
                 Offer(r, a, new(FlyNextKind.LonelyAircraft, lead, logged
-                    ? $"It last flew {Ago(x.NowUtc - last)}{(lonely == 0 ? ", the longest of the aircraft parked here" : "")}."
+                    ? $"It last flew {Ago(x.NowUtc - last)}{(a == longestIdle && byIdle.Count > 1 ? ", the longest of the aircraft parked here" : "")}."
                     : "It has not flown in the airline's recent log at all."));
                 if (++lonely >= 2) break;
             }
@@ -617,7 +620,6 @@ public static class FsaFlyNext
 
     private static string Key(string dep, string arr) => dep.ToUpperInvariant() + ">" + arr.ToUpperInvariant();
 
-    private static string Money(double v) => v >= 1_000_000
-        ? (v / 1_000_000).ToString("0.#", CultureInfo.InvariantCulture) + " million v$"
-        : $"{Math.Round(v / 1000) * 1000:N0} v$";
+    /// <summary>The app's one rounding of an estimate (to the nearest 100 below 10,000), so a small sum is not "0 v$".</summary>
+    internal static string Money(double v) => v > 0 && v < 50 ? "less than 50 v$" : FsaEarningsEstimate.Money(v);
 }

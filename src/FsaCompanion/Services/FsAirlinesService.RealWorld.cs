@@ -22,6 +22,13 @@ public sealed partial class FsAirlinesService
         return c;
     }
 
+    private static bool ParsesToRoutes(string json)
+    {
+        try { return FsaRealWorldRoutes.Parse(json).Count > 0; }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+        { return false; }
+    }
+
     /// <summary>Real-world routes by "DEP>ARR", or null when there is no file yet and GitHub cannot be reached.</summary>
     public async Task<Dictionary<string, FsaRealWorldRoute>?> RealWorldRoutesAsync()
     {
@@ -35,8 +42,11 @@ public sealed partial class FsAirlinesService
                 using var r = await RealWorldHttp.GetAsync(RealWorldUrl);
                 if (r.IsSuccessStatusCode)
                 {
-                    json = await r.Content.ReadAsStringAsync();
-                    AtomicFile.Write(RealWorldFile, json);
+                    string got = await r.Content.ReadAsStringAsync();
+                    // kept only when it parses to routes: a broken download must not replace the good file
+                    // (it would count as fresh for 12 hours)
+                    if (ParsesToRoutes(got)) { json = got; AtomicFile.Write(RealWorldFile, json); }
+                    else Log.Info("realworld", "routes file: the download did not parse, the kept file stays");
                 }
                 else Log.Info("realworld", $"routes file: HTTP {(int)r.StatusCode}");
             }

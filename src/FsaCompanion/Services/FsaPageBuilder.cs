@@ -315,9 +315,9 @@ public static class FsaPageBuilder
             if (text == "-") return new(c, rowLabel.Length > 0 ? $"Decrease {rowLabel}" : "Decrease", "", null, true);
         }
         if (c.Kind is FsaControlKind.Edit or FsaControlKind.ComboBox or FsaControlKind.CheckBox)
-            return new(c, rowLabel.Length > 0 ? rowLabel : (text.Length > 0 && c.Kind == FsaControlKind.CheckBox ? text : $"Field {c.Id}"), "", null, inContent);
+            return new(c, rowLabel.Length > 0 ? rowLabel : (text.Length > 0 && c.Kind == FsaControlKind.CheckBox ? text : "Unlabelled field"), "", null, inContent);
 
         var nav = NavButtons.TryGetValue(text, out var n) ? n : ("", null);
-        return new(c, text.Length > 0 ? text : $"Button {c.Id}", nav.desc, nav.confirm, inContent);
+        return new(c, text.Length > 0 ? text : "Unlabelled button", nav.desc, nav.confirm, inContent);
     }
 }

@@ -181,17 +181,18 @@ public static class SettingsManager
 
     public static void Save()
     {
-        string json;
-        lock (Gate) json = JsonSerializer.Serialize(Current, Options);
-        try
+        // serialized and written under one lock, so two saves at once cannot finish in the wrong order (the older
+        // values landing last) or share a temp file
+        lock (Gate)
         {
-            string tmp = AppPaths.SettingsFile + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, AppPaths.SettingsFile, overwrite: true);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("Settings", $"save failed: {ex.Message}");
+            try
+            {
+                AtomicFile.Write(AppPaths.SettingsFile, JsonSerializer.Serialize(Current, Options));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Settings", $"save failed: {ex.Message}");
+            }
         }
     }
 }
