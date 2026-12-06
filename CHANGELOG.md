@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.10 - 6 December 2026
+- Flight times: FS Airlines' default timetable slot, 09:30 to 10:20, is no longer taken as a real 50-minute flight unless the flight really is about that short. Routes left on it now show a flight time worked out from the distance. Before, Newcastle to Munich showed 50 minutes instead of about 1 hour 40. The airline's schedule on the website has also been corrected.
+
 ## 1.28.9 - 6 December 2026
 - Fleet: "Book a flight with this aircraft" and "Charter with this aircraft" now refuse an aircraft that is not free for booking (in maintenance, booked, being sold or being moved) and say why. Before, they could offer to move you, at a cost, to an aircraft FS Airlines would not let you book.
 
