@@ -99,8 +99,8 @@ internal sealed class CompanionApp
         if (r.Ok && r.Newer && !_form.IsDisposed) await _form.OfferUpdateAsync(r);
     }
 
-    /// <summary>At start-up: "Pilot location is East Midlands, EGNX. Congratulations Gus, leading the standings this
-    /// week!" Queued, so it follows the window's own read-out; silent when neither half could be fetched.</summary>
+    /// <summary>At start-up: "Pilot location is East Midlands, EGNX.", with a congratulation
+    /// when the pilot leads the week's standings. Queued, so it follows the window's own read-out; silent when neither half could be fetched.</summary>
     private async Task AnnounceWelcomeAsync()
     {
         try

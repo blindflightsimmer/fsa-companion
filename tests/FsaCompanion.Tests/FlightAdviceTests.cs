@@ -238,6 +238,14 @@ public class FlightAdviceTests
     }
 
     [Fact]
+    public void The_track_letter_is_read_from_the_route_when_the_navlog_does_not_name_it()
+    {
+        // the route regex once held literal backspace characters where \b belongs, so this never matched
+        Assert.Equal("C", FsaOceanic.Find(Atlantic("DCT"), "EGLL DCT BAKUR NATC PRAWN DCT KJFK")!.Track);
+        Assert.Null(FsaOceanic.Find(Atlantic("DCT"), "EGLL DCT SIGNATURE DCT KJFK")!.Track);
+    }
+
+    [Fact]
     public void On_vatsim_the_plan_explains_natTrak_and_never_mentions_a_clearance_to_wait_for()
     {
         var leg = FsaOceanic.Find(Atlantic())!;

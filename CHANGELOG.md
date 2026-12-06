@@ -2,6 +2,41 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.29.0 - 6 December 2026
+A review of the whole app for messages that tell you nothing, things said twice, and bugs.
+
+Fewer messages that say nothing:
+- Gone: "FSA Companion is checking your booking with FS Airlines" after a client reset (nothing ever followed it), "will say when it is tracking again" in the freeze warning, "Starting the FS Airlines client" at every start, "No SimBrief plan for this flight, so there is nothing to compare with" in every timing report, "Times are UTC" (UTC is now part of each time), the Later speech in the roster windows, "It is shown when you bring up FSA Companion" after a crew-centre message, "Reading the repair quote", "Unpacking", and the "Departure stand: checking" line.
+- With SayIntentions there is no arrival stand line until it assigns one.
+- No NOTAM message when no airport has a notice that matters.
+- The oceanic and holding-fuel messages only promise a reminder that will really come.
+- The week streak is spoken at start-up only while this week is still to fly, the start-up welcome congratulates only you (not another pilot leading), and the 3-month activity reminder comes at most once a day.
+
+Said once, not twice:
+- Poor destination weather is not repeated at 80 nm when the report has not changed, and the all-clear when it improves is now spoken.
+- Penalties, one refuel, a sim disconnect, the Flight Aborted box, and the airline-policy exit are each said once.
+- The SayIntentions stand is not announced again after a failed read of its file or when it renames the same stand, and never wrongly as "changed". The stand's name is said once in each stand message.
+- Fuel checks are at least 15 minutes apart.
+- Another pilot's landing is left to their report when competition news is on.
+- An ATIS is read once when the broadcast already reads as words.
+
+Bugs fixed:
+- A website that cannot be reached is no longer reported as a refused username or password (here and in Settings, Test connection).
+- The roster moves on after a flight even when the airline's report list has not caught up.
+- ACARS no longer stays silent until the next flight after a take-off abort or a sim crash.
+- After a diversion, the new airport's ATIS is sent.
+- Your own VATSIM UK stand assignment is found despite the VATSIM feed lagging, and never reported as taken by you.
+- The bank summary no longer fails on an empty row, a broken real-world routes download no longer stops Where to fly next for 12 hours, and settings and challenge files are written safely.
+- Typing a letter in a dropdown copied from the FS Airlines client now changes the client's dropdown too.
+- Book charter cannot be started twice by a double press. Opening a report or aircraft details twice does nothing extra.
+- "At stand" needs the parking brake set, and clears if you move on. The parking brake reminder comes after a minute stopped and again at the next stop, so it is heard at the stand, not only at the first hold-short.
+- The North Atlantic track letter is now read from the route.
+- Results are no longer cut off by the focus moving (charter errors, repairs, challenge flights), and the Test connection result in Settings is read.
+- Duplicate Alt keys changed: Suggest landing runway Alt+I, Move me to an airport Alt+V, Book charter Alt+C, Fly this one Alt+T.
+
+Wording:
+- Durations are spelled out with correct plurals ("1 hour 5 minutes", "flight time about 3 hours 45 minutes"), "in your one flight", no "0 v$", no stray "and" in Wrapped, forecasts ending at 24:00, US visibilities like 1 1/2 miles, landing fuel "on plan", unlabelled client controls, and an unknown FS Airlines answer said in words.
+
 ## 1.28.11 - 6 December 2026
 - Stand suggestions: with SayIntentions running, there is no longer a message saying your arrival stand will come from SayIntentions and that another message will follow. The only message now is the stand itself, when SayIntentions assigns one. Until then the arrival stand line still says none has been assigned yet.
 

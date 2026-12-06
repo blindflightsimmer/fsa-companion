@@ -24,7 +24,7 @@ public sealed class SettingsForm : Form
     private readonly ComboBox _statusKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that speaks the status" };
     private readonly ComboBox _acarsKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, AccessibleName = "Key that reads ACARS messages" };
     private readonly CheckBox _updates = new() { Text = "Check for a new version when FSA Companion starts", AutoSize = true, FlatStyle = FlatStyle.System };
-    private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location and who leads the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _welcome = new() { Text = "When FSA Companion starts, say your pilot location, and whether you lead the standings this week", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _liveNotices = new() { Text = "Say when another pilot of the airline starts a flight or lands", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _competition = new() { Text = "Speak and show the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts, in a window as well", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _messages = new() { Text = "Show new crew-centre messages in a window when they arrive (spoken when FSA Companion is not in front)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };

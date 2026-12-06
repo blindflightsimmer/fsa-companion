@@ -54,7 +54,7 @@ public static class FsaOceanic
         if (exit <= entry) return null;
         var points = navlog.Skip(entry).Take(exit - entry + 1).Where(f => f.Ident is not ("TOC" or "TOD")).ToList();
         var viaTrack = navlog.Skip(entry).Take(exit - entry + 1).Select(f => Regex.Match(f.Via, @"^NAT([A-Z])$")).FirstOrDefault(m => m.Success);
-        var routeTrack = Regex.Match(route.ToUpperInvariant(), @"NAT([A-Z])");
+        var routeTrack = Regex.Match(route.ToUpperInvariant(), @"\bNAT([A-Z])\b");
         string? track = viaTrack?.Groups[1].Value ?? (routeTrack.Success ? routeTrack.Groups[1].Value : null);
         var at = navlog[first];
         string fir = firs[0];

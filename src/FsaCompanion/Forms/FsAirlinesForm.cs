@@ -1072,7 +1072,7 @@ public sealed partial class FsAirlinesForm : Form
     }
 
     /// <summary>
-    /// "flight time 3 h 45", or "flight time about 3 h 45" when the schedule's times could not be right and the
+    /// "flight time 3 hours 45 minutes", or "flight time about 3 hours 45 minutes" when the schedule's times could not be right and the
     /// length comes from the distance. Never the clock times: pilots fly a booking whenever they like, and the
     /// schedule's "09:30 to 10:20" only confused (2026-12-01).
     /// </summary>
@@ -2312,8 +2312,8 @@ public sealed partial class FsAirlinesForm : Form
 
     internal static string Hhmm(int t) => t < 0 ? "--:--" : FormattableString.Invariant($"{t / 100:00}:{t % 100:00}");
 
-    internal static string Duration(int minutes) => minutes <= 0 ? "unknown length"
-        : minutes < 60 ? $"{minutes} minutes" : FormattableString.Invariant($"{minutes / 60} h {minutes % 60:00}");
+    /// <summary>Spelled out ("3 hours 45 minutes", "1 hour"): "3 h 45" reads as "3 h 45" through a screen reader.</summary>
+    internal static string Duration(int minutes) => minutes <= 0 ? "unknown length" : FsaOnTime.Span(minutes);
 
     internal static string DaysText(string days)
     {

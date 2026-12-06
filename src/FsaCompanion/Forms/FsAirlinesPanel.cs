@@ -186,7 +186,11 @@ public class FsAirlinesPanel : UserControl
                 var login = await api.LoginAsync(_user.Text.Trim(), pw);
                 msg += login.Ok && login.Data != null && (login.Data.VaId <= 0 || login.Data.VaId == va)
                     ? $" Signed in as {login.Data.Name} {login.Data.Surname}, {login.Data.Rank}, at {login.Data.Location}."
-                    : login.Ok ? " " + FsAirlinesService.NotMember + "." : " Sign-in failed. " + FsAirlinesService.SignInRefused + ".";
+                    : login.Ok ? " " + FsAirlinesService.NotMember + "."
+                    // only a refusal means the username or password: a network failure says what it was
+                    : login.Status is "INVALID" or "NOT FOUND" or "LOGIN" or "NOT VA MEMBER" || pw.Length == 0
+                        ? " Sign-in failed. " + FsAirlinesService.SignInRefused + "."
+                        : " Sign-in failed. " + login.Explain() + ".";
             }
             else msg += " Enter your username and password to use your booked flight, booking and reports.";
             _status.Text = msg;
