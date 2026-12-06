@@ -179,7 +179,7 @@ public static class FsaAircraftStory
             if (!string.IsNullOrWhiteSpace(f.Pilot)) byId[f.PilotId] = f.Pilot.Trim();
         var shared = byId.Values.GroupBy(n => n, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return id => !byId.TryGetValue(id, out var n) ? Inv($"pilot {id}") : shared.Contains(n) ? Inv($"{n} (pilot {id})") : n;
+        return id => !byId.TryGetValue(id, out var n) ? "an unnamed pilot" : shared.Contains(n) ? Inv($"{n} (pilot {id})") : n;
     }
 
     /// <summary>The airport it has landed at most; a tie goes to the one it landed at most recently. Null with no arrivals.</summary>

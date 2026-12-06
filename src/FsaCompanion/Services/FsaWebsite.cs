@@ -34,8 +34,23 @@ public sealed partial class FsaWebsite
 
     public void SignOut() { _signedIn = false; }
 
+    /// <summary>Why the last sign-in failed, worded for the pilot: refused, unreachable, or no password to send.</summary>
+    public string SignInFailure { get; private set; } = RefusedText;
+
+    private const string RefusedText = "FS Airlines did not accept the username or password";
+    private const string UnreachableText = "The FS Airlines website could not be reached";
+    private const string NoPasswordText = "There is no FS Airlines password to sign in with: the saved one could not be read, so enter it again in Settings";
+
     public async Task<bool> SignInAsync(string user, string password)
     {
+        if (string.IsNullOrEmpty(password))
+        {
+            // an empty password is never sent: the saved one could not be decrypted (or none was entered)
+            _signedIn = false;
+            SignInFailure = NoPasswordText;
+            Log.Warn("fsairlines", "website sign-in: no password");
+            return false;
+        }
         try
         {
             await _http.GetAsync(Base + "/en/login").ConfigureAwait(false);
@@ -47,11 +62,13 @@ public sealed partial class FsaWebsite
             string html = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
             _signedIn = Regex.IsMatch(html, "logout", RegexOptions.IgnoreCase);
             Log.Info("fsairlines", $"website sign-in: {(_signedIn ? "ok" : "refused")}");
+            SignInFailure = RefusedText;
             return _signedIn;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Warn("fsairlines", $"website sign-in failed: {ex.Message}");
+            SignInFailure = UnreachableText;
             return false;
         }
     }
@@ -68,7 +85,7 @@ public sealed partial class FsaWebsite
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, "FS Airlines did not accept the username or password");
+            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, SignInFailure);
             string url = $"{Base}/crewcenter/index.php?{query}&status2=logged&va={vaId.ToString(CultureInfo.InvariantCulture)}&p={pilotId.ToString(CultureInfo.InvariantCulture)}";
             try
             {
@@ -261,7 +278,7 @@ public sealed partial class FsaWebsite
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, "FS Airlines did not accept the username or password");
+            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, SignInFailure);
             string url = $"{Base}/crewcenter/index.php?status=book_flight&status2=logged&va={vaId.ToString(CultureInfo.InvariantCulture)}&p={pilotId.ToString(CultureInfo.InvariantCulture)}";
             try
             {

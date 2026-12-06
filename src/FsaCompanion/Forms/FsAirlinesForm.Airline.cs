@@ -178,7 +178,7 @@ public sealed partial class FsAirlinesForm
         var lines = fresh.SelectMany((m, i) => FsaMessages.Lines(m, i, fresh.Count)).ToList();
         string title = fresh.Count == 1 ? $"Message from {fresh[0].From}" : $"{fresh.Count} new messages";
         if (!PostNotice(title, "Messages", lines))
-            _announcer.AnnounceQueued(FsaMessages.Spoken(fresh) + (fresh.Count == 1 ? " It is shown when you bring up FSA Companion." : " They are shown when you bring up FSA Companion."));
+            _announcer.AnnounceQueued(FsaMessages.Spoken(fresh));
     }
 
     /// <summary>The bank's net change over the period: gained or lost, money in and out, and each kind of spending

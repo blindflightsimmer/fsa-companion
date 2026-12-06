@@ -106,9 +106,11 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(L("Speech output:"));
         flow.Controls.Add(_speech);
         flow.Controls.Add(_hotkeys);
-        flow.Controls.Add(L("Hotkey modifier keys. Ctrl+Alt+Shift is least likely to clash with the simulator, MSFS Blind " +
-                            "Assist or your screen reader. On some keyboards Ctrl+Alt is the AltGr key, so a Ctrl+Alt " +
-                            "hotkey can stop you typing a character."));
+        string modsHelp = "Ctrl+Alt+Shift is least likely to clash with the simulator, MSFS Blind " +
+                          "Assist or your screen reader. On some keyboards Ctrl+Alt is the AltGr key, so a Ctrl+Alt " +
+                          "hotkey can stop you typing a character.";
+        flow.Controls.Add(L("Hotkey modifier keys. " + modsHelp));
+        _hotkeyMods.AccessibleDescription = modsHelp;   // the label is not in the tab order
         flow.Controls.Add(_hotkeyMods);
         flow.Controls.Add(L("Key that shows this window:"));
         flow.Controls.Add(_showKey);
@@ -130,9 +132,11 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_weightUnit);
         flow.Controls.Add(L("Runway lengths and distances in the takeoff and landing data:"));
         flow.Controls.Add(_distanceUnit);
-        flow.Controls.Add(L("Navigation database (optional). It names airports, suggests a landing runway, lists nearby " +
-                            "airports when diverting and powers the wrong-airport warning. FSA Companion finds the one " +
-                            "MSFS Blind Assist builds by itself; leave this blank unless yours is elsewhere."));
+        string navHelp = "It names airports, suggests a landing runway, lists nearby " +
+                         "airports when diverting and powers the wrong-airport warning. FSA Companion finds the one " +
+                         "MSFS Blind Assist builds by itself; leave this blank unless yours is elsewhere.";
+        flow.Controls.Add(L("Navigation database (optional). " + navHelp));
+        _navPath.AccessibleDescription = navHelp;
         var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
         row.Controls.Add(_navPath);
         row.Controls.Add(_browse);
@@ -142,13 +146,27 @@ public sealed class SettingsForm : Form
         return page;
     }
 
+    private bool _autoLooked;
+    private string? _autoFound;
+
+    /// <summary>The database found by itself, looked for once while the window is open (the search scans the running
+    /// processes, so not on every key typed in the box).</summary>
+    private string? AutoDatabase()
+    {
+        if (!_autoLooked) { _autoFound = NavDatabase.Find(null)?.DatabasePath; _autoLooked = true; }
+        return _autoFound;
+    }
+
     private void ShowNavStatus()
     {
-        var db = NavDatabase.Find(_navPath.Text.Trim());
-        _navStatus.Text = db != null
-            ? $"Using {db.DatabasePath}."
-            : _navPath.Text.Trim().Length > 0
-                ? "That file does not exist."
+        string chosen = _navPath.Text.Trim();
+        string? auto = chosen.Length > 0 && File.Exists(chosen) ? null : AutoDatabase();
+        _navStatus.Text = chosen.Length > 0
+            ? File.Exists(chosen)
+                ? $"Using {chosen}."
+                : "That file does not exist." + (auto != null ? $" Until it does, {auto} is used." : "")
+            : auto != null
+                ? $"Using {auto}."
                 : "No navigation database found. Without one, airports are named by their codes and the runway suggestion, nearby airports and wrong-airport warning are unavailable. MSFS Blind Assist builds one.";
     }
 

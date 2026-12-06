@@ -340,7 +340,7 @@ public sealed partial class FsAirlinesForm
 
     private string RouteLine(FsaRoute r, string here, (DateTime start, DateTime end)? eventHours = null, bool into = true)
     {
-        string length = r.DurationMinutes > 0 ? $", {(r.TimesEstimated ? "about " : "")}{r.DurationMinutes / 60} hours {r.DurationMinutes % 60} minutes" : "";
+        string length = r.DurationMinutes > 0 ? $", {(r.TimesEstimated ? "about " : "")}{FsaOnTime.Span(r.DurationMinutes)}" : "";
         string from = string.Equals(r.Dep, here, StringComparison.OrdinalIgnoreCase) ? ", from your airport" : $", after a move to {r.Dep}";
         string timing = eventHours is { } ev && VatsimFlights.EventTiming(DateTime.UtcNow, r.DurationMinutes, ev.start, ev.end, into) is { } t ? $"; leaving within the hour, {t.words}" : "";
         return $"{r.Number}, {AirportLabel(r.Dep)} to {AirportLabel(r.Arr)}, departs {r.DepTime:0000} UTC{length}{from}{timing}";
@@ -366,8 +366,9 @@ public sealed partial class FsAirlinesForm
             var (handled, arrived) = await OfferAircraftMoveAsync(at, null, dest, $"The airline has no aircraft free at {at} to charter.");
             if (arrived == null)
             {
-                if (!handled) SayResult($"The airline has no aircraft free at {at} to charter right now.");
-                if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {at} to charter, so you were not moved there.");
+                // one utterance: a second SayResult would cut the first off
+                if (!handled) SayResult($"The airline has no aircraft free at {at} to charter right now." + (answer == MoveAnswer.Yes ? " You were not moved there." : ""));
+                else if (answer == MoveAnswer.Yes) SayResult($"No aircraft is at {at} to charter, so you were not moved there.");
                 return;
             }
             arrivedId = arrived.Id;

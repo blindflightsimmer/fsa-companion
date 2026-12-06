@@ -26,7 +26,7 @@ public sealed partial class FsaWebsite
         if (AircraftCsvRefused) return (null, "this account may not download the aircraft export");
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, "FS Airlines did not accept the username or password");
+            if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, SignInFailure);
             try
             {
                 string text = await _http.GetStringAsync($"{Base}/api/va/{vaId.ToString(CultureInfo.InvariantCulture)}/aircraft_csv").ConfigureAwait(false);

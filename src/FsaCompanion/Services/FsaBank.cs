@@ -121,7 +121,7 @@ public static class FsaBankParser
         string k = Regex.Replace(use, @"\s*\(.*$", "");          // (dates)
         k = Regex.Replace(k, @"\s+-\s+.*$", "");                  // - registration
         var words = k.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-        int code = words.FindIndex(1, w => Regex.IsMatch(w, @"^[A-Z0-9]{3,4}$") && w.Any(char.IsLetter));
+        int code = words.Count < 2 ? -1 : words.FindIndex(1, w => Regex.IsMatch(w, @"^[A-Z0-9]{3,4}$") && w.Any(char.IsLetter));
         if (code > 0) words = words.Take(code).ToList();          // RJTT Tokyo
         k = string.Join(' ', words);
         if (k.StartsWith("Packages not delivered", StringComparison.OrdinalIgnoreCase)) k = "Package not delivered";

@@ -160,7 +160,7 @@ public class FsaRosterTests
         Func<string, string, double?> far = (a, b) => a == b ? 0 : 2_700;   // a 6-hour flight is believable at this distance
         var r = FsaRoster.Build(Q(net, 3, 12 * 60) with { DistanceNm = far });
         Assert.Single(r.Plan!.Legs);
-        Assert.EndsWith("The shortest flight on from OTHH, to EKCH (6 hours), would make the day 12 h 45 min, over the 12 hours you have.", r.Note);
+        Assert.EndsWith("The shortest flight on from OTHH, to EKCH (6 hours), would make the day 12 hours 45 minutes, over the 12 hours you have.", r.Note);
         var none = FsaRoster.Build(Q(new List<FsaRoute> { R("EKCH", "OTHH", 900, 1500) }, 3, 12 * 60) with { DistanceNm = far });
         Assert.EndsWith("The airline's schedule has no flight on from OTHH that this aircraft can fly.", none.Note);
     }
@@ -329,9 +329,9 @@ public class FsaRosterTests
     {
         var plan = new FsaRosterPlan(1, "B752", "OY-1", 7, new[] { new FsaRosterLeg("EKCH", "ESSA", 70, 1, "BVI0001"), new FsaRosterLeg("ESSA", "EKCH", 70, 0, "") }, 0);
         var lines = FsaRoster.Lines(plan, Wed, x => x, _ => "757-200", done: 1);
-        Assert.StartsWith("2 flights in 757-200 OY-1: 2 h 20 min flying, 3 h 05 min with turnarounds, ending at EKCH.", lines[0]);
-        Assert.Equal("1. BVI0001, EKCH to ESSA, 1 h 10 min. Flown.", lines[1]);
-        Assert.Equal("2. New route (you add it to the schedule), ESSA to EKCH, 1 h 10 min, off about 08:00, landing about 09:10 UTC. Next.", lines[2]);
+        Assert.StartsWith("2 flights in 757-200 OY-1: 2 hours 20 minutes flying, 3 hours 5 minutes with turnarounds, ending at EKCH.", lines[0]);
+        Assert.Equal("1. BVI0001, EKCH to ESSA, 1 hour 10 minutes. Flown.", lines[1]);
+        Assert.Equal("2. New route (you add it to the schedule), ESSA to EKCH, 1 hour 10 minutes, off about 08:00, landing about 09:10 UTC. Next.", lines[2]);
         Assert.Contains("add it to the schedule", lines[3]);
     }
 
@@ -415,6 +415,6 @@ public class FsaRosterTests
     public void Lines_without_an_aircraft_leave_it_out()
     {
         var plan = new FsaRosterPlan(0, "", "", 0, new[] { new FsaRosterLeg("EKCH", "ESSA", 70, 1, "BVI0001") }, 0);
-        Assert.StartsWith("1 flight: 1 h 10 min flying", FsaRoster.Lines(plan, Wed, x => x, x => x)[0]);
+        Assert.StartsWith("1 flight: 1 hour 10 minutes flying", FsaRoster.Lines(plan, Wed, x => x, x => x)[0]);
     }
 }

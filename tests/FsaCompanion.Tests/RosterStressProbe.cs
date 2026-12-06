@@ -264,7 +264,7 @@ public class RosterStressProbe(ITestOutputHelper output)
 
     private static int? ParseHours(string text)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:(\d+) h (\d+) min|(\d+) hours?|(\d+) minutes)$");
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"^(?:(\d+) hours? (\d+) minutes?|(\d+) hours?|(\d+) minutes?)$");
         if (!m.Success) return null;
         if (m.Groups[1].Success) return int.Parse(m.Groups[1].Value) * 60 + int.Parse(m.Groups[2].Value);
         if (m.Groups[3].Success) return int.Parse(m.Groups[3].Value) * 60;

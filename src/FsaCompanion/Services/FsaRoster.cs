@@ -314,11 +314,8 @@ public static class FsaRoster
 
     public static string Count(int n) => n == 1 ? "1 flight" : $"{n} flights";
 
-    public static string Hours(int minutes)
-    {
-        int h = minutes / 60, m = minutes % 60;
-        return h == 0 ? $"{m} minutes" : m == 0 ? (h == 1 ? "1 hour" : $"{h} hours") : $"{h} h {m:00} min";
-    }
+    /// <summary>"2 hours 5 minutes", "1 hour", "1 minute": spelled out, so a screen reader does not read "h" and "min".</summary>
+    public static string Hours(int minutes) => FsaOnTime.Span(minutes);
 
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 }

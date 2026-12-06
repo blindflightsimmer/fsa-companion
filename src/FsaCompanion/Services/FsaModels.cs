@@ -136,6 +136,7 @@ public sealed record FsaResult<T>(string Status, T? Data, string? Error = null)
         _ when Status.Contains("LIMIT", StringComparison.OrdinalIgnoreCase) =>
             "FSA Companion's shared FS Airlines allowance is used up for now; it tries again by itself later",
         "LOGIN" or "NO TOKEN" or "INVALID TOKEN" => "Your FS Airlines sign-in has expired",
-        _ => $"FS Airlines answered {Status}",
+        // a missing ("?") or unknown status word is not read out raw: the log has it (FsaApiClient logs every status)
+        _ => "FS Airlines gave an answer FSA Companion did not understand",
     };
 }

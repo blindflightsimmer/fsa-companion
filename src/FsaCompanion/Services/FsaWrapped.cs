@@ -102,7 +102,8 @@ public static class FsaWrapped
 
         double pay = mine.Sum(f => f.Salary), earned = mine.Sum(f => f.Earned);
         if (pay > 0 || earned > 0)
-            l.Add("Money: " + string.Join(", ", new[] { pay > 0 ? $"you earned {Math.Round(pay):N0} v$" : "", earned > 0 ? $"and made the airline {Math.Round(earned):N0} v$" : "" }.Where(x => x.Length > 0)) + ".");
+            l.Add("Money: " + (pay > 0 && earned > 0 ? $"you earned {Math.Round(pay):N0} v$, and made the airline {Math.Round(earned):N0} v$"
+                               : pay > 0 ? $"you earned {Math.Round(pay):N0} v$" : $"you made the airline {Math.Round(earned):N0} v$") + ".");
         var rated = mine.Where(f => f.Rating > 0).ToList();
         if (rated.Count > 0) l.Add($"Average FS Airlines rating: {rated.Average(f => f.Rating).ToString("0.#", Inv)} percent.");
 
@@ -306,12 +307,7 @@ public static class FsaWrapped
         : nm >= EarthNm ? $"{nm / EarthNm:0.#} times around the world"
         : $"{Math.Round(nm / EarthNm * 100)} percent of the way around the world";
 
-    private static string Hrs(double h)
-    {
-        int m = (int)Math.Round(h * 60);
-        int hh = m / 60, mm = m % 60;
-        return hh == 0 ? $"{mm} minutes" : $"{hh} {(hh == 1 ? "hour" : "hours")}" + (mm > 0 ? $" {mm} minutes" : "");
-    }
+    private static string Hrs(double h) => FsaLeaderboard.Hours(h);
 
     private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n:N0} {what}s";
     private static string Times(int n) => n == 2 ? "twice" : $"{n} times";
