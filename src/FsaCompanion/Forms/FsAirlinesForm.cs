@@ -1378,6 +1378,10 @@ public sealed partial class FsAirlinesForm : Form
         await BookRouteAsync(route, preferAircraftId: there?.Id ?? _preferAircraftId);
     }
 
+    /// <summary>"D-AVDN is in maintenance, so it cannot be booked now." — the Fleet tab's book and charter buttons.</summary>
+    private static string NotBookableWords(FsaAircraft a) =>
+        $"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be booked now.";
+
     /// <summary>
     /// Books a scheduled flight: the pilot chooses from the aircraft FS Airlines offers for it, the list starting on
     /// the aircraft asked for (from the Fleet tab), else one of the plan's or the simulator's type — never silently.
@@ -1829,6 +1833,8 @@ public sealed partial class FsAirlinesForm : Form
             if (SelectedAircraft() == null) { SayResult("Choose an aircraft first."); return; }
             if (!BookingOpen()) return;
             if (await CurrentAircraftAsync() is not { } a) return;
+            // in maintenance, booked, being sold or moving: never offer a paid pilot move for an aircraft FS Airlines will not book
+            if (!a.FreeForBooking) { SayResult(NotBookableWords(a)); return; }
             // FS Airlines books only from where the pilot is: offer the move first (cost, then Yes or No)
             bool moved = false;
             string? here = _svc.Pilot?.Location;
@@ -1854,6 +1860,7 @@ public sealed partial class FsAirlinesForm : Form
         charterThis.Click += async (_, _) =>
         {
             if (await CurrentAircraftAsync() is not { } a) return;
+            if (!a.FreeForBooking) { SayResult(NotBookableWords(a)); return; }
             if (_svc.Pilot is { } p && p.Location.Length > 0 && a.Location != p.Location)
             {
                 SayResult($"{a.Registration} is at {a.Location} and you are at {p.Location}. Move to {a.Location} first.");
