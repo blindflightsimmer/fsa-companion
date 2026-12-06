@@ -88,10 +88,10 @@ public class FsaLeaderboardTests
     private static readonly DateTime Saturday = new(2026, 11, 28, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void Welcome_names_the_location_and_does_not_congratulate_another_leader()
+    public void Welcome_names_the_location_and_congratulates_this_weeks_leader()
     {
         var flights = new[] { F(1, "Gus", 3, 100), F(2, "Robin", 5, 100), F(3, "Old", 50, 100, day: -3) };
-        Assert.Equal("Pilot location is Gatwick, EGKK.",
+        Assert.Equal("Pilot location is Gatwick, EGKK. Congratulations Robin, leading the standings this week!",
             FsaLeaderboard.Welcome("EGKK", "Gatwick", flights, 1, Saturday));
     }
 

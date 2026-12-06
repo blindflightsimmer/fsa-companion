@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.29.1 - 6 December 2026
+- Start-up: the welcome says again who leads the airline's standings this week, whoever it is. 1.29.0 had cut it down to congratulating only you.
+
 ## 1.29.0 - 6 December 2026
 A review of the whole app for messages that tell you nothing, things said twice, and bugs.
 
@@ -10,7 +13,7 @@ Fewer messages that say nothing:
 - With SayIntentions there is no arrival stand line until it assigns one.
 - No NOTAM message when no airport has a notice that matters.
 - The oceanic and holding-fuel messages only promise a reminder that will really come.
-- The week streak is spoken at start-up only while this week is still to fly, the start-up welcome congratulates only you (not another pilot leading), and the 3-month activity reminder comes at most once a day.
+- The week streak is spoken at start-up only while this week is still to fly, and the 3-month activity reminder comes at most once a day.
 
 Said once, not twice:
 - Poor destination weather is not repeated at 80 nm when the report has not changed, and the all-clear when it improves is now spoken.

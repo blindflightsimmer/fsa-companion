@@ -106,7 +106,7 @@ If another program already uses one of the global keys, FSA Companion tells you 
 
 ## What you will hear
 
-When FSA Companion starts, it tells you your pilot location on FS Airlines, for example *"Pilot location is East Midlands, EGNX."*, and congratulates you if you lead the airline's standings this week. The standings are the Airline tab's: most time in the air since Monday. You can turn this off in Settings, General tab.
+When FSA Companion starts, it tells you your pilot location on FS Airlines and who leads the airline's standings this week, for example *"Pilot location is East Midlands, EGNX. Congratulations Robin, leading the standings this week!"* If you lead, it congratulates you. The standings are the Airline tab's: most time in the air since Monday. You can turn this off in Settings, General tab.
 
 While the FSAirlines client runs, FSA Companion says *"FS Airlines client connected."* Then, during a flight:
 
@@ -772,7 +772,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **When I book a scheduled flight from my SimBrief plan, update that flight's route and times in the airline schedule from the plan**: on by default, and it only does anything if your account may edit the schedule. See [Flight](#flight).
 - **Weights**: the unit for every weight FSA Companion shows or says, fuel, cargo, packages, the load sheet, the fuel checks and every ACARS message. **As my FS Airlines account** (the standard) uses the unit your account is set to on the FS Airlines website, the same as the client's own pages. **Kilograms** or **Pounds** always use that unit, whatever the account says.
 - **Runway lengths and distances in the takeoff and landing data**: **Feet and metres** (the standard), **Feet** or **Metres**. One unit makes the busiest lines about half as long.
-- **When FSA Companion starts, say your pilot location, and whether you lead the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
+- **When FSA Companion starts, say your pilot location and who leads the standings this week**: on by default. It needs your FS Airlines sign-in. With a navigation database the airport is named as well as its code.
 - **Navigation database**: optional. With one, airports are named instead of shown as codes, and you get the landing-runway suggestion, the nearby-airport list when diverting, and the low-altitude warning. FSA Companion finds the database MSFS Blind Assist builds by itself, so you only need this box if yours is somewhere else. Without one, everything else works normally.
 
 ## The navigation database
