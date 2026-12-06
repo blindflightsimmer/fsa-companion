@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.28.11 - 6 December 2026
+- Stand suggestions: with SayIntentions running, there is no longer a message saying your arrival stand will come from SayIntentions and that another message will follow. The only message now is the stand itself, when SayIntentions assigns one. Until then the arrival stand line still says none has been assigned yet.
+
 ## 1.28.10 - 6 December 2026
 - Flight times: FS Airlines' default timetable slot, 09:30 to 10:20, is no longer taken as a real 50-minute flight unless the flight really is about that short. Routes left on it now show a flight time worked out from the distance. Before, Newcastle to Munich showed 50 minutes instead of about 1 hour 40. The airline's schedule on the website has also been corrected.
 
