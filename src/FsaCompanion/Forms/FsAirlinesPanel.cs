@@ -168,9 +168,10 @@ public class FsAirlinesPanel : UserControl
     /// the boxes (not yet saved).</summary>
     private async Task TestAsync()
     {
+        if (_testing) return;   // a second press while the first test runs
+        _testing = true;
         _status.Text = "Testing...";
-        if (_test.Focused) _status.Focus();   // before the button is switched off, or focus is left on it
-        _test.Enabled = false;
+        bool fromButton = _test.Focused;
         try
         {
             int va = int.TryParse(_vaId.Text.Trim(), out int id) && id > 0 ? id : FsaDefaults.VaId;
@@ -192,8 +193,12 @@ public class FsAirlinesPanel : UserControl
         }
         finally
         {
-            _test.Enabled = true;
-            _status.Focus();
+            _testing = false;
+            // focus moves to the result once it is written, so the screen reader reads it (a read-only box
+            // changing its text under focus is not announced); the button stays in the tab order meanwhile
+            if (fromButton && _test.Focused) _status.Focus();
         }
     }
+
+    private bool _testing;
 }

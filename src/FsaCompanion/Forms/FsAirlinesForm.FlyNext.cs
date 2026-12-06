@@ -49,7 +49,7 @@ public sealed partial class FsAirlinesForm
         col.Controls.Add(Heading("Suggestions"));
         col.Controls.Add(_flyNextList);
         var buttons = Row();
-        var fly = new Button { Text = "&Fly this one", AutoSize = true };
+        var fly = new Button { Text = "Fly &this one", AutoSize = true };
         fly.Click += async (_, _) => await FlySelectedSuggestionAsync();
         var again = new Button { Text = "&New suggestions", AutoSize = true };
         again.Click += async (_, _) => await LoadFlyNextAsync();

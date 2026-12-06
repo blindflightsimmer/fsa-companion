@@ -208,6 +208,14 @@ public sealed partial class FsAirlinesForm : Form
 
     private void SayResult(string text) => _announcer.AnnounceImmediate(text);
 
+    /// <summary>Focus moved first, then the text queued behind what the screen reader says for the new control: speech
+    /// followed by a focus move is cut off by the reader's own focus read.</summary>
+    private void FocusThenSay(Control c, string text)
+    {
+        c.Focus();
+        _announcer.AnnounceWithQueue(text);
+    }
+
     // =====================================================================
     // Client tab
     // =====================================================================
@@ -507,7 +515,7 @@ public sealed partial class FsAirlinesForm : Form
                 {
                     if (!_svc.AnswerDialog(index)) SayResult("The client's question has already gone.");
                     _clientSignature = "";
-                    _ = Task.Delay(500).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(async () => await PollClientAsync(force: true))); }, TaskScheduler.Default);
+                    _ = Task.Delay(500).ContinueWith(_ => OnUi(async () => await PollClientAsync(force: true)), TaskScheduler.Default);
                 };
                 _clientControls.Controls.Add(b);
             }
@@ -547,12 +555,23 @@ public sealed partial class FsAirlinesForm : Form
                     combo.Tag = pc;
                     combo.Items.AddRange(c.Items.Cast<object>().ToArray());
                     if (c.SelectedIndex >= 0 && c.SelectedIndex < combo.Items.Count) combo.SelectedIndex = c.SelectedIndex;
-                    combo.SelectionChangeCommitted += (_, _) =>
+                    int sent = combo.SelectedIndex;
+                    void Send()
                     {
-                        IntPtr w = _svc.ClientWindow;
                         int index = combo.SelectedIndex;
+                        if (index < 0 || index == sent) return;
+                        sent = index;
+                        IntPtr w = _svc.ClientWindow;
                         _ = Task.Run(() => FsaClientWindow.SelectIndex(w, c.Id, index));   // never on the UI thread (FSA-2)
                         _clientSignature = "";
+                    }
+                    combo.SelectionChangeCommitted += (_, _) => Send();
+                    // typing a letter selects from code (ComboTypeAhead), which raises no SelectionChangeCommitted;
+                    // a choice made while the list is open is sent when it is committed, not on every arrow
+                    combo.SelectedIndexChanged += (_, _) =>
+                    {
+                        if (_updatingValues) { sent = combo.SelectedIndex; return; }
+                        if (!combo.DroppedDown) Send();
                     };
                     row.Controls.Add(combo);
                     _clientControls.Controls.Add(row);
@@ -667,7 +686,7 @@ public sealed partial class FsAirlinesForm : Form
             FsaClientWindow.Click(w, id);   // posted: a press that opens the client's question never waits
         });
         _clientSignature = "";
-        _ = Task.Delay(500).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(async () => await PollClientAsync(force: true))); }, TaskScheduler.Default);
+        _ = Task.Delay(500).ContinueWith(_ => OnUi(async () => await PollClientAsync(force: true)), TaskScheduler.Default);
     }
 
     // =====================================================================
@@ -705,7 +724,7 @@ public sealed partial class FsAirlinesForm : Form
         buttons.Controls.Add(B("Say flight su&mmary", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
         buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
-        buttons.Controls.Add(B("Suggest landing &runway", SuggestRunwayAsync));
+        buttons.Controls.Add(B("Suggest land&ing runway", SuggestRunwayAsync));
         buttons.Controls.Add(_loadPackagesButton = B("Load &packages for this flight", async () =>
         {
             if (_svc.Booked == null) await RefreshFlightAsync();
@@ -762,6 +781,19 @@ public sealed partial class FsAirlinesForm : Form
     private int _onBoardFor;
     private double _onBoardKg = -1;
 
+
+    /// <summary>The booked flight read now, or the read already under way waited for (up to 15 s): a hotkey pressed
+    /// while the first read runs used to be answered "Loading...".</summary>
+    private async Task ReadFlightNowAsync()
+    {
+        if (!_refreshingFlight) { await RefreshFlightAsync(); return; }
+        var until = DateTime.UtcNow.AddSeconds(15);
+        while (_refreshingFlight && DateTime.UtcNow < until && !IsDisposed) await Task.Delay(200);
+    }
+
+    /// <summary>What to say when there is no booked flight to read from: the Flight tab's status, never its placeholder.</summary>
+    private string NoBookingWords() =>
+        _refreshingFlight || _flightStatus.Text is "" or "Loading..." ? "Your booked flight is still being read from FS Airlines." : _flightStatus.Text;
 
     private async Task RefreshFlightAsync()
     {
@@ -848,8 +880,9 @@ public sealed partial class FsAirlinesForm : Form
         int standAt = -1;
         if (Settings.SuggestStands && b.InProgressState == null && !IsFlying())
         {
-            standAt = 3;
-            lines.Insert(standAt, _svc.Stands.DepartureLine ?? "Departure stand: checking...");
+            standAt = Math.Min(3, lines.Count);
+            // no "checking" placeholder: the line goes in when VATSIM answers
+            if (_svc.Stands.DepartureLine is { } known) lines.Insert(standAt, known);
         }
         // the weather lines asked for earlier stay (a refresh used to drop them from under the cursor)
         lines.AddRange(_flightList.Items.Cast<object>().Select(o => o.ToString() ?? "")
@@ -867,8 +900,10 @@ public sealed partial class FsAirlinesForm : Form
         if (IsDisposed || _svc.Booked != b) return;
         // the list may have been rewritten meanwhile: only replace the stand line still standing where it was put
         var now = _flightList.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
-        if (at >= now.Count || !now[at].StartsWith("Departure stand:", StringComparison.Ordinal)) return;
-        if (line == null) now.RemoveAt(at); else now[at] = line;
+        bool there = at < now.Count && now[at].StartsWith("Departure stand:", StringComparison.Ordinal);
+        if (there) { if (line == null) now.RemoveAt(at); else if (now[at] == line) return; else now[at] = line; }
+        else if (line != null && at <= now.Count && !now.Any(l => l.StartsWith("Departure stand:", StringComparison.Ordinal))) now.Insert(at, line);
+        else return;
         _flightList.SetLines(now);
     }
 
@@ -919,14 +954,14 @@ public sealed partial class FsAirlinesForm : Form
 
     private async Task BriefAsync()
     {
-        if (_svc.Booked == null) await RefreshFlightAsync();
-        if (_svc.Booked is not { } b) { SayResult(_flightStatus.Text); return; }
+        if (_svc.Booked == null) await ReadFlightNowAsync();
+        if (_svc.Booked is not { } b) { SayResult(NoBookingWords()); return; }
         var db = _svc.Airports;
         string text = $"{(b.IsCharter ? "Charter flight" : b.Number)}, {FsAirlinesService.AirportName(db, b.Dep)} to {FsAirlinesService.AirportName(db, b.Arr)}."
                       + (b.InProgressState != null || IsFlying() ? FsaInFlight.BriefProgress(_svc.InFlight(b, null).Phase) : "");
         if (b.Route is { } rt) text += $" {char.ToUpperInvariant(FlightTime(rt)[0])}{FlightTime(rt)[1..]}.";
         if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
-        text += FormattableString.Invariant($" {b.Passengers} passengers, {b.CargoKg:0} kilograms of cargo.");
+        text += FormattableString.Invariant($" {b.Passengers} passengers, {FsaWeight.Text(b.CargoKg)} of cargo.");
         if (!IsFlying() && b.InProgressState == null && _svc.Stands.DepartureLine is { } dep) text += " " + dep;
         else if (IsFlying() && _svc.Stands.ArrivalLine is { } arr) text += " " + arr;
         SayResult(text);
@@ -934,8 +969,8 @@ public sealed partial class FsAirlinesForm : Form
 
     private async Task WeatherAsync()
     {
-        if (_svc.Booked == null) await RefreshFlightAsync();
-        if (_svc.Booked is not { } b) { SayResult(_flightStatus.Text); return; }
+        if (_svc.Booked == null) await ReadFlightNowAsync();
+        if (_svc.Booked is not { } b) { SayResult(NoBookingWords()); return; }
         var depTask = _svc.MetarAsync(b.Dep);
         var arrTask = _svc.MetarAsync(b.Arr);
         string? dep = await depTask, arr = await arrTask;
@@ -1151,7 +1186,7 @@ public sealed partial class FsAirlinesForm : Form
         kindRow.Controls.Add(new Label { Text = "How do you want to book:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         kindRow.Controls.Add(_bookKind);
         // move yourself to any airport (no flight or aircraft needed): the cost is said first, a failure is spoken
-        var movePilot = new Button { Text = "Move &me to an airport", AutoSize = true };
+        var movePilot = new Button { Text = "Mo&ve me to an airport", AutoSize = true };
         movePilot.Click += async (_, _) => await SafelyAsync(MovePilotAsync);
         kindRow.Controls.Add(movePilot);
         tabCol.Controls.Add(kindRow);
@@ -1206,7 +1241,7 @@ public sealed partial class FsAirlinesForm : Form
         c2.Controls.Add(new Label { Text = "Destination ICAO:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); c2.Controls.Add(_charterDest); c2.Controls.Add(_charterDestName);
         var c3 = Row();
         c3.Controls.Add(_limitPax); c3.Controls.Add(_limitPaxValue); c3.Controls.Add(_limitCargo); c3.Controls.Add(_limitCargoValue);
-        var bookCharter = new Button { Text = "Book c&harter", AutoSize = true };
+        var bookCharter = new Button { Text = "Book &charter", AutoSize = true };
         bookCharter.Click += async (_, _) => await BookCharterAsync();
         // no aircraft here to charter (or not the one wanted): move one of the airline's aircraft here
         var moveHere = new Button { Text = "Move an aircraft h&ere", AutoSize = true };
@@ -1612,8 +1647,8 @@ public sealed partial class FsAirlinesForm : Form
         var (handled, arrived) = await OfferAircraftMoveAsync(here, null, dest, lead ?? $"You are at {here}.");
         if (arrived == null) { if (!handled) SayResult($"The airline has no free aircraft that could be moved to {here}."); return false; }
         _charterPreselect = arrived.Id;
-        await LoadCharterAircraftAsync(speak: true);
-        _charterAircraft.Focus();
+        await LoadCharterAircraftAsync();
+        FocusThenSay(_charterAircraft, _charterStatus.Text);   // focus first, or the focus move cuts the result off
         return _charterList.Count > 0;
     }
 
@@ -1640,17 +1675,20 @@ public sealed partial class FsAirlinesForm : Form
         if (!_limitCargo.Checked) _limitCargoValue.Value = max;
     }
 
-    private async Task BookCharterAsync()
+    private Task BookCharterAsync() => OnceAsync("book-charter", false, async () => { await BookCharterCoreAsync(); return true; });
+
+    private async Task BookCharterCoreAsync()
     {
+        if (!BookingOpen()) return;
         if (_charterList.Count == 0) await LoadCharterAircraftAsync();
         if (_charterList.Count == 0 && (_charterLoadFailed || !await MoveAircraftForCharterAsync("No aircraft can be chartered from your airport.")))
         {
             if (_charterLoadFailed) SayResult(_charterStatus.Text + " Try Refresh charter aircraft list.");
             return;
         }
-        if (_charterAircraft.SelectedIndex < 0 || _charterAircraft.SelectedIndex >= _charterList.Count) { SayResult("Choose a charter aircraft first."); _charterAircraft.Focus(); return; }
+        if (_charterAircraft.SelectedIndex < 0 || _charterAircraft.SelectedIndex >= _charterList.Count) { FocusThenSay(_charterAircraft, "Choose a charter aircraft first."); return; }
         string dest = _charterDest.Text.Trim().ToUpperInvariant();
-        if (dest.Length < 3) { SayResult("Enter the destination's ICAO code."); _charterDest.Focus(); return; }
+        if (dest.Length < 3) { FocusThenSay(_charterDest, "Enter the destination's ICAO code."); return; }
         var ac = _charterList[_charterAircraft.SelectedIndex];
         string acType = _charterAircraft.SelectedIndex < _charterTypes.Count ? _charterTypes[_charterAircraft.SelectedIndex] : ac.Icao;
         int? pax = _limitPax.Checked ? (int)_limitPaxValue.Value : null;
@@ -1658,8 +1696,7 @@ public sealed partial class FsAirlinesForm : Form
         // another pilot's tour may be waiting for this aircraft: asked before the charter's own question
         if (!await TourAircraftOkAsync(ac.Id, ac.Registration, _svc.Pilot?.Location ?? ""))
         {
-            SayResult($"Not booked. Choose another aircraft for the charter.");
-            _charterAircraft.Focus();
+            FocusThenSay(_charterAircraft, "Not booked. Choose another aircraft for the charter.");
             return;
         }
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
@@ -1924,7 +1961,6 @@ public sealed partial class FsAirlinesForm : Form
     {
         if (await CurrentAircraftAsync() is not { } a) return false;
         if (!a.FreeForBooking) { SayResult($"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be repaired now."); return false; }
-        SayResult($"Reading the repair quote for {a.Registration}.");
         var (quote, error) = await _svc.RepairQuoteAsync(a);
         if (quote?.Cheapest is not { } centre)
         {
@@ -1945,9 +1981,8 @@ public sealed partial class FsAirlinesForm : Form
             return false;
         }
         var (ok, message) = await _svc.RepairAircraftAsync(a, centre);
-        SayResult(message);
         await LoadFleetAsync();
-        _fleetList.Focus();
+        FocusThenSay(_fleetList, message);   // focus first: a focus move after the result would cut it off
         return ok;
     });
 
@@ -2076,7 +2111,10 @@ public sealed partial class FsAirlinesForm : Form
         return s;
     }
 
-    private async Task ShowAircraftDetailsAsync()
+    /// <summary>One at a time: a second Enter while the first is read would ask FS Airlines twice.</summary>
+    private Task ShowAircraftDetailsAsync() => OnceAsync("aircraft-details", false, async () => { await ShowAircraftDetailsCoreAsync(); return true; });
+
+    private async Task ShowAircraftDetailsCoreAsync()
     {
         if (SelectedAircraft() is not { } a) { SayResult("Choose an aircraft first."); return; }
         _fleetStatus.Text = $"Loading {a.Registration}...";
@@ -2230,7 +2268,10 @@ public sealed partial class FsAirlinesForm : Form
         _reportStatus.Text = $"{_reports.Count} recent flights.";
     }
 
-    private async Task OpenReportAsync()
+    /// <summary>One at a time: a second Enter while the first is read would ask FS Airlines twice.</summary>
+    private Task OpenReportAsync() => OnceAsync("open-report", false, async () => { await OpenReportCoreAsync(); return true; });
+
+    private async Task OpenReportCoreAsync()
     {
         if (_reports == null || _reportList.SelectedIndex < 0 || _reportList.SelectedIndex >= _reports.Count) return;
         var summary = _reports[_reportList.SelectedIndex];

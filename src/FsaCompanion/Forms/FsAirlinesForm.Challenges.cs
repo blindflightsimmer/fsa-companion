@@ -214,8 +214,9 @@ public sealed partial class FsAirlinesForm
         _challengeFlights.AccessibleName = $"Flights for {c.Title}, {_challengeOptions.Count}";
         _challengeFlights.SelectedIndex = 0;
         if (tour == null) _challengeStatus.Text = $"{_challengeOptions.Count} flights for {c.Title}. Book this flight is Alt+T.";
-        SayResult($"{_challengeOptions.Count} flight{(_challengeOptions.Count == 1 ? "" : "s")} found for {c.Title}." + (tour != null ? " " + tour : ""));
+        // focus first (the list's name already gives the count), then the suggested order queued behind it
         _challengeFlights.Focus();
+        if (tour != null) _announcer.AnnounceWithQueue(tour);
     }
 
     /// <summary>

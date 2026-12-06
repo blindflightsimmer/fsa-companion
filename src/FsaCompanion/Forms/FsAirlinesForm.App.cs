@@ -193,7 +193,8 @@ public sealed partial class FsAirlinesForm
                     "FSA Companion downloads it, closes, and starts again by itself. Your settings are kept.",
                     "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
                 return;
-            var progress = new Progress<string>(t => _announcer.AnnounceImmediate(t));
+            // only the download is worth saying ("Unpacking" takes a moment and is followed at once by "Installing")
+            var progress = new Progress<string>(t => { if (!t.StartsWith("Unpacking", StringComparison.Ordinal)) _announcer.AnnounceImmediate(t); });
             string? error = await AutoUpdater.PrepareAsync(r, progress);
             if (error == null)
             {

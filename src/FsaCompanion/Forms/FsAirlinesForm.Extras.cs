@@ -98,7 +98,7 @@ public sealed partial class FsAirlinesForm
         if (SelectedDestination() is not { } d) { await NoDestination(); return; }
         _pkgStatus.Text = $"Loading the packages to {d.Icao}...";
         var (page, error) = await _svc.PackagesAsync(d.Icao, 100000);
-        if (page == null) { _pkgStatus.Text = (error ?? "The packages could not be read") + "."; return; }
+        if (page == null) { _pkgStatus.Text = (error ?? "The packages could not be read") + "."; SayResult(_pkgStatus.Text); return; }
         var list = page.Packages.Where(p => p.Destination.EndsWith(d.Icao, StringComparison.OrdinalIgnoreCase)).ToList();
         _pkgList.SetLines(list.Select(p => FormattableString.Invariant($"{FsaWeight.Text(p.SizeKg)}, {(p.Priority ? "priority, " : "")}pays {p.Payment:N0} v$, since {p.Date}")).ToList());
         _pkgList.AccessibleName = $"Packages to {d.Icao}, {list.Count}";
@@ -309,7 +309,7 @@ public sealed partial class FsAirlinesForm
         _reportStatus.Text = $"Reading your flights for the {title.ToLowerInvariant()}...";
         var history = await _svc.HistoryOrEmptyAsync();
         if (IsDisposed) return;
-        if (history == null) { SayResult("Your flights could not be read. Try again in a moment."); return; }
+        if (history == null) { _reportStatus.Text = "Your flights could not be read. Try again in a moment."; SayResult(_reportStatus.Text); return; }
         var lines = await Task.Run(() => build(history));
         if (IsDisposed) return;
         _reportStatus.Text = "";
@@ -356,7 +356,8 @@ public sealed partial class FsAirlinesForm
         {
             var list = await Task.Run(() => _svc.NearbyAirports());
             list = await _svc.WithWeatherAsync(list);   // the first few with their weather, so a diversion is not into worse
-            bool changed = !list.Select(n => n.line).SequenceEqual(_nearby.Select(n => n.line));
+            bool changed = _nearbyAt == DateTime.MinValue   // the first answer replaces "Finding nearby airports"
+                           || !list.Select(n => n.line).SequenceEqual(_nearby.Select(n => n.line));
             _nearby = list;
             _nearbyAt = DateTime.UtcNow;
             if (changed) _controlsKey = "";   // rebuild the controls only when the list really changed (focus is kept otherwise)
@@ -367,18 +368,21 @@ public sealed partial class FsAirlinesForm
     private void AddDivertHelper(FsaPage page)
     {
         var nearby = _nearby;
+        bool firstRead = _nearbyAt == DateTime.MinValue;
         _ = RefreshNearbyAsync();   // self-limited to every 30 s: the list follows the aircraft
         var edit = page.Controls.FirstOrDefault(c => c.Control.Kind == FsaControlKind.Edit && c.InContent && c.Control.Id != 116);
         _clientControls.Controls.Add(new Label { Text = "Nearby airports to divert to:", AutoSize = true, Margin = new Padding(3, 8, 3, 2) });
         var combo = Combo("Nearby airports to divert to", 600);
         foreach (var (_, line) in nearby) combo.Items.Add(line);
         if (combo.Items.Count > 0) combo.SelectedIndex = 0;
-        else combo.Items.Add("No airports found nearby (the navigation database or the sim position is not available)");
+        else combo.Items.Add(firstRead ? "Finding nearby airports..." : "No airports found nearby (the navigation database or the sim position is not available)");
         _clientControls.Controls.Add(combo);
-        var use = new Button { Text = "Put it in the divert box", AutoSize = true, MinimumSize = new Size(220, 0), Enabled = edit != null && nearby.Count > 0 };
+        var use = new Button { Text = "Put it in the divert box", AutoSize = true, MinimumSize = new Size(220, 0), Enabled = edit != null };
         use.Click += (_, _) =>
         {
-            if (edit == null || combo.SelectedIndex < 0 || combo.SelectedIndex >= nearby.Count) return;
+            if (edit == null) return;
+            if (nearby.Count == 0) { SayResult(firstRead ? "Nearby airports are still being found." : "No nearby airport to put in."); return; }
+            if (combo.SelectedIndex < 0 || combo.SelectedIndex >= nearby.Count) return;
             string icao = nearby[combo.SelectedIndex].icao;
             IntPtr w = _svc.ClientWindow;
             int id = edit.Control.Id;

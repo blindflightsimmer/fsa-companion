@@ -655,7 +655,7 @@ public sealed partial class FsAirlinesForm
                 {
                     if (r == DialogResult.OK) await SafelyAsync(BookRosterLegAsync);
                     else if (r == DialogResult.Abort) ClearRoster("Cancel rest of my roster");
-                    else SayResult("Your next roster flight waits: Book next roster flight, at the top of the Flight tab.");
+                    // Later: nothing to say, the window closing is the answer
                 }));
             };
             return dlg;
@@ -691,7 +691,7 @@ public sealed partial class FsAirlinesForm
                     if (r == DialogResult.OK) await SafelyAsync(async () => { if (await AcceptCarryOnAsync(s, co)) await BookRosterLegAsync(); });
                     else if (r == DialogResult.Ignore) { if (!DeclineCarryOn(s)) SayResult($"Skipped. Next on your roster: {LegName(s.Next!)}, {Place(s.Next!.Dep)} to {Place(s.Next!.Arr)}. Press Book next roster flight when you are ready."); }
                     else if (r == DialogResult.Abort) ClearRoster("Cancel rest of my roster");
-                    else SayResult($"You will be asked about flying on to {co.To} when you press Book next roster flight, at the top of the Flight tab.");
+                    // Later: nothing to say, the window closing is the answer
                 }));
             };
             return dlg;
