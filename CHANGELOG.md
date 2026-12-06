@@ -3,6 +3,7 @@
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
 ## 1.29.1 - 6 December 2026
+- In flight list: a new landing weight line, until you land: the maximum landing weight (FS Airlines' own for the aircraft type once its client has shown it, else the SimBrief airframe's), what the aircraft weighs now and how far over or under the maximum that is, and your SimBrief plan's landing weight. Before, the maximum was only mentioned when something was already wrong.
 - Start-up: the welcome says again who leads the airline's standings this week, whoever it is. 1.29.0 had cut it down to congratulating only you.
 
 ## 1.29.0 - 6 December 2026

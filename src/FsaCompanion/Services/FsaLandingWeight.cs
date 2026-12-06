@@ -46,6 +46,29 @@ public static class FsaLandingWeight
     }
 
     /// <summary>
+    /// The In flight list's landing weight line, so the maximum can be checked at any time and not only when
+    /// something is wrong: the maximum (FS Airlines' own for the type when its client has shown it, else the SimBrief
+    /// airframe's, said as such), the aircraft's weight now against it, and the SimBrief plan's landing weight.
+    /// Null when nothing is known.
+    /// </summary>
+    public static string? InFlightLine(double? nowKg, double? fsaMaxKg, double? planMaxKg, double? planLandingKg)
+    {
+        double? max = fsaMaxKg ?? (planMaxKg > 0 ? planMaxKg : null);
+        var parts = new List<string>();
+        if (max is double m)
+        {
+            parts.Add(fsaMaxKg != null ? $"FS Airlines' maximum {FsaWeight.Text(m)}" : $"maximum {FsaWeight.Text(m)} (the SimBrief airframe's; FS Airlines' own is known once its client has shown it)");
+            if (nowKg is double now && now > 0)
+                parts.Add(now > m
+                    ? $"weight now {FsaWeight.Text(now)}, {FsaWeight.Text(now - m)} over the maximum: burn that before landing"
+                    : $"weight now {FsaWeight.Text(now)}, {FsaWeight.Text(m - now)} under the maximum");
+        }
+        else if (nowKg is double now && now > 0) parts.Add($"weight now {FsaWeight.Text(now)}, maximum not known");
+        if (planLandingKg is double pl && pl > 0) parts.Add($"SimBrief plan lands at {FsaWeight.Text(pl)}");
+        return parts.Count == 0 ? null : "Landing weight: " + string.Join("; ", parts);
+    }
+
+    /// <summary>
     /// The Ready list's warning when the SimBrief plan lands over a maximum landing weight: FS Airlines' own for the
     /// type when it is known (it is the one that counts), else the SimBrief airframe's. Null when within it, when the
     /// plan is for another type, or when nothing is known.

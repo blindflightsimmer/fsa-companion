@@ -272,6 +272,7 @@ Once you press Fly!, the Flight tab answers one question: how is the flight goin
   - the phase the client has recorded, such as Climb or Cruise;
   - your destination with its distance and bearing (or the airport you are diverting to);
   - the fuel on board;
+  - until you land, the landing weight: the maximum, what the aircraft weighs now against it, and your SimBrief plan's landing weight, for example *"Landing weight: FS Airlines' maximum 66,000 kg; weight now 68,400 kg, 2,400 kg over the maximum: burn that before landing; SimBrief plan lands at 64,200 kg"*. The maximum is FS Airlines' own for the aircraft type, the one it judges an overweight landing by, once its client has shown it on a flight in that type; until then it is the SimBrief airframe's, and the line says so;
   - the sim rate, only when it is above 1, with the route's limit;
   - the penalties and events the client has recorded so far, numbered, or *"none so far"*;
   - the last three warnings FSA Companion gave you, newest first, with how long ago;

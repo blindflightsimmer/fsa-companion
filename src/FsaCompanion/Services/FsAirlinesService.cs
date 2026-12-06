@@ -1452,7 +1452,20 @@ public sealed partial class FsAirlinesService : IDisposable
             FsaPolicy.Check(touchdown, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
             myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
             Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
-            Stands.ArrivalLine, Weather: DestinationWeatherLine, Schedule: OnTimeLine(), ScheduleBrief: OnTimeBrief());
+            Stands.ArrivalLine, Weather: DestinationWeatherLine, Schedule: OnTimeLine(), ScheduleBrief: OnTimeBrief(),
+            LandingWeight: LandingWeightLine(b, fresh ? f.TotalWeightLbs * 0.45359237 : null));
+    }
+
+    /// <summary>The In flight list's landing weight line (<see cref="FsaLandingWeight.InFlightLine"/>): FS Airlines'
+    /// maximum as its client showed it this flight or before for the type, the SimBrief plan's figures when the plan
+    /// is this flight's in this type.</summary>
+    private string? LandingWeightLine(FsaBookedFlight b, double? nowKg)
+    {
+        string icao = b.Aircraft?.Icao ?? "";
+        double? fsaMax = _flightMaxLandingKg ?? (icao.Length > 0 ? LandingWeights.For(icao) : null);
+        var plan = _acarsPlan is { } p && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr)
+                   && string.Equals(p.AircraftIcao.Trim(), icao.Trim(), StringComparison.OrdinalIgnoreCase) ? p : null;
+        return FsaLandingWeight.InFlightLine(nowKg, fsaMax, plan?.MaxLandingKg, plan?.EstLandingKg);
     }
 
     // ---------------- destination weather (the diversion helper) ----------------

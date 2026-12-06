@@ -27,6 +27,18 @@ public class FsaLandingWeightTests
         Assert.EndsWith("couple of hundred pounds.", FsaLandingWeight.Notice(null, null));
     }
 
+    [Fact]
+    public void The_in_flight_line_gives_the_maximum_the_weight_now_and_the_plan()
+    {
+        Assert.Equal("Landing weight: FS Airlines' maximum 66,000 kg; weight now 68,400 kg, 2,400 kg over the maximum: burn that before landing; SimBrief plan lands at 64,200 kg",
+            FsaLandingWeight.InFlightLine(68400, 66000, 67400, 64200));
+        Assert.Equal("Landing weight: FS Airlines' maximum 66,000 kg; weight now 63,000 kg, 3,000 kg under the maximum",
+            FsaLandingWeight.InFlightLine(63000, 66000, null, null));
+        Assert.StartsWith("Landing weight: maximum 67,400 kg (the SimBrief airframe's;", FsaLandingWeight.InFlightLine(63000, null, 67400, 64200));
+        Assert.Equal("Landing weight: weight now 63,000 kg, maximum not known", FsaLandingWeight.InFlightLine(63000, null, 0, null));
+        Assert.Null(FsaLandingWeight.InFlightLine(null, null, null, null));
+    }
+
     private static SimBriefPlan Plan(string icao, double ldw, double maxLdw) =>
         new("BVI", "1", "EKCH", "LOWW", "", icao, "", "", 0, 0, 0, 0, 0, 0, 0, null) { EstLandingKg = ldw, MaxLandingKg = maxLdw };
 

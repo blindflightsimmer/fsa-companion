@@ -42,7 +42,8 @@ public sealed record FsaInFlightInput(
     IReadOnlyList<string>? Booking = null,
     string? Weather = null,
     string? Schedule = null,
-    string? ScheduleBrief = null);
+    string? ScheduleBrief = null,
+    string? LandingWeight = null);
 
 /// <summary>
 /// The Flight tab while flying: a one-line status and a short list that answers "how is my flight going?" — the
@@ -129,6 +130,7 @@ public static class FsaInFlight
         if (i.Schedule != null) lines.Add(i.Schedule);            // against the SimBrief plan (FsaOnTime)
 
         if (i.FuelKg is double f) lines.Add(string.Create(CultureInfo.InvariantCulture, $"Fuel on board: {FsaWeight.Text(f)}"));
+        if (!landed && i.LandingWeight != null) lines.Add(i.LandingWeight);
 
         if (i.SimRate is double r && r > 1.01)
         {
