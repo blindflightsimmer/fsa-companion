@@ -42,7 +42,7 @@ public class FsaAcarsArrivalTests
     {
         var l = FsaAcars.FuelReport(24300, 23600, 11400, 11100, Plan());
         Assert.Equal("Trip fuel, take-off to landing: 12,200 kg, plan 11,985 kg: 220 kg more than planned.", l[0]);
-        Assert.Equal("Landing fuel: 11,400 kg, plan 5,306 kg: more than planned by 6,090 kg.", l[1]);
+        Assert.Equal("Landing fuel: 11,400 kg, plan 5,306 kg: 6,090 kg more than planned.", l[1]);
         Assert.Equal("Fuel used gate to gate: 13,200 kg.", l[2]);
     }
 

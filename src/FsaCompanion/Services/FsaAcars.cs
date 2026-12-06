@@ -31,10 +31,13 @@ public sealed class FsaAcarsLog
     public string? DelayReason { get; set; }
     /// <summary>The destination's report the arrival weather (or its last update) was made from.</summary>
     public string? ArrivalMetar { get; set; }
-    /// <summary>The ATIS last sent for each end of the flight ("departure", "arrival"): its letter, or its text.</summary>
+    /// <summary>The ATIS last sent for each end of the flight and airport (<see cref="AtisKey"/>): its letter, or its text.</summary>
     public Dictionary<string, string> AtisSent { get; set; } = new();
     /// <summary>The network each of those came from ("VATSIM", "SayIntentions"): a switch makes the next one a first ATIS.</summary>
     public Dictionary<string, string> AtisNetwork { get; set; } = new();
+    /// <summary>The key of <see cref="AtisSent"/> and <see cref="AtisNetwork"/>: the end of the flight and the airport
+    /// ("arrival:LFPG"), so a diversion's new airport is never compared with the old one's letter.</summary>
+    public static string AtisKey(string role, string icao) => $"{role}:{icao.Trim().ToUpperInvariant()}";
     /// <summary>The arrival package has gone out (even when the destination had no weather to send).</summary>
     public bool ArrivalSent { get; set; }
     /// <summary>Fuel on board at off blocks, take-off, landing and on blocks, kilograms (for the arrival report).</summary>
@@ -43,6 +46,9 @@ public sealed class FsaAcarsLog
     public double? FuelOnKg { get; set; }
     /// <summary>The SIGMETs already sent as en-route weather warnings.</summary>
     public List<string> SigmetKeys { get; set; } = new();
+    /// <summary>What was warned about, as <see cref="FsaSigmets.Warned"/> gives it: a reissue of one still in force is
+    /// not a new warning.</summary>
+    public List<string> SigmetWarned { get; set; } = new();
     /// <summary>The landing runway the pilot was last given (the plan's, or a runway change's) and the airport it is at;
     /// a runway change is sent when the ATIS no longer names it.</summary>
     public string? ArrivalRunwayTold { get; set; }
@@ -135,7 +141,7 @@ public static class FsaAcars
             pick = newestFirst[at + 1];
         }
         string body = string.Join(" ", pick.Lines.Select(l => l.TrimEnd()).Select(l => l.Length > 0 && !".!?:".Contains(l[^1]) ? l + "." : l));
-        return (pick, $"{pick.Title}, {pick.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)}. {body}{tail}".TrimEnd());
+        return (pick, $"{pick.Title}, {pick.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC. {body}{tail}".TrimEnd());
     }
 
     public static FsaAcarsMessage Message(string kind, string title, IEnumerable<string> lines, DateTime utc) =>
@@ -215,7 +221,10 @@ public static class FsaAcars
         l.Add($"Runway available for landing: {Feet(planned.LdaFt)}.");
         if (tlr.DryDistanceFt > 0)
         {
-            string how = (tlr.Braking.Length > 0 ? $"with {Braking(tlr.Braking)} braking" : "") + (tlr.ReverserCredit ? " and reverse thrust" : "");
+            var with = new List<string>();
+            if (tlr.Braking.Length > 0) with.Add($"{Braking(tlr.Braking)} braking");
+            if (tlr.ReverserCredit) with.Add("reverse thrust");
+            string how = with.Count > 0 ? "with " + string.Join(" and ", with) : "";
             l.Add($"Landing distance {how}: about {Feet(tlr.DryDistanceFt)} on a dry runway, {Feet(tlr.WetDistanceFt)} wet.".Replace("distance :", "distance:"));
             if (tlr.DryFactoredFt > 0) l.Add($"With the required safety margin: {Feet(tlr.DryFactoredFt)} dry, {Feet(tlr.WetFactoredFt)} wet.");
         }
@@ -355,7 +364,7 @@ public static class FsaAcars
                 : $"Trip fuel, take-off to landing: {FsaWeight.Text(Math.Round(trip / 10) * 10)}.");
         }
         if (onKg is double landed && plan is { LandingKg: > 0 } pl)
-            l.Add($"Landing fuel: {FsaWeight.Text(Math.Round(landed / 10) * 10)}, plan {FsaWeight.Text(pl.LandingKg)}: {(landed >= pl.LandingKg ? "more" : "less")} than planned by {FsaWeight.Text(Math.Round(Math.Abs(landed - pl.LandingKg) / 10) * 10)}.");
+            l.Add($"Landing fuel: {FsaWeight.Text(Math.Round(landed / 10) * 10)}, plan {FsaWeight.Text(pl.LandingKg)}: {Diff(landed, pl.LandingKg)}.");
         if (outKg is double o && inKg is double i && o > i)
             l.Add($"Fuel used gate to gate: {FsaWeight.Text(Math.Round((o - i) / 10) * 10)}.");
         return l;
@@ -378,16 +387,25 @@ public static class FsaAcars
     }
 
     /// <summary>An ATIS as its own message: "Arrival ATIS, information Foxtrot" (or "updated" when a new letter
-    /// replaces one already sent), the text in words, then as broadcast.</summary>
+    /// replaces one already sent), the text in words, then as broadcast when that reads differently.</summary>
     public static FsaAcarsMessage Atis(string kind, string role, string airportName, FsaAtis atis, bool updated, DateTime utc)
     {
         string letter = atis.Letter.Length > 0 ? $", information {Phonetic(atis.Letter)}" : "";
         string title = $"{role} ATIS{(updated ? " updated" : "")}{letter}";
         var l = new List<string> { $"{atis.Network} ATIS for {airportName}{letter}{(atis.Frequency.Length > 0 && atis.Frequency != "199.998" ? $", on {atis.Frequency}" : "")}." };
-        if (updated) l.Add("A new ATIS has replaced the one sent before.");
-        l.Add(FsaNotams.Words(atis.Text, atis.Icao.Length == 4 ? atis.Icao : null));
-        l.Add("As broadcast: " + atis.Text);
+        string words = FsaNotams.Words(atis.Text, atis.Icao.Length == 4 ? atis.Icao : null);
+        l.Add(words);
+        // the text as broadcast only when it says something the words did not: SayIntentions' ATIS is plain English
+        // already, and reading the same text twice doubled the message ("updated" is in the title, not said again)
+        if (atis.Network != FsaAtcNetwork.SayIntentions && !SameWords(words, atis.Text)) l.Add("As broadcast: " + atis.Text);
         return Message(kind, title, l, utc);
+    }
+
+    /// <summary>Two texts that read the same: equal apart from case, spacing and punctuation.</summary>
+    internal static bool SameWords(string a, string b)
+    {
+        static string Norm(string t) => Regex.Replace(t.ToUpperInvariant(), @"[^A-Z0-9]+", " ").Trim();
+        return Norm(a) == Norm(b);
     }
 
     private static readonly string[] Nato =
@@ -433,10 +451,16 @@ public static class FsaAcars
         string? atcRunwayAt = null)
     {
         var l = new List<string>();
+        bool anyMatters = false;
         // atcRunwayAt: the airport whose runway here is the one ATC has in use, not the plan's
         foreach (var (icao, name, runway, use) in airports)
-            l.AddRange(FsaNotams.Lines(all, icao, name, runway, fromUtc, toUtc, use, atcRunwayAt != null && icao.Equals(atcRunwayAt, StringComparison.OrdinalIgnoreCase)));
-        return l.Count == 0 ? null : Message(kind, title, l, utc);
+        {
+            var section = FsaNotams.Lines(all, icao, name, runway, fromUtc, toUtc, use, atcRunwayAt != null && icao.Equals(atcRunwayAt, StringComparison.OrdinalIgnoreCase));
+            anyMatters |= section.Count > 1;   // a single line is "nothing that affects an airliner"
+            l.AddRange(section);
+        }
+        // nothing that matters anywhere: no message at all, rather than one announced only to say so
+        return !anyMatters ? null : Message(kind, title, l, utc);
     }
 
     /// <summary>The flight plan's summary: route, cruise level, distance, time, runways, alternates and the fuel.</summary>

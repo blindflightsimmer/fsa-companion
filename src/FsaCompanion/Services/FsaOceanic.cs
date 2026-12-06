@@ -99,7 +99,10 @@ public static class FsaOceanic
         };
         if (leg.LevelFt > 0 || leg.Mach > 0) l.Add("Planned at entry: " + string.Join(", ", new[] { Fl(leg.LevelFt), Mach(leg.Mach) }.Where(x => x.Length > 0)) + ".");
         l.AddRange(NetworkLines(leg, network, callsign, todayUtc));
-        l.Add("You will be reminded when it is time to send the request, before entry and before exit.");
+        // only the promise that is kept: the request reminder comes for a unit that takes one, on a network that has one
+        // (the entry and exit reminders simply arrive; saying now that they will tells the pilot nothing)
+        if (leg.NeedsRcl && (network == FsaAtcNetwork.Vatsim || network == FsaAtcNetwork.SayIntentions))
+            l.Add("You will be reminded when it is time to send the request.");
         return l;
     }
 

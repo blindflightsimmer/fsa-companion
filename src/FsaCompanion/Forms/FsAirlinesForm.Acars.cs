@@ -68,7 +68,7 @@ public sealed partial class FsAirlinesForm
     }
 
     private static string AcarsLine(FsaAcarsMessage m) =>
-        $"{m.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} {m.Title}" + (m.ReplyOptions != null && m.Reply == null ? ", answer needed" : "") + (m.Read ? "" : " (new)");
+        $"{m.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC, {m.Title}" + (m.ReplyOptions != null && m.Reply == null ? ", answer needed" : "") + (m.Read ? "" : " (new)");
 
     /// <summary>The message list from the service, the pilot's place kept by message, not by position (a new message
     /// arrives at the top).</summary>

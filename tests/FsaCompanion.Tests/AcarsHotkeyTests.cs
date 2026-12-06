@@ -19,7 +19,7 @@ public class AcarsHotkeyTests
         };
         var (m, said) = FsaAcars.ReadNext(newestFirst, null, noFlight: false);
         Assert.Equal("b", m!.Id);
-        Assert.Equal("Arrival weather, 14:20. Wind 220 at 10. 1 more new message.", said);
+        Assert.Equal("Arrival weather, 14:20 UTC. Wind 220 at 10. 1 more new message.", said);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public class AcarsHotkeyTests
         var newestFirst = new List<FsaAcarsMessage> { M("b", "Landing data", 30, true, "Runway 22L."), M("a", "Final load sheet", 10, true, "Passengers 150") };
         var (first, said) = FsaAcars.ReadNext(newestFirst, null, false);
         Assert.Equal("b", first!.Id);
-        Assert.Equal("Landing data, 14:30. Runway 22L.", said);
+        Assert.Equal("Landing data, 14:30 UTC. Runway 22L.", said);
         Assert.Equal("a", FsaAcars.ReadNext(newestFirst, "b", false).message!.Id);
         Assert.Equal((null, "No older ACARS messages."), (FsaAcars.ReadNext(newestFirst, "a", false).message, FsaAcars.ReadNext(newestFirst, "a", false).said));
     }

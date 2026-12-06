@@ -54,7 +54,7 @@ public sealed partial class FsAirlinesService
     private async Task CheckMessagesAsync()
     {
         if (!S.ShowCrewCentreMessages || !HasLogin || Pilot is not { } p) return;
-        if (_acarsPivotal)
+        if (AcarsPivotalNow)
         {
             // take-off or landing: not now (and the page is not opened, so nothing is marked read); once, a minute on
             if (Interlocked.Exchange(ref _messagesHeld, 1) == 1) return;
