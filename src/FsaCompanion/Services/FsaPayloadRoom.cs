@@ -136,6 +136,22 @@ public static class SimBriefAirframes
         return types != null && types.TryGetValue(icao.Trim(), out var w) ? w : null;
     }
 
+    /// <summary>The saved airframes in the list made by these accounts; empty when the list cannot be read.</summary>
+    public static async Task<List<SimBriefAirframeRef>> PilotAirframesAsync(IReadOnlyCollection<string> accounts)
+    {
+        if (await TypesAsync() == null) return new();
+        try
+        {
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(CacheFile));
+            return SimBriefMyAirframes.ParseListed(doc.RootElement, accounts);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Log.Info("simbrief", $"SimBrief aircraft list for my airframes: {ex.Message}");
+            return new();
+        }
+    }
+
     private static async Task<Dictionary<string, FsaAirframeWeights>?> TypesAsync()
     {
         await Gate.WaitAsync();

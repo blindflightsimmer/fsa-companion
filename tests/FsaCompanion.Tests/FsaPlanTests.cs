@@ -100,6 +100,79 @@ public class FsaPlanMatchTests
     }
 
     [Fact]
+    public void A_plan_with_only_bags_says_the_baggage_is_not_freight_and_what_to_enter()
+    {
+        // EGLL-KLAX A35K, 2026-12-07: SimBrief's OFP said "Baggage 19,511 lbs" while the ready list said the plan had
+        // no freight, which read as a contradiction; the booking had 367 passengers and 29,886 kg of freight
+        var plan = Plan("EGLL", "KLAX", pax: 354, cargo: 0, icao: "A35K") with { BaggageKg = 8850 };
+        var b = new FsaBookedFlight("BVI3485", "EGLL", "KLAX", 367, 367, 0, 0, 29886, 1, null, null);
+        var d = FsaPlanMatch.Differences(plan, b, "A35K");
+        Assert.Equal(2, d.Count);
+        Assert.Equal("The SimBrief plan has 354 passengers; the booking has 367. In SimBrief, set 367 passengers.", d[0]);
+        Assert.Equal("The SimBrief plan has no freight: its 8,850 kg of baggage is the passengers' bags. " +
+                     "The booking has 29,886 kg of freight, packages included. In SimBrief, enter 29,886 kg in Freight.", d[1]);
+    }
+
+    [Fact]
+    public void A_booking_with_no_freight_asks_for_freight_zero()
+    {
+        var b = new FsaBookedFlight("BVI1803", "LIMC", "EIDW", 180, 180, 0, 0, 0, 1, null, null);
+        Assert.Equal(new[] { "The SimBrief plan has 2,340 kg of freight, not counting the passengers' bags. The booking has no freight. In SimBrief, set Freight to 0." },
+            FsaPlanMatch.Differences(Plan(), b, "A20N"));
+    }
+
+    private const string FsaA35kLink = "http://www.simbrief.com/system/dispatch.php?airline=BVI&fltnum=3485&orig=EGLL&dest=KLAX&type=A35K&pax=367&cargo=29.886&units=KGS";
+
+    [Fact]
+    public void The_link_names_the_pilots_own_airframe_and_uses_their_units()
+    {
+        // 2026-12-07: "type=A35K" left passengers and freight on Auto; the pilot's airframe id filled both in,
+        // and the pilot plans in pounds, which FS Airlines' "units=KGS" had switched off
+        Assert.Equal("http://www.simbrief.com/system/dispatch.php?airline=BVI&fltnum=3485&orig=EGLL&dest=KLAX&type=347385_1734345584724&pax=367&cargo=65.887&units=LBS",
+            FsaPlanMatch.WithPilotSetup(FsaA35kLink, "347385_1734345584724", true));
+        Assert.Equal(FsaA35kLink.Replace("type=A35K", "type=347385_1734345584724"), FsaPlanMatch.WithPilotSetup(FsaA35kLink, "347385_1734345584724", false));
+        Assert.Equal(FsaA35kLink, FsaPlanMatch.WithPilotSetup(FsaA35kLink, null, null));
+    }
+
+    [Fact]
+    public void A_new_type_finds_the_pilots_airframe_from_any_earlier_plan()
+    {
+        // the latest plan was an A330: the A350-1000 airframe is remembered from an earlier plan, or is the one
+        // A35K in SimBrief's list from an account the pilot plans with (347385 = iniBuilds, who publish G-KXWB)
+        var mine = new SimBriefMyAirframes();
+        Assert.True(mine.Learn(Plan("EGLL", "EDDF", icao: "A20N") with { AirframeId = "347385_42", PlansInPounds = true }));
+        Assert.Equal(new[] { "347385" }, mine.Accounts);
+        var listed = new[]
+        {
+            new SimBriefAirframeRef("347385_1734345584724", "A35K", new DateTime(2026, 10, 27)),
+            new SimBriefAirframeRef("999_5", "A35K", new DateTime(2026, 12, 1)),
+            new SimBriefAirframeRef("347385_10", "A333", new DateTime(2025, 1, 1)),
+            new SimBriefAirframeRef("347385_11", "A333", new DateTime(2025, 1, 2)),
+        };
+        Assert.Equal("347385_1734345584724", SimBriefMyAirframes.Pick("A35K", mine, listed));
+        Assert.Equal("347385_42", SimBriefMyAirframes.Pick("a20n", mine, listed));
+        Assert.Null(SimBriefMyAirframes.Pick("A333", mine, listed));   // passenger or freighter: not guessed
+        Assert.Null(SimBriefMyAirframes.Pick("B738", mine, listed));   // none of that type: SimBrief's default
+        // once planned, the pilot's own choice of A330-300 is remembered
+        mine.Learn(Plan("EGLL", "EDDF", icao: "A333") with { AirframeId = "347385_11" });
+        Assert.Equal("347385_11", SimBriefMyAirframes.Pick("A333", mine, listed));
+        Assert.Equal("", SimBriefMyAirframes.PrefixOf("A35K"));   // a SimBrief default airframe teaches no account
+    }
+
+    [Fact]
+    public void The_public_list_gives_only_airframes_of_accounts_the_pilot_plans_with()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"A35K":{"airframes":[
+              {"airframe_internal_id":"A35K","airframe_icao":"A35K","modified_time":"2025-02-26T20:35:59Z"},
+              {"airframe_internal_id":"347385_1734345584724","airframe_icao":"A35K","modified_time":"2026-10-27T11:22:56Z"},
+              {"airframe_internal_id":"12_3","airframe_icao":"A35K","modified_time":"2026-10-27T11:22:56Z"}]}}
+            """);
+        var found = SimBriefMyAirframes.ParseListed(doc.RootElement, new[] { "347385" });
+        Assert.Equal(new SimBriefAirframeRef("347385_1734345584724", "A35K", new DateTime(2026, 10, 27, 11, 22, 56, DateTimeKind.Utc)), Assert.Single(found));
+    }
+
+    [Fact]
     public void A_plan_for_another_flight_says_only_that()
     {
         var b = new FsaBookedFlight("BVI3479", "KBOS", "CYHZ", 148, 148, 0, 0, 5845, 1, null, null);

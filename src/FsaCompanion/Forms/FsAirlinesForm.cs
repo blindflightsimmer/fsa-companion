@@ -1059,14 +1059,20 @@ public sealed partial class FsAirlinesForm : Form
         }
         // the pilot's own plan for these airports gives the route and time FS Airlines' link lacks (fetched fresh:
         // a plan made since the page was read counts); no username or no plan just opens the link as it is
+        SimBriefPlan? latest = null;
         if (!string.IsNullOrWhiteSpace(Settings.SimBriefUsername))
         {
-            var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
-            url = FsaPlanMatch.WithPlanRouteAndTime(url, plan, b.Dep, b.Arr, out bool used, DateTime.UtcNow);
+            (latest, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+            url = FsaPlanMatch.WithPlanRouteAndTime(url, latest, b.Dep, b.Arr, out bool used, DateTime.UtcNow);
             if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan (a plan for another date: 30 minutes from now)");
         }
         // our own link (no briefing link) gets the booking's load; FS Airlines' link already has it and is left alone
         url = FsaPlanMatch.WithLoad(url, b.Passengers, b.CargoKg);
+        // the pilot's own airframe and units, or SimBrief drops the load (and switches a pounds pilot to kilograms)
+        string bookedIcao = b.Aircraft?.Icao ?? "";
+        string? airframe = await SimBriefMyAirframes.ForAsync(bookedIcao, latest);
+        url = FsaPlanMatch.WithPilotSetup(url, airframe, latest?.PlansInPounds ?? SimBriefMyAirframes.Kept.PlansInPounds);
+        Log.Info("fsairlines", "Plan in SimBrief link: " + url);
         // a schedule arrival that cannot be right ("steh=50&stem=20") goes to SimBrief as the estimate instead
         if (b.Route is { TimesEstimated: true } est) url = FsaPlanMatch.WithScheduledArrival(url, est.ArrTime);
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

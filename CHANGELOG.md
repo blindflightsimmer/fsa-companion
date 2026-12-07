@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.30.1 - 7 December 2026
+- Plan in SimBrief now really fills in the booking's passengers and freight. SimBrief had been leaving both on Auto, because the link named only the aircraft type (A35K) and not your own airframe. It now names the airframe you last planned that type with, or, for a type you have never planned, the one you added from the same maker when there is only one.
+- Plan in SimBrief sends the freight in your SimBrief units. FS Airlines' link always said kilograms, which switched a pounds plan to kilograms.
+- Ready list: when your plan's passengers or freight differ from the booking, it says what to enter in SimBrief, and a plan with no freight is told apart from its Baggage line, which is only the passengers' bags.
+
 ## 1.30.0 - 7 December 2026
 - Airline schedule and My SimBrief plan: a new button, Add a new flight to the schedule (for airline managers who may add routes). It adds a flight before you have a SimBrief plan for it. Type the two airports; if the airline already flies them you get those flights to book instead. Otherwise the Add to schedule window opens, filled in, and the flight is booked and offered to SimBrief. Once your plan for it is read, the plan's route and times go into the schedule.
 - Booked flight: a new button, Read SimBrief plan again. A plan you generated again after booking can now be read straight away; you hear what was read and whether it matches the booking.

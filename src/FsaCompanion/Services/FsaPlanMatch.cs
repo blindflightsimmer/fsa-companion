@@ -40,13 +40,31 @@ public static class FsaPlanMatch
         if (bookedIcao.Length > 0 && plan.AircraftIcao.Length > 0 && !Same(bookedIcao, plan.AircraftIcao))
             d.Add($"The SimBrief plan is for a {plan.AircraftIcao}; the booked aircraft is a {bookedIcao}.");
         if (Math.Abs(plan.Passengers - b.Passengers) > 5)
-            d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}.");
+            d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}. In SimBrief, set {b.Passengers} passengers.");
         // the plan's freight against the booking's cargo, which already holds the packages loaded on the aircraft
         // (measured 2026-12-01, BVI0090: booking cargo 5,475 = the briefing's cargo 75 + packages 5,400)
         // a plan SimBrief trimmed to the aircraft's maximum zero fuel weight is not a mismatch (LoadNote says so)
         if (Math.Abs(plan.CargoKg - b.CargoKg) > 500 && !TrimmedToMzfw(plan, b))
-            d.Add(FormattableString.Invariant($"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight; the booking has {FsaWeight.Text(b.CargoKg)} of cargo, packages included."));
+            d.Add(FreightLine(plan, b));
         return d;
+    }
+
+    /// <summary>
+    /// The freight difference in words a pilot can act on. SimBrief's OFP lists Baggage and Payload but no freight
+    /// line, so a plan with no freight reads as "19,511 lbs Baggage" there while this says "no freight": the line
+    /// names the baggage as the passengers' bags so the two do not seem to contradict, and says what to enter.
+    /// </summary>
+    internal static string FreightLine(SimBriefPlan plan, FsaBookedFlight b)
+    {
+        string planPart = plan.CargoKg < 1
+            ? plan.BaggageKg >= 1
+                ? $"The SimBrief plan has no freight: its {FsaWeight.Text(plan.BaggageKg)} of baggage is the passengers' bags."
+                : "The SimBrief plan has no freight."
+            : $"The SimBrief plan has {FsaWeight.Text(plan.CargoKg)} of freight, not counting the passengers' bags.";
+        string bookingPart = b.CargoKg < 1
+            ? "The booking has no freight. In SimBrief, set Freight to 0."
+            : $"The booking has {FsaWeight.Text(b.CargoKg)} of freight, packages included. In SimBrief, enter {FsaWeight.Text(b.CargoKg)} in Freight.";
+        return FormattableString.Invariant($"{planPart} {bookingPart}");
     }
 
     private static bool TrimmedToMzfw(SimBriefPlan plan, FsaBookedFlight b) => plan.LimitedByMzfw && plan.CargoKg < b.CargoKg;
@@ -178,6 +196,43 @@ public static class FsaPlanMatch
             if (!Has("units")) pairs.Add("units=KGS");
         }
         return head + "?" + string.Join("&", pairs);
+    }
+
+    /// <summary>
+    /// The link made to fill in for the pilot's own SimBrief setup: "type=" names their saved airframe for the booked
+    /// type when one is known (SimBrief drops the link's passengers and freight for a bare type such as "type=A35K",
+    /// even with the pilot's own airframe selected, measured 2026-12-07; see <see cref="SimBriefMyAirframes"/>), and
+    /// the freight goes in the pilot's units, because the link's "units=" switches the whole plan to it (FS Airlines'
+    /// link always says KGS). Null leaves that part of the link as it is.
+    /// </summary>
+    public static string WithPilotSetup(string dispatchUrl, string? airframeId, bool? pounds)
+    {
+        int q = dispatchUrl.IndexOf('?');
+        if (q < 0) return dispatchUrl;
+        var pairs = dispatchUrl[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
+        string Key(string p) => p.Split('=')[0];
+        string? Value(string k) => pairs.FirstOrDefault(p => Key(p).Equals(k, StringComparison.OrdinalIgnoreCase)) is { } p
+            ? Uri.UnescapeDataString(p[(p.IndexOf('=') + 1)..]) : null;
+        void Set(string k, string v)
+        {
+            int i = pairs.FindIndex(p => Key(p).Equals(k, StringComparison.OrdinalIgnoreCase));
+            string pair = k + "=" + Uri.EscapeDataString(v);
+            if (i < 0) pairs.Add(pair); else pairs[i] = pair;
+        }
+        if (!string.IsNullOrWhiteSpace(airframeId)) Set("type", airframeId.Trim());
+        // "cargo" is in thousands of the link's units
+        if (pounds is { } lbs && Value("cargo") is { } cargoText
+            && double.TryParse(cargoText, NumberStyles.Float, CultureInfo.InvariantCulture, out double cargo))
+        {
+            bool linkPounds = (Value("units") ?? "").StartsWith("LB", StringComparison.OrdinalIgnoreCase);
+            if (linkPounds != lbs)
+            {
+                double converted = lbs ? cargo / 0.45359237 : cargo * 0.45359237;
+                Set("cargo", converted.ToString("0.###", CultureInfo.InvariantCulture));
+                Set("units", lbs ? "LBS" : "KGS");
+            }
+        }
+        return dispatchUrl[..q] + "?" + string.Join("&", pairs);
     }
 
     /// <summary>The link's scheduled arrival ("steh"/"stem") set to <paramref name="arrHhmm"/>, replacing whatever it had.</summary>

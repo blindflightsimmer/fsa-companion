@@ -53,6 +53,15 @@ public sealed record SimBriefPlan(
     /// and minimum fuel on board there (kg). Empty without a navlog.</summary>
     public List<FsaNavFix> Navlog { get; init; } = new();
 
+    /// <summary>The plan's airframe as SimBrief knows it: a pilot's saved airframe ("347385_1734345584724") or the
+    /// base type ("A35K"); empty when not given. A dispatch link must name a saved airframe this way for SimBrief to
+    /// keep the link's passengers and freight (measured 2026-12-07: "type=A35K" left both on Auto, even with the
+    /// pilot's own A35K airframe selected; "type=347385_1734345584724" filled them in).</summary>
+    public string AirframeId { get; init; } = "";
+
+    /// <summary>The plan was made in pounds (SimBrief's units setting).</summary>
+    public bool PlansInPounds { get; init; }
+
     /// <summary>The passengers' bags in the plan, kilograms (SimBrief counts them in its cargo; FS Airlines does not).</summary>
     public double BaggageKg { get; init; }
 
@@ -129,7 +138,9 @@ public static class SimBriefPlans
             string url = "https://www.simbrief.com/api/xml.fetcher.php?json=v2&username=" + Uri.EscapeDataString(username.Trim());
             using var r = await Http.GetAsync(url, ct).ConfigureAwait(false);
             string body = await r.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return Parse(body);
+            var result = Parse(body);
+            if (result.plan is { } read) SimBriefMyAirframes.Remember(read);
+            return result;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -187,7 +198,7 @@ public static class SimBriefPlans
             var alternates = Airports(root, "alternate");
             double Kg(double v) => Math.Round(lbs ? v * 0.45359237 : v);
             double paxEach = Num(weights, "pax_weight") + Num(weights, "bag_weight");
-            return (plan with { Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
+            return (plan with { AirframeId = Str(aircraft, "internal_id"), PlansInPounds = lbs, Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
                                 OewKg = Kg(Num(weights, "oew")), MzfwKg = Kg(maxZfw), PaxKg = Kg(paxEach),
                                 EstLandingKg = Kg(Num(weights, "est_ldw")), MaxLandingKg = Kg(Num(weights, "max_ldw")),
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
