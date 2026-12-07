@@ -84,9 +84,12 @@ public class FsaFlightDataWatchTests
     {
         Assert.Empty(Taxi(new FsaFlightDataWatch(), 120, 22));                          // normal taxi
         Assert.Empty(Taxi(new FsaFlightDataWatch(), 60, 12, turnPerSecond: 9));         // slow 90-degree turn
-        var fast = Taxi(new FsaFlightDataWatch(), 12, 34);
+        Assert.Empty(Taxi(new FsaFlightDataWatch(), 10, 18, turnPerSecond: 10));        // brisk but ordinary turn
+        Assert.Empty(Taxi(new FsaFlightDataWatch(), 60, 25, turnPerSecond: 4));         // gentle curve at speed
+        Assert.Empty(Taxi(new FsaFlightDataWatch(), 15, 34));                           // a short burst
+        var fast = Taxi(new FsaFlightDataWatch(), 22, 34);
         Assert.Equal("taxi speed 34 knots", Assert.Single(fast).Words);
-        var turn = Taxi(new FsaFlightDataWatch(), 5, 20, turnPerSecond: 10, heading: 355);   // across north too
+        var turn = Taxi(new FsaFlightDataWatch(), 5, 24, turnPerSecond: 10, heading: 355);   // across north too
         Assert.Equal(FsaFlightDataWatch.TaxiTurn, Assert.Single(turn).Kind);
         // a landing rollout slowing through 30-45 knots, then turning off at 25 on a rapid exit: no flag
         var w = new FsaFlightDataWatch();

@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.31.1 - 7 December 2026
+- Taxi flight data checks eased to where airlines' monitoring actually flags: a turn now counts above 20 knots (it was 15) and only a real turn, not a gentle curve, and taxi speed above 30 knots has to last 20 seconds (it was 10).
+- With the simulator paused in the air, the schedule updates stop instead of saying "30 minutes more behind schedule" every half hour (they timed the rest of the flight by the frozen ground speed), and the flight data checks ignore the frozen attitude. Both carry on once the aircraft moves again.
+
 ## 1.31.0 - 7 December 2026
 - Flight data monitoring, as real airlines do it: an ACARS message when your flying goes past a limit an airline would flag (bank over 35 degrees, or less near the ground; pitch over 20 degrees up or 10 down; over 1.8 g or under 0.5 g; descending faster than 1,000 feet per minute below 1,000 feet; the gear up below 500 feet on the way down; taxiing faster than 30 knots, or faster than 15 knots in a sharp turn). Each has to last a few seconds, so a bump never counts. The flight's events are written automatically into the client's report comment, after your own words, so the airline sees them with the report.
 

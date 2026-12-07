@@ -30,7 +30,7 @@ public sealed record FsaFlightDataEvent(string Kind, double Value, double AglFt,
         FsaFlightDataWatch.Sink => "your descent rate: a stable approach is below 1,000 feet per minute",
         FsaFlightDataWatch.GearUp => "your landing configuration: gear down by 1,000 feet",
         FsaFlightDataWatch.TaxiFast => "your taxi speed: 30 knots at most on a straight taxiway",
-        FsaFlightDataWatch.TaxiTurn => "your speed in turns: slow to about 10 knots before turning",
+        FsaFlightDataWatch.TaxiTurn => "your speed in turns: slow to 10 to 15 knots before turning",
         _ => "your flying",
     };
 
@@ -49,8 +49,8 @@ public sealed record FsaFlightDataEvent(string Kind, double Value, double AglFt,
 /// <item>over 1.8 g or under 0.5 g (above 50 feet: the landing's own g is the landing rate's business);</item>
 /// <item>below 1,000 feet with the gear down, descending faster than 1,000 feet a minute;</item>
 /// <item>below 500 feet descending with the gear up;</item>
-/// <item>taxiing faster than 30 knots for 10 seconds, or faster than 15 knots in a turn (heading changing more than
-/// 5 degrees a second) for 3 seconds. FS Airlines' own rule is only 25 knots for a whole minute. A take-off or landing
+/// <item>taxiing faster than 30 knots for 20 seconds, or faster than 20 knots in a turn (heading changing more than
+/// 8 degrees a second) for 3 seconds. FS Airlines' own rule is only 25 knots for a whole minute. A take-off or landing
 /// roll (45 knots or more) is not taxiing: the taxi checks wait 20 seconds after one.</item>
 /// </list>
 /// Each must HOLD (3 seconds; 5 for the descent rate; g 2 seconds, or once past 2.2 / 0.2), so one sample's bump
@@ -62,6 +62,12 @@ public sealed class FsaFlightDataWatch
     public const string Bank = "bank", PitchUp = "pitch-up", PitchDown = "pitch-down", HighG = "high-g", LowG = "low-g",
         Sink = "sink", GearUp = "gear-up", TaxiFast = "taxi-fast", TaxiTurn = "taxi-turn";
     public const double RollKts = 45;
+    /// <summary>Taxi limits, set where airline FDM programmes typically flag (taxi speed high above 30 knots; turn
+    /// speed high around 20 knots), not at the SOP figures pilots aim for (30 straight, 10 in a turn): a first
+    /// release flagged turns from 15 knots at 5 degrees a second and pilots got messages on ordinary taxis
+    /// (2026-12-07). The turn rate keeps gentle curves out: a 90-degree turn at taxi speed is 8 degrees a second or
+    /// more.</summary>
+    public const double TaxiFastKts = 30, TaxiTurnKts = 20, TaxiTurnRateDegPerSec = 8;
     public const int ClearSeconds = 10;
 
     private sealed class Track
@@ -99,8 +105,8 @@ public sealed class FsaFlightDataWatch
         Check(LowG, air && aglFt >= 50 && g < 0.5, g, g < 0.2 ? 1 : 2, true);
         Check(Sink, air && aglFt is >= 50 and < 1000 && gearDown && vsFpm < -1000, -vsFpm, 5, false);
         Check(GearUp, air && aglFt is >= 50 and < 500 && !gearDown && vsFpm < -300, aglFt, 3, true);
-        Check(TaxiFast, taxiing && groundSpeedKts > 30, groundSpeedKts, 10, false);
-        Check(TaxiTurn, taxiing && groundSpeedKts > 15 && turnRate > 5, groundSpeedKts, 3, false);
+        Check(TaxiFast, taxiing && groundSpeedKts > TaxiFastKts, groundSpeedKts, 20, false);
+        Check(TaxiTurn, taxiing && groundSpeedKts > TaxiTurnKts && turnRate > TaxiTurnRateDegPerSec, groundSpeedKts, 3, false);
         return started;
 
         void Check(string kind, bool over, double value, int hold, bool lowerIsWorse)

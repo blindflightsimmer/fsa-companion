@@ -1373,6 +1373,14 @@ public sealed partial class FsAirlinesService : IDisposable
     private DateTime? _freezeSaidFor;
     private DateTime _lastMovedUtc;
 
+    /// <summary>
+    /// The simulator is paused (or frozen) in the air: the frames keep coming but the aircraft has not moved for 10
+    /// seconds, which an airborne aircraft always does. Its speeds and attitude are then stale: nothing is estimated
+    /// or judged from them (live 2026-12-07, an A350 paused for hours over the Atlantic: the schedule check took the
+    /// frozen 212 knots as the cruise speed and said "30 minutes more behind schedule" every half hour).
+    /// </summary>
+    private bool SimFrozenInAir => LastFrame is { OnGround: < 0.5 } && (DateTime.UtcNow - _lastMovedUtc).TotalSeconds > 10;
+
     /// <summary>When the client stopped writing, once it has been silent <see cref="FreezeNoticeSeconds"/> in flight.</summary>
     public DateTime? FreezeSinceUtc => _hangWatch.StalledSinceUtc is { } since && Guard.FlightActive
                                        && (DateTime.UtcNow - since).TotalSeconds >= (LandedAndOnGround ? LandedFreezeNoticeSeconds : FreezeNoticeSeconds) ? since : null;

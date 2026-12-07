@@ -20,6 +20,7 @@ public sealed partial class FsAirlinesService
 
     private void StepFlightData(SimConnectManager.FsaGuardData d, FsaBookedFlight b)
     {
+        if (SimFrozenInAir) return;   // paused: the attitude is a frozen picture, not flying
         var started = _flightData.Step(DateTime.UtcNow, d.OnGround > 0.5, d.AglFt, d.BankDeg, d.PitchDeg, d.GForce,
             d.VerticalSpeedFpm, d.GearHandle > 0.5, d.GroundSpeedKts, d.HeadingTrueDeg);
         // stopped on the ground: whatever was still running is final

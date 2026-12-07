@@ -223,8 +223,9 @@ public sealed partial class FsAirlinesService
         else _onTimeParkedSince = null;
         // the en-route word only in cruise, once the cruise summary has set its starting point; on an averaged ground
         // speed, and no closer together than the pilot's setting (real minutes; 0 is off)
-        if (!_cruise.InCruise) _cruiseSpeeds.Clear();
-        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _cruise.InCruise && t.CruiseSummarySaid && S.ScheduleUpdateMinutes > 0)
+        // paused: the frozen ground speed must not enter the average, and the check waits for the aircraft to move
+        if (!_cruise.InCruise || SimFrozenInAir) _cruiseSpeeds.Clear();
+        if ((DateTime.UtcNow - _onTimeChecked).TotalSeconds >= 60 && _cruise.InCruise && !SimFrozenInAir && t.CruiseSummarySaid && S.ScheduleUpdateMinutes > 0)
         {
             _onTimeChecked = DateTime.UtcNow;
             var (dist, gs) = OnTimeDistanceAndSpeed(t);
@@ -272,7 +273,7 @@ public sealed partial class FsAirlinesService
         if (DestPosition(t.Arr) is not { } apt) return (null, null);   // cached: this runs on every poll in the air
         double dist = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.lat, apt.lon);
         t.MinutesToGo = PlanMinutesToGo(t, f.Latitude, f.Longitude, dist);
-        return (dist, f.GroundSpeedKts);
+        return (dist, SimFrozenInAir ? null : f.GroundSpeedKts);   // paused: no speed to time the rest by
     }
 
     /// <summary>The plan's minutes still to fly from here (<see cref="FsaEta"/>), or null without a plan for this
