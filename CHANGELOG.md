@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.30.2 - 7 December 2026
+- ACARS: the message is now a read-only text box, so the screen reader can read it by word and by letter as well as by line. Each new message starts at its top; before, the list stayed on the line you had reached in the previous message.
+
 ## 1.30.1 - 7 December 2026
 - Plan in SimBrief now really fills in the booking's passengers and freight. SimBrief had been leaving both on Auto, because the link named only the aircraft type (A35K) and not your own airframe. It now names the airframe you last planned that type with, or, for a type you have never planned, the one you added from the same maker when there is only one.
 - Plan in SimBrief sends the freight in your SimBrief units. FS Airlines' link always said kilograms, which switched a pounds plan to kilograms.

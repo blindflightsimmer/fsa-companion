@@ -14,7 +14,13 @@ public sealed partial class FsAirlinesForm
     private readonly Label _acarsHeading = Heading("ACARS messages (newest first; Enter reads one, Delete removes one)");
     private readonly DisplayListBox _acarsList = List("ACARS messages", 140);
     private readonly Label _acarsMessageHeading = Heading("Message");
-    private readonly DisplayListBox _acarsMessage = List("ACARS message", 220);
+    // a read-only text box, not a list: NVDA moves through it by word and character as well as by line, and each new
+    // message starts at its first line (a list kept the line reached in the previous message)
+    private readonly TextBox _acarsMessage = new()
+    {
+        Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, Width = 760, Height = 220,
+        AccessibleName = "ACARS message", TabStop = true, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10f),
+    };
     private readonly FlowLayoutPanel _acarsReply = Row();
     private readonly ComboBox _acarsReason = Combo("Delay reason", 360);
     private readonly Button _acarsSend = new() { Text = "Se&nd reason", AutoSize = true };
@@ -46,7 +52,7 @@ public sealed partial class FsAirlinesForm
         _acarsList.SelectedIndexChanged += (_, _) => { if (!_acarsRendering) ShowAcarsMessage(markRead: _acarsList.Focused); };
         _acarsList.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; ShowAcarsMessage(markRead: true); _acarsMessage.Focus(); }
+            if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; ShowAcarsMessage(markRead: true); AcarsMessageToTop(); _acarsMessage.Focus(); }
             else if (e.KeyCode == Keys.Delete) { e.Handled = e.SuppressKeyPress = true; DeleteAcarsMessage(); }
         };
         _acarsList.GotFocus += (_, _) => ShowAcarsMessage(markRead: true);
@@ -95,7 +101,8 @@ public sealed partial class FsAirlinesForm
         {
             _acarsList.SetLines(new[] { "No messages yet. The final load sheet, takeoff data and departure weather come when the flight starts; a report at each stage; the arrival weather and landing data about 200 miles out." });
             _acarsList.AccessibleName = "ACARS messages, none yet";
-            _acarsMessage.SetLines(Array.Empty<string>());
+            SetAcarsMessageText("");
+            _acarsShownId = null;
             _acarsReply.Visible = false;
             return;
         }
@@ -112,18 +119,40 @@ public sealed partial class FsAirlinesForm
     {
         if (SelectedAcars() is not { } m)
         {
-            _acarsMessage.SetLines(Array.Empty<string>());
+            SetAcarsMessageText("");
+            _acarsShownId = null;
             _acarsReply.Visible = false;
             return;
         }
-        if (_acarsShownId != m.Id || _acarsMessage.Items.Count != m.Lines.Count + 1)
+        string text = string.Join(Environment.NewLine, new[] { $"{m.Title}, received {m.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC." }.Concat(m.Lines));
+        if (_acarsShownId != m.Id || _acarsMessage.Text != text)
         {
+            bool sameMessage = _acarsShownId == m.Id;
             _acarsShownId = m.Id;
-            _acarsMessage.SetLines(new[] { $"{m.Title}, received {m.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC." }.Concat(m.Lines).ToList());
             _acarsMessage.AccessibleName = $"ACARS message: {m.Title}";
+            // a message whose text changed (a reply sent) keeps the reader where they were; a new one starts at the top
+            int caret = sameMessage ? Math.Min(_acarsMessage.SelectionStart, text.Length) : 0;
+            SetAcarsMessageText(text, caret);
         }
         _acarsReply.Visible = _acarsOn && m.ReplyOptions != null && m.Reply == null;
         if (markRead && !m.Read) _svc.MarkAcarsRead(m.Id);
+    }
+
+    /// <summary>The message box's text with the caret at <paramref name="caret"/> and nothing selected: a text box
+    /// tabbed into after its text was set selects all of it, and the screen reader then reads the whole message in one
+    /// breath instead of its first line.</summary>
+    private void SetAcarsMessageText(string text, int caret = 0)
+    {
+        _acarsMessage.Text = text;
+        _acarsMessage.Select(caret, 0);
+        _acarsMessage.ScrollToCaret();
+    }
+
+    /// <summary>Enter on a message: read it from the top, wherever the box was left.</summary>
+    private void AcarsMessageToTop()
+    {
+        _acarsMessage.Select(0, 0);
+        _acarsMessage.ScrollToCaret();
     }
 
     /// <summary>A weather request: the airport's report, forecast and ATIS as a message; the result is said, and the
