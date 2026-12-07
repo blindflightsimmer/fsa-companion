@@ -115,6 +115,9 @@ public class UserSettings
     /// with Share my flight.</summary>
     public bool ShowFlightDebrief { get; set; } = true;
 
+    /// <summary>Pause the simulator when the aircraft upsets from 10,000 feet up (FsaUpsetGuard).</summary>
+    public bool PauseOnUpset { get; set; } = true;
+
     /// <summary>The last month ("2026-11") and year ("2026") whose Wrapped window has been shown; empty before any.</summary>
     public string WrappedMonthShown { get; set; } = "";
     public string WrappedYearShown { get; set; } = "";

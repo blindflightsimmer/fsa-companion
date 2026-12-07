@@ -52,7 +52,7 @@ public sealed partial class FsAirlinesService
     }
 
     /// <summary>The flight's own clock now (see <see cref="FsaFlightClock"/>).</summary>
-    private DateTime OnTimeNow() => _onTime?.Clock.Step(DateTime.UtcNow, SimSeconds(), LastFrame?.SimRate ?? 1) ?? DateTime.UtcNow;
+    private DateTime OnTimeNow() => _onTime?.Clock.Step(DateTime.UtcNow, SimSeconds(), LastFrame?.SimRate ?? 1, SimFrozenInAir) ?? DateTime.UtcNow;
 
     private double? SimSeconds() =>
         LastFrame is { SimAbsoluteSeconds: > 0 } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10 ? f.SimAbsoluteSeconds : null;

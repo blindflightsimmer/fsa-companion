@@ -55,6 +55,40 @@ public sealed partial class FsAirlinesService
         WriteFlightDataComment();
     }
 
+    private readonly FsaUpsetGuard _upset = new();
+
+    /// <summary>
+    /// The upset guard (<see cref="FsaUpsetGuard"/>): an upset from 10,000 feet up pauses the simulator and says why,
+    /// so a pilot who stepped away comes back to an aircraft that can still be recovered. Every frame, flight booked or
+    /// not; the setting turns it off.
+    /// </summary>
+    private void StepUpsetGuard(SimConnectManager.FsaGuardData d, bool moved)
+    {
+        if (!S.PauseOnUpset) { _upset.Reset(); return; }
+        if (_upset.Step(DateTime.UtcNow, d.OnGround > 0.5, d.AglFt, d.BankDeg, d.PitchDeg, d.VerticalSpeedFpm, d.StallWarning > 0.5, moved,
+            d.IasKts, d.PressureAltitudeFt) is not { } why)
+            return;
+        string level = d.PressureAltitudeFt >= 10000 ? $"flight level {Math.Round(d.PressureAltitudeFt / 100):0}" : $"{d.PressureAltitudeFt:N0} feet";
+        bool paused = _sim.PauseSimulator();
+        string said = paused
+            ? $"Aircraft upset: {why} at {level}, {d.IasKts:0} knots. Simulator paused. Recover the aircraft, then unpause."
+            : $"Aircraft upset: {why} at {level}, {d.IasKts:0} knots. The simulator could not be paused.";
+        Log.Warn("upset", said);
+        _warnings.Add((DateTime.UtcNow, said));
+        _announcer.Announce(said);
+        if (Guard.FlightActive && EnsureAcars() is { } log)
+        {
+            Acars(FsaAcars.Report($"upset-{DateTime.UtcNow.Ticks}", "Aircraft upset", new[]
+            {
+                $"{why} at {level}, {d.IasKts:0} knots indicated, bank {Math.Abs(d.BankDeg):0} degrees, " +
+                $"pitch {Math.Abs(d.PitchDeg):0} degrees {(d.PitchDeg <= 0 ? "nose up" : "nose down")}.",
+                paused ? "FSA Companion paused the simulator so the aircraft can be recovered. To recover: autopilot off; if stalled, push forward to unload; roll the wings level; then recover the speed and the altitude."
+                       : "FSA Companion could not pause the simulator.",
+            }, DateTime.UtcNow), "aircraft upset", repeat: true);
+            SaveAcars();
+        }
+    }
+
     /// <summary>"BVI HQ" from the flight number's airline letters; "the airline" for a charter or without them.</summary>
     private static string HeadquartersName(FsaBookedFlight b)
     {

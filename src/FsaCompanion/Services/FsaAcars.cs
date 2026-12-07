@@ -210,7 +210,8 @@ public static class FsaAcars
 
     /// <summary>The landing data: the planned runway with its landing distances, the runway into the wind now, then
     /// every other runway in one line each.</summary>
-    public static FsaAcarsMessage? LandingData(FsaTlr? tlr, string? metar, Func<string, string> airport, DateTime utc, string? atisRunway = null)
+    public static FsaAcarsMessage? LandingData(FsaTlr? tlr, string? metar, Func<string, string> airport, DateTime utc, string? atisRunway = null,
+        string? aircraftIcao = null)
     {
         if (tlr == null || tlr.Landing.Count == 0) return null;
         var c = tlr.LandingConditions;
@@ -225,6 +226,9 @@ public static class FsaAcars
         l.Add($"Runway available for landing: {Feet(planned.LdaFt)}.");
         if (tlr.DryDistanceFt > 0)
         {
+            // the autobrake setting pilots actually use first: SimBrief's own figures are for maximum manual braking
+            bool wet = c.Surface.Length > 0 && !c.Surface.Contains("dry", StringComparison.OrdinalIgnoreCase);
+            if (AutobrakeLine(aircraftIcao, tlr.Vref, planned.HeadwindKts, tlr.DryDistanceFt, tlr.WetDistanceFt, planned.LdaFt, wet) is { } ab) l.Add(ab);
             var with = new List<string>();
             if (tlr.Braking.Length > 0) with.Add($"{Braking(tlr.Braking)} braking");
             if (tlr.ReverserCredit) with.Add("reverse thrust");
@@ -556,6 +560,17 @@ public static class FsaAcars
         if (c is "FLEX" or "FLX") return $"flexible thrust{(assumedC is int f ? $", flex temperature {f} degrees" : "")} ({code.Trim()})";
         if (c is "TOGA") return "takeoff and go-around thrust (TOGA)";
         return c.Length == 0 ? "thrust as computed" : $"thrust {code.Trim()}" + (assumedC is int t ? $", assumed temperature {t} degrees" : "");
+    }
+
+    /// <summary>"Suggested autobrake: 2. Estimated landing distance about 6,900 feet, leaving about 1,700 feet of the
+    /// runway." (<see cref="FsaAutobrake"/>), or null for a type or plan it cannot estimate.</summary>
+    internal static string? AutobrakeLine(string? aircraftIcao, int vrefKts, int headwindKts, int dryFt, int wetFt, int ldaFt, bool wet)
+    {
+        if (FsaAutobrake.Suggest(aircraftIcao, vrefKts, headwindKts, dryFt, wetFt, ldaFt, wet) is not { } s) return null;
+        string surface = wet ? " on a wet runway" : "";
+        string line = $"Suggested autobrake: {s.Setting} (estimated from SimBrief's figures). Landing distance about {Feet(s.DistanceFt)}{surface}, " +
+                      $"leaving about {Feet(s.LeftFt)} of the runway.";
+        return s.Fits ? line : line + " That is less than the usual 15 percent margin: be ready to brake manually.";
     }
 
     private static string Braking(string code) => code.ToUpperInvariant() switch

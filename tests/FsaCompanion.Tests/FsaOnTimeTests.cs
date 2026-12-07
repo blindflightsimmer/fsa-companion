@@ -167,6 +167,18 @@ public class FsaOnTimeTests
     }
 
     [Fact]
+    public void The_clock_stands_still_while_the_sim_is_frozen_in_the_air_even_when_the_sim_clock_runs()
+    {
+        // live 2026-12-07: the A350's sim clock ran through a five-hour pause over the Atlantic
+        var c = new FsaFlightClock();
+        var start = U(29, 16, 0);
+        c.Step(start, 1000, 1);
+        Assert.Equal(start.AddSeconds(10), c.Step(start.AddSeconds(10), 1010, 1));
+        Assert.Equal(start.AddSeconds(10), c.Step(start.AddSeconds(3610), 4610, 1, frozen: true));   // an hour paused
+        Assert.Equal(start.AddSeconds(14), c.Step(start.AddSeconds(3611), 4614, 4));                 // moving again at 4x
+    }
+
+    [Fact]
     public void The_brief_says_where_the_flight_stands_in_a_few_words()
     {
         var t = Flight();

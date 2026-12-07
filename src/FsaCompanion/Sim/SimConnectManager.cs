@@ -16,6 +16,7 @@ namespace FsaCompanion.Sim;
 public sealed class SimConnectManager : IDisposable
 {
     private enum Definitions { Guard = 1, AircraftInfo = 2 }
+    private enum Events { PauseSet = 1 }
     private enum Requests { Guard = 1, AircraftInfo = 2 }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -54,6 +55,8 @@ public sealed class SimConnectManager : IDisposable
         // set to anything, so the real clock cannot say whether it was dark
         public double ZuluSeconds;
         public double ZuluDayOfYear;
+        // the upset guard's (FsaUpsetGuard)
+        public double StallWarning;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -150,6 +153,7 @@ public sealed class SimConnectManager : IDisposable
                 ("ABSOLUTE TIME", "seconds"), ("EMPTY WEIGHT", "pounds"),
                 ("AMBIENT WIND DIRECTION", "degrees"), ("AMBIENT WIND VELOCITY", "knots"), ("GPS GROUND TRUE TRACK", "degrees"),
                 ("ZULU TIME", "seconds"), ("ZULU DAY OF YEAR", "number"),
+                ("STALL WARNING", "Bool"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);
@@ -159,6 +163,7 @@ public sealed class SimConnectManager : IDisposable
             sc.AddToDataDefinition(Definitions.AircraftInfo, "TITLE", null, SIMCONNECT_DATATYPE.STRING256, 0.0f, 1);
             sc.AddToDataDefinition(Definitions.AircraftInfo, "WING SPAN", "feet", SIMCONNECT_DATATYPE.FLOAT64, 0.0f, 2);
             sc.RegisterDataDefineStruct<AircraftInfo>(Definitions.AircraftInfo);
+            sc.MapClientEventToSimEvent(Events.PauseSet, "PAUSE_SET");
             sc.RequestDataOnSimObject(Requests.AircraftInfo, Definitions.AircraftInfo, SIMCONNECT_OBJECT_ID_USER,
                 SIMCONNECT_PERIOD.SECOND, SIMCONNECT_DATA_REQUEST_FLAG.CHANGED, 0, 0, 0);
 
@@ -189,6 +194,25 @@ public sealed class SimConnectManager : IDisposable
                 break;
         }
     }
+
+    /// <summary>Pauses the simulator (PAUSE_SET 1); false when not connected or the call failed.</summary>
+    public bool PauseSimulator()
+    {
+        if (!IsConnected || _sc == null) return false;
+        try
+        {
+            _sc.TransmitClientEvent(SIMCONNECT_OBJECT_ID_USER, Events.PauseSet, 1, SimConnectGroup.Default,
+                SIMCONNECT_EVENT_FLAG.GROUPID_IS_PRIORITY);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("SimConnect", $"pause failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private enum SimConnectGroup { Default = 1 }
 
     private void SetGuardPeriod(SIMCONNECT_PERIOD period)
     {

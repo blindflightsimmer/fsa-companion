@@ -31,6 +31,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _stands = new() { Text = "Suggest a stand the booked aircraft fits, at departure and on arrival", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimAtc = new() { Text = "Say which airports have ATC online on VATSIM when I book, and suggest flights to them in Where to fly next", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimStands = new() { Text = "Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
+    private readonly CheckBox _pauseOnUpset = new() { Text = "Pause the simulator if the aircraft upsets from 10,000 feet up (bank beyond 40 degrees, a steep pitch or dive, or the stall warning), so it can still be recovered when you get back", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _debrief = new() { Text = "After a report is filed, open the flight debrief: approach, landing, the flight, race the clock and money, with Share my flight", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly ComboBox _weightUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Weights" };
     private readonly ComboBox _distanceUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Runway lengths and distances" };
@@ -92,6 +93,7 @@ public sealed class SettingsForm : Form
         _distanceUnit.Items.AddRange(new object[] { "Feet and metres", "Feet", "Metres" });
         _distanceUnit.SelectedIndex = _settings.DistanceUnit switch { "feet" => 1, "metres" => 2, _ => 0 };
         _debrief.Checked = _settings.ShowFlightDebrief;
+        _pauseOnUpset.Checked = _settings.PauseOnUpset;
         _navPath.Text = _settings.NavDatabasePath;
         _navPath.TextChanged += (_, _) => ShowNavStatus();
         _browse.Click += (_, _) => Browse();
@@ -127,6 +129,7 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_vatsimStands);
         flow.Controls.Add(_vatsimAtc);
         flow.Controls.Add(_debrief);
+        flow.Controls.Add(_pauseOnUpset);
         flow.Controls.Add(_scheduleRoutes);
         flow.Controls.Add(L("Weights (fuel, cargo, packages, the load sheet and every ACARS message). \"As my FS Airlines account\" uses the same unit as the FS Airlines client's own pages."));
         flow.Controls.Add(_weightUnit);
@@ -210,6 +213,7 @@ public sealed class SettingsForm : Form
         _settings.WeightUnit = _weightUnit.SelectedIndex switch { 1 => "kg", 2 => "lbs", _ => "account" };
         _settings.DistanceUnit = _distanceUnit.SelectedIndex switch { 1 => "feet", 2 => "metres", _ => "both" };
         _settings.ShowFlightDebrief = _debrief.Checked;
+        _settings.PauseOnUpset = _pauseOnUpset.Checked;
         _settings.NavDatabasePath = _navPath.Text.Trim();
         SettingsManager.Replace(_settings);
         DialogResult = DialogResult.OK;

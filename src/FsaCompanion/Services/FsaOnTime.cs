@@ -16,6 +16,7 @@ public sealed record FsaPlanTimes(DateTime OutUtc, DateTime OffUtc, DateTime OnU
 /// The flight's own clock: real time until the flight starts, then advanced by the SIMULATOR's clock, so a raised sim
 /// rate (FS Airlines allows up to 16 times) does not make every flight hours early and a paused sim does not make it
 /// late. A sim clock that jumps (a flight reloaded, the time of day changed) counts real time for that step instead.
+/// While the aircraft is airborne and not moving (paused), the clock does not run at all.
 /// </summary>
 public sealed class FsaFlightClock
 {
@@ -23,8 +24,17 @@ public sealed class FsaFlightClock
     public double? LastSim { get; set; }
     public DateTime? Now { get; set; }
 
-    public DateTime Step(DateTime realUtc, double? simSeconds, double simRate)
+    /// <param name="frozen">The simulator is paused in the air (the aircraft not moving): the flight's clock stands
+    /// still. A paused simulator's own clock does not always stop (live 2026-12-07: five paused hours over the Atlantic
+    /// were all counted, and the flight was "five hours late").</param>
+    public DateTime Step(DateTime realUtc, double? simSeconds, double simRate, bool frozen = false)
     {
+        if (frozen && LastReal != null && Now is { } stood)
+        {
+            LastReal = realUtc;
+            if (simSeconds != null) LastSim = simSeconds;
+            return stood;
+        }
         if (LastReal is not { } lastReal || Now is not { } now)
         {
             LastReal = realUtc;

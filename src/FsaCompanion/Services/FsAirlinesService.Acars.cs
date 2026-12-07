@@ -375,7 +375,7 @@ public sealed partial class FsAirlinesService
             AcarsBatch(new()
             {
                 (diverting ? null : FsaAcars.LandingData(plan?.Tlr, metar, AcarsAirportName, now,
-                    Same(log.ArrivalRunwayAirport ?? "", dest) ? log.ArrivalRunwayTold : null), "landing data"),
+                    Same(log.ArrivalRunwayAirport ?? "", dest) ? log.ArrivalRunwayTold : null, plan?.AircraftIcao), "landing data"),
                 (atis == null ? null : FsaAcars.Atis("arr-atis", "Arrival", AcarsAirportName(dest), atis, false, now), $"{atis?.Network} arrival ATIS"),
                 (traffic, "arrival traffic"),
                 (FsaAcars.Weather("arr-wx", "Arrival weather", AcarsAirportName(dest), metar, taf, now), "arrival weather"),

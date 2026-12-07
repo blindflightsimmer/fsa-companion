@@ -952,8 +952,10 @@ public sealed partial class FsAirlinesService : IDisposable
     private void OnGuardFrame(object? sender, SimConnectManager.FsaGuardData d)
     {
         if (_ui != null && SynchronizationContext.Current is not WindowsFormsSynchronizationContext) { _ui.Post(_ => OnGuardFrame(sender, d), null); return; }
-        if (LastFrame is not { } was || was.Latitude != d.Latitude || was.Longitude != d.Longitude) _lastMovedUtc = DateTime.UtcNow;
+        bool moved = LastFrame is not { } was || was.Latitude != d.Latitude || was.Longitude != d.Longitude;
+        if (moved) _lastMovedUtc = DateTime.UtcNow;
         LastFrame = d;
+        StepUpsetGuard(d, moved);
         _lastFrameUtc = DateTime.UtcNow;
         if (Recorder.Recording) Recorder.Add(FlightSample.From(d, _lastFrameUtc));
         if (Enabled && Guard.FlightActive && Booked is { } booked)
