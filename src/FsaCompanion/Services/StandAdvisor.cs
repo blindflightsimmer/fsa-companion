@@ -80,14 +80,17 @@ public sealed class StandAdvisor
         if (!S.SuggestStands) return null;
         string key = BookingKey(b);
         if (key == _depKey && _depLine != null && (DateTime.UtcNow - _depAt < DepartureRecheck || _depBusy)) return _depLine;
-        if (_depBusy) return _depLine;
+        // a check under way is for the booking it began with: its line is never handed out for another booking
+        if (_depBusy) return key == _depKey ? _depLine : null;
         _depBusy = true;
         try
         {
-            _depLine = await ComputeDepartureAsync(b, key);
-            _depKey = key;
+            // another booking: the old booking's line (another airport's stand) goes at once, not when the answer comes
+            if (key != _depKey) { _depLine = null; _depKey = key; _depNoneSaid = null; }
+            string? line = await ComputeDepartureAsync(b, key);
+            _depLine = line;
             _depAt = DateTime.UtcNow;
-            return _depLine;
+            return line;
         }
         catch (Exception ex)
         {
@@ -97,8 +100,17 @@ public sealed class StandAdvisor
         finally { _depBusy = false; }
     }
 
-    /// <summary>The last departure line worked out, without checking again (for Brief me).</summary>
+    /// <summary>The last departure line worked out, without checking again (for Brief me). It belongs to the booking
+    /// last given to <see cref="DepartureLineAsync"/>; a caller that knows the booking uses <see cref="DepartureLineFor"/>.</summary>
     public string? DepartureLine => S.SuggestStands ? _depLine : null;
+
+    /// <summary>The last departure line worked out, only when it is for this booking: a line worked out for the
+    /// booking before (another airport's stand) is never read out for the new one.</summary>
+    public string? DepartureLineFor(FsaBookedFlight b) => S.SuggestStands && BookingKey(b) == _depKey ? _depLine : null;
+
+    /// <summary>The "taken, and no other free" words last spoken (booking, stand and reason), so they are said once
+    /// per change and not at every recheck.</summary>
+    private string? _depNoneSaid;
 
     private async Task<string?> ComputeDepartureAsync(FsaBookedFlight b, string key)
     {
@@ -123,9 +135,22 @@ public sealed class StandAdvisor
                            (savedId == null ? " (first pick)" : savedId == pick?.Stand.Identity ? " (kept)" : $" (was {savedId})") +
                            $" ({check.Blocked.Count} taken, vatsim {check.Vatsim})");
         if (pick == null)
+        {
+            // the stand already given is gone and nothing replaces it: the pilot is told, once per change, and not
+            // left believing the saved stand is still theirs
+            if (savedId != null)
+            {
+                string gone = DepartureGoneWords(savedId, b.Dep, ReasonWords(keep, check));
+                string saidKey = $"{key}|{savedId}|{gone}";
+                if (_depNoneSaid != saidKey) { _depNoneSaid = saidKey; _say(gone); }
+                return $"Departure stand: {gone}";
+            }
             return $"Departure stand: {NoStandWords(b.Dep, check.SpanM, check.Vatsim)}";
+        }
+        _depNoneSaid = null;
 
-        string line = $"Departure stand: {Describe(pick, check)}";
+        // the airport's code is in the line: it is read out on its own (Brief me), away from the booking it is for
+        string line = $"Departure stand: {b.Dep}, {Describe(pick, check)}";
         if (savedId == null)
             _say($"Suggested departure stand at {AirportWords(db, b.Dep)}: {Speak(pick, check)}");
         else if (savedId != pick.Stand.Identity)
@@ -169,6 +194,17 @@ public sealed class StandAdvisor
     private DateTime _arrClearSince = DateTime.MaxValue;
     /// <summary>The check on leaving the runway is done (once per landing at this destination).</summary>
     private bool _arrVacateChecked;
+    /// <summary>A recheck that could not read VATSIM is owed another try at this time (it does not count as done).</summary>
+    private DateTime _arrRetryAtUtc = DateTime.MaxValue;
+    /// <summary>Tries of the recheck under way that could not read VATSIM.</summary>
+    private int _arrRecheckFails;
+    /// <summary>The "VATSIM UK assigned you X, but Y is parked on it" words last sent, so they are sent once per change.</summary>
+    private string? _arrAssignedTakenSaid;
+
+    /// <summary>A recheck that could not read VATSIM is tried again this long after, at most this many times; then
+    /// the pilot is told once that the stand could not be rechecked.</summary>
+    private static readonly TimeSpan RecheckRetryAfter = TimeSpan.FromSeconds(45);
+    private const int RecheckMaxRetries = 3;
 
     /// <summary>The In flight list's first line, or null before there is a stand to say.</summary>
     public string? ArrivalLine => S.SuggestStands ? _arrLine : null;
@@ -200,6 +236,7 @@ public sealed class StandAdvisor
             bool hadLine = _arrLine != null;
             _arrPick = null; _arrLine = null; _arrRechecked = false; _parkedOn = null; _lineBeforeParked = null;
             _arrNone = false; _arrTriedUtc = DateTime.MinValue;
+            _arrRetryAtUtc = DateTime.MaxValue; _arrRecheckFails = 0; _arrAssignedTakenSaid = null;
             _arrVacateChecked = false; _arrOnRunwaySeen = false; _arrClearSince = DateTime.MaxValue;
             _siApplied = null; _siAnnounced = null; _arrAssigned = false;
             if (hadLine) _changed();
@@ -234,6 +271,7 @@ public sealed class StandAdvisor
             bool hadLine = _arrLine != null;
             _siApplied = null; _arrAssigned = false;
             _arrPick = null; _arrLine = null; _arrRechecked = false; _arrNone = false; _arrTriedUtc = DateTime.MinValue;
+            _arrRetryAtUtc = DateTime.MaxValue; _arrRecheckFails = 0;
             if (hadLine) _changed();
         }
 
@@ -246,6 +284,7 @@ public sealed class StandAdvisor
         else if ((_arrPick != null || _arrNone) && !_arrRechecked && _arrPickedAbove10k && !onGround && f.IndicatedAltitudeFt <= ArrivalRecheckFt)
         {
             _arrRechecked = true;
+            _arrRecheckFails = 0; _arrRetryAtUtc = DateTime.MaxValue;
             _ = ArrivalCheckAsync(b, dest, f, first: false);
         }
         else if ((_arrPick != null || _arrNone) && !_arrVacateChecked && _arrAirborneSeen && onGround && nm <= StandPicker.AirportRadiusNm
@@ -254,6 +293,13 @@ public sealed class StandAdvisor
             // the last look: a stand taken during the approach is caught before the taxi in, not at the stand
             _arrVacateChecked = true;
             _arrRechecked = true;
+            _arrRecheckFails = 0; _arrRetryAtUtc = DateTime.MaxValue;
+            _ = ArrivalCheckAsync(b, dest, f, first: false);
+        }
+        else if ((_arrPick != null || _arrNone) && DateTime.UtcNow >= _arrRetryAtUtc)
+        {
+            // the last recheck could not read VATSIM: it was not a check, so it is made again
+            _arrRetryAtUtc = DateTime.MaxValue;
             _ = ArrivalCheckAsync(b, dest, f, first: false);
         }
     }
@@ -339,6 +385,7 @@ public sealed class StandAdvisor
         _arrAssigned = stand != null;
         _arrNone = stand == null;
         _arrRechecked = true;
+        _arrRetryAtUtc = DateTime.MaxValue; _arrRecheckFails = 0;
         _siApplied = si.Gate;
         Log.Info("stands", $"arrival from SayIntentions {dest}: {si.Gate} -> {stand?.Identity ?? "not found"} ({(byName ? "name" : "position")}){(known ? " (already said)" : "")}");
         _changed();
@@ -391,9 +438,28 @@ public sealed class StandAdvisor
             }
             var old = _arrPick;
 
-            // VATSIM UK's assignment for our callsign at this airport wins
+            // a recheck that could not read VATSIM has checked nothing: the stand is not kept "confirmed" on it.
+            // It is tried again shortly, a few times; after the last the pilot is told once.
+            bool feedFailed = S.CheckVatsimStands && !check.Vatsim;
+            bool gaveUp = false;
+            if (!first && (feedFailed || check.UkFailed))
+            {
+                if (++_arrRecheckFails <= RecheckMaxRetries)
+                {
+                    _arrRetryAtUtc = DateTime.UtcNow + RecheckRetryAfter;
+                    Log.Info("stands", $"arrival recheck {dest}: {(feedFailed ? "VATSIM" : "VATSIM UK")} could not be read, try {_arrRecheckFails}; again in {RecheckRetryAfter.TotalSeconds:0} s");
+                    // with no traffic at all there is nothing to go on. With the traffic but not VATSIM UK's list,
+                    // the traffic is still used below: a stand someone has parked on is changed now, not later.
+                    if (feedFailed) return;
+                }
+                else gaveUp = true;
+            }
+            else if (!first) _arrRecheckFails = 0;
+
+            // VATSIM UK's assignment for our callsign at this airport wins, unless somebody else is on that stand
             StandPick? pick = null;
             bool assigned = false;
+            string takenWords = "";
             if (check.Assignment is { } a && a.Airfield.Equals(dest, StringComparison.OrdinalIgnoreCase)
                 && check.UkStands?.FirstOrDefault(u => u.Identifier.Equals(a.Identifier, StringComparison.OrdinalIgnoreCase)) is { } u)
             {
@@ -401,39 +467,75 @@ public sealed class StandAdvisor
                     .OrderBy(s => StandPicker.Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude)).FirstOrDefault();
                 if (nav != null && StandPicker.Metres(u.Latitude, u.Longitude, nav.Latitude, nav.Longitude) <= 25)
                 {
-                    pick = new StandPick(nav, a.Identifier);
-                    assigned = true;
+                    // our own callsign is never in the taken list, so anything there is another aircraft (or the
+                    // stand is closed): an assignment does not move whoever is parked on it
+                    if (check.Blocked.TryGetValue(nav, out var block))
+                        takenWords = AssignedTakenWords(a.Identifier, block);
+                    else
+                    {
+                        pick = new StandPick(nav, a.Identifier);
+                        assigned = true;
+                    }
                 }
             }
+            // said once per change (the same stand taken by the same aircraft is not repeated at every recheck)
+            string takenSay = takenWords.Length > 0 && takenWords != _arrAssignedTakenSaid ? takenWords + " " : "";
+            if (takenWords.Length == 0) _arrAssignedTakenSaid = null;
             pick ??= StandPicker.Pick(stands, check.SpanM, IsCargo(b), b.Number + dest, check.Blocked, check.UkStands, old?.Stand);
             string where = AirportWords(db, dest);
             string time = DateTime.UtcNow.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            bool said = false;
 
             if (pick == null)
             {
-                if (first || old != null) _arrMsg(first ? "Arrival stand allocation" : "Arrival stand changed", NoStandWords(where, check.SpanM, check.Vatsim));
+                if (first || old != null || takenSay.Length > 0)
+                {
+                    _arrMsg(first ? "Arrival stand allocation" : "Arrival stand changed", takenSay + NoStandWords(where, check.SpanM, check.Vatsim));
+                    said = true;
+                }
                 _arrPick = null;
                 _arrNone = true;
                 _arrAssigned = false;
-                _arrLine = $"Arrival stand: {NoStandWords(dest, check.SpanM, check.Vatsim)}";
+                _arrLine = $"Arrival stand: {(takenWords.Length > 0 ? takenWords + " " : "")}{NoStandWords(dest, check.SpanM, check.Vatsim)}";
             }
             else
             {
-                string? checkedNote = assigned ? $"assigned by VATSIM UK, checked {time} UTC" : check.Vatsim ? $"free on VATSIM at {time} UTC"
+                string? checkedNote = assigned ? $"assigned by VATSIM UK, checked {time} UTC"
+                    : check.Vatsim ? (check.UkFailed ? $"no aircraft on it on VATSIM at {time} UTC, but VATSIM UK's stand list could not be checked" : $"free on VATSIM at {time} UTC")
                     : S.CheckVatsimStands ? "VATSIM could not be checked" : null;
-                _arrLine = $"Arrival stand at {dest}: {pick.Stand.Describe()}{UkName(pick)}{(checkedNote == null ? "" : ", " + checkedNote)}.";
+                _arrLine = $"Arrival stand at {dest}: {pick.Stand.Describe()}{UkName(pick)}{(checkedNote == null ? "" : ", " + checkedNote)}."
+                           + (takenWords.Length > 0 ? " " + takenWords : "");
                 string ukText = $"VATSIM UK has assigned you stand {pick.UkIdentifier} at {where}{(SameName(pick) ? "" : $", {pick.Stand.Identity} in the stand list")}. {KindWords(pick.Stand)}.";
                 if (first)
-                    _arrMsg("Arrival stand allocation", assigned ? ukText : $"Arrival stand at {where}: {Speak(pick, check)}");
+                {
+                    _arrMsg("Arrival stand allocation", assigned ? ukText : $"{takenSay}Arrival stand at {where}: {Speak(pick, check)}");
+                    said = true;
+                }
                 else if (old != null && old.Stand != pick.Stand)
+                {
                     _arrMsg("Arrival stand changed", assigned ? ukText
+                        : takenSay.Length > 0 ? $"{takenSay}New arrival stand: {Speak(pick, check)}"
                         : $"Your arrival stand {old.Stand.Identity} is {ReasonWords(old.Stand, check)}. New arrival stand: {Speak(pick, check)}");
+                    said = true;
+                }
                 else if (old == null)   // none was free at the first look; one is now
-                    _arrMsg("Arrival stand allocation", assigned ? ukText : $"Arrival stand at {where}: {Speak(pick, check)}");
+                {
+                    _arrMsg("Arrival stand allocation", assigned ? ukText : $"{takenSay}Arrival stand at {where}: {Speak(pick, check)}");
+                    said = true;
+                }
+                else if (takenSay.Length > 0)   // the stand stays, but VATSIM UK has since given out one that is taken
+                {
+                    _arrMsg("Arrival stand", $"{takenSay}Your arrival stand stays {pick.Stand.Identity}.");
+                    said = true;
+                }
                 _arrPick = pick;
                 _arrNone = false;
                 _arrAssigned = assigned;
             }
+            if (takenSay.Length > 0 && said) _arrAssignedTakenSaid = takenWords;
+            // the last try failed too: one line, so a stand that was never rechecked is not taken for a checked one
+            if (gaveUp && pick != null)
+                _arrMsg("Arrival stand", RecheckFailedWords(pick.Stand.Identity, feedFailed));
             Log.Info("stands", $"arrival {(first ? "pick" : "recheck")} {dest}: {pick?.Stand.Identity ?? "none"} (span {check.SpanM?.ToString("0.#") ?? "?"} m, {check.Blocked.Count} taken, vatsim {check.Vatsim}, assigned {assigned})");
             _changed();
         }
@@ -454,6 +556,9 @@ public sealed class StandAdvisor
         _arrOnRunwaySeen = false;
         _arrClearSince = DateTime.MaxValue;
         _arrVacateChecked = false;
+        _arrRetryAtUtc = DateTime.MaxValue;
+        _arrRecheckFails = 0;
+        _arrAssignedTakenSaid = null;
         _parkedOn = null;
         _lineBeforeParked = null;
         _slowSince = DateTime.MaxValue;
@@ -464,8 +569,10 @@ public sealed class StandAdvisor
 
     // ---------------- shared ----------------
 
+    /// <param name="UkFailed">The airport is one VATSIM UK covers, and its stand list could not be read: stands it
+    /// has assigned or closed are not known, so "free on VATSIM" is not claimed.</param>
     private sealed record Check(double? SpanM, string SpanSource, Dictionary<NavStand, StandBlock> Blocked, List<UkStand>? UkStands,
-        bool Vatsim, string VatsimNote, UkAssignment? Assignment);
+        bool Vatsim, string VatsimNote, UkAssignment? Assignment, bool UkFailed = false);
 
     private async Task<Check> CheckAsync(FsaBookedFlight b, string icao, Airport airport, List<NavStand> stands,
         SimConnectManager.FsaGuardData? frame)
@@ -476,22 +583,32 @@ public sealed class StandAdvisor
         UkAssignment? assignment = null;
         string? own = null;
         bool vatsim = false;
+        bool ukFailed = false;
         string note = "";
         if (S.CheckVatsimStands)
         {
             pilots = await _vatsim.PilotsAsync();
             uk = await _vatsim.UkStandsAsync(icao);
             vatsim = pilots != null;
+            ukFailed = uk == null && VatsimStandData.UkCovers(icao);
             if (!vatsim) note = " VATSIM could not be reached, so it may be taken.";
+            else if (ukFailed) note = " VATSIM UK's stand list could not be checked, so it may be assigned to someone else.";
             if (frame is { } f && pilots != null)
             {
                 own = StandPicker.OwnCallsign(pilots, f.Latitude, f.Longitude, f.IndicatedAltitudeFt, f.OnGround > 0.5,
-                    groundSpeedKts: f.GroundSpeedKts, destination: b.Arr);
+                    out bool byLag, groundSpeedKts: f.GroundSpeedKts, destination: b.Arr);
+                // found only by the feed-lag rule (a moving aircraft with our destination filed): a good guess, not
+                // a certainty. A guess never frees a stand and never makes another pilot's assignment ours.
+                if (own != null && byLag)
+                {
+                    Log.Info("stands", $"own callsign {own} found only by the feed-lag rule: not excluded, no VATSIM UK assignment taken");
+                    own = null;
+                }
                 if (own != null && VatsimStandData.UkCovers(icao)) assignment = await _vatsim.UkAssignmentAsync(own);
             }
         }
         var blocked = StandPicker.Blocked(stands, airport, pilots, uk, own);
-        return new Check(span, source, blocked, uk, vatsim, note, assignment);
+        return new Check(span, source, blocked, uk, vatsim, note, assignment, ukFailed);
     }
 
     /// <summary>The span in metres: the sim's own aircraft when it is the booked type, else the type table.</summary>
@@ -509,7 +626,8 @@ public sealed class StandAdvisor
     private static string BookingKey(FsaBookedFlight b) => $"{b.Number}|{b.Dep}|{b.Arr}|{b.AircraftId}";
 
     private static string Describe(StandPick p, Check c) =>
-        $"{p.Stand.Describe()}{UkName(p)}" + (c.Vatsim ? ", free on VATSIM." : S.CheckVatsimStands ? ", VATSIM could not be checked." : ".")
+        $"{p.Stand.Describe()}{UkName(p)}" + (c.Vatsim ? (c.UkFailed ? ", no aircraft on it on VATSIM, but VATSIM UK's stand list could not be checked." : ", free on VATSIM.")
+            : S.CheckVatsimStands ? ", VATSIM could not be checked." : ".")
         + (c.SpanM == null ? " The aircraft's size is not known, so the stand was not checked for size." : "");
 
     /// <summary>No stand can be offered at <paramref name="where"/>. With the size known it is size (or size and
@@ -532,7 +650,27 @@ public sealed class StandAdvisor
     private static readonly TimeSpan FlightGoneAfter = TimeSpan.FromSeconds(10);
 
     private static string Speak(StandPick p, Check c) =>
-        $"{p.Stand.Describe()}{UkName(p)}" + (c.Vatsim ? ", free on VATSIM." : ".") + c.VatsimNote;
+        $"{p.Stand.Describe()}{UkName(p)}" + (c.Vatsim && !c.UkFailed ? ", free on VATSIM." : ".") + c.VatsimNote;
+
+    /// <summary>The saved departure stand has been taken and there is no other to offer. Pure.</summary>
+    internal static string DepartureGoneWords(string standId, string icao, string reason) =>
+        $"Your departure stand {standId} at {icao} is {reason}, and no other free stand fits.";
+
+    /// <summary>VATSIM UK assigned a stand that is not free for us. Pure.</summary>
+    internal static string AssignedTakenWords(string ukIdentifier, StandBlock block) =>
+        $"VATSIM UK has assigned you stand {ukIdentifier}, but " + block.Reason switch
+        {
+            "occupied" => block.Callsign is { Length: > 0 } cs ? $"{cs} is parked on it." : "another aircraft is parked on it.",
+            "assigned" => block.Callsign is { Length: > 0 } cs ? $"it is also assigned to {cs}." : "it is also assigned to someone else.",
+            "unavailable" => "it is blocked by an aircraft next to it.",
+            "closed" => "it is closed.",
+            _ => "it is not free.",
+        };
+
+    /// <summary>Every try of a recheck failed. Pure.</summary>
+    internal static string RecheckFailedWords(string standId, bool feedFailed) => feedFailed
+        ? $"Your arrival stand {standId} could not be rechecked on VATSIM, so it may be taken."
+        : $"Your arrival stand {standId} could not be rechecked against VATSIM UK's stand list, so it may be assigned to someone else.";
 
     private static string UkName(StandPick p) => p.UkIdentifier == null || SameName(p) ? "" : $" (VATSIM UK stand {p.UkIdentifier})";
 
@@ -549,6 +687,7 @@ public sealed class StandAdvisor
                 "assigned" => why.Callsign != null ? $"now assigned to {why.Callsign}" : "now assigned to someone else",
                 "unavailable" => "now blocked by an aircraft next to it",
                 "closed" => "closed",
+                UkStand.UnknownStatus => "not confirmed free by VATSIM UK",
                 _ => "taken",
             }
             : "no longer usable";

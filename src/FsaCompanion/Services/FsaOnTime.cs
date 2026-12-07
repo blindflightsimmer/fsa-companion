@@ -102,6 +102,18 @@ public sealed class FsaOnTime
     /// <summary>Off blocks was said when it happened, so the cruise summary leaves it out.</summary>
     public bool OffBlocksSaid { get; set; }
 
+    /// <summary>Late enough to ask the pilot why: more than <see cref="OnTimeMinutes"/> (an arrival within them
+    /// counts as on time everywhere else, so the question must not come at exactly 15).</summary>
+    public static bool AsksForReason(int? lateMinutes) => lateMinutes > OnTimeMinutes;
+
+    /// <summary>Off blocks came more than this long after the plan's: the plan was made for another time of day
+    /// (generated in the morning, flown in the afternoon), not a flight running late. No delay reason is asked for
+    /// then, and "about 6 hours late" is not written into the report comment the airline's managers read.</summary>
+    public const int StalePlanMinutes = 90;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool PlanLooksStale => Plan is { } p && Out is { } o && (o - p.OutUtc).TotalMinutes > StalePlanMinutes;
+
     public static FsaOnTime For(string flight, string dep, string arr) => new() { Flight = flight, Dep = dep, Arr = arr };
 
     public bool IsFor(string flight, string dep, string arr) =>
@@ -164,7 +176,9 @@ public sealed class FsaOnTime
     /// <summary>Airborne (the client's Take-off state). Recorded, not said.</summary>
     public void Airborne(DateTime now) { if (Off == null) Off = now; }
 
-    public void Landed(DateTime now) { if (On == null && Off != null) On = now; }
+    /// <summary>The touchdown. Recorded even when the take-off was never seen (FSA Companion started in the air with
+    /// no saved timings): without it there was no arrival report, no delay question and no on-time record at all.</summary>
+    public void Landed(DateTime now) { if (On == null) On = now; }
 
     /// <summary>
     /// End flight (the client's On Block): on blocks is <paramref name="parkedSince"/>, when the aircraft last stopped

@@ -30,7 +30,7 @@ public sealed class FsaUpsetGuard
     private enum State { Armed, Paused, Recovering }
 
     private State _state = State.Armed;
-    private int _bank, _pitch, _sink, _calm, _moving;
+    private int _bank, _pitch, _sink, _stall, _calm, _moving;
     private DateTime _pausedUtc;
     private readonly List<(DateTime Utc, double Ias, double Alt, double Bank)> _history = new();
 
@@ -62,7 +62,7 @@ public sealed class FsaUpsetGuard
         }
         if (onGround || aglFt < MinAglFt || !moved)
         {
-            _bank = _pitch = _sink = 0;
+            _bank = _pitch = _sink = _stall = 0;
             if (onGround || aglFt < MinAglFt) _history.Clear();
             return null;
         }
@@ -74,7 +74,10 @@ public sealed class FsaUpsetGuard
         _bank = bank > BankDeg ? _bank + 1 : 0;
         _pitch = up > PitchUpDeg || up < -PitchDownDeg ? _pitch + 1 : 0;
         _sink = vsFpm < -SinkFpm ? _sink + 1 : 0;
-        string? why = stallWarning ? "stall warning"
+        // two frames running, like bank and pitch: one stray stall-warning sample (turbulence, an add-on's glitch)
+        // must not pause the simulator, and with it the client's tracking, while the pilot is away
+        _stall = stallWarning ? _stall + 1 : 0;
+        string? why = _stall >= 2 ? "stall warning"
             : _bank >= 2 ? $"bank {bank:0} degrees"
             : _pitch >= 2 ? (up > 0 ? $"pitch {up:0} degrees nose up" : $"pitch {-up:0} degrees nose down")
             : _sink >= 3 ? $"descending {Math.Abs(vsFpm).ToString("N0", CultureInfo.InvariantCulture)} feet a minute"
@@ -113,7 +116,7 @@ public sealed class FsaUpsetGuard
     public void Reset()
     {
         _state = State.Armed;
-        _bank = _pitch = _sink = _calm = _moving = 0;
+        _bank = _pitch = _sink = _stall = _calm = _moving = 0;
         _history.Clear();
     }
 }

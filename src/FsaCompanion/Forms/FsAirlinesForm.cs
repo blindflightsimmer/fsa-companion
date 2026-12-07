@@ -884,7 +884,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             standAt = Math.Min(3, lines.Count);
             // no "checking" placeholder: the line goes in when VATSIM answers
-            if (_svc.Stands.DepartureLine is { } known) lines.Insert(standAt, known);
+            if (_svc.Stands.DepartureLineFor(b) is { } known) lines.Insert(standAt, known);
         }
         // the weather lines asked for earlier stay (a refresh used to drop them from under the cursor)
         lines.AddRange(_flightList.Items.Cast<object>().Select(o => o.ToString() ?? "")
@@ -964,7 +964,7 @@ public sealed partial class FsAirlinesForm : Form
         if (b.Route is { } rt) text += $" {char.ToUpperInvariant(FlightTime(rt)[0])}{FlightTime(rt)[1..]}.";
         if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
         text += FormattableString.Invariant($" {b.Passengers} passengers, {FsaWeight.Text(b.CargoKg)} of cargo, packages included.");
-        if (!IsFlying() && b.InProgressState == null && _svc.Stands.DepartureLine is { } dep) text += " " + dep;
+        if (!IsFlying() && b.InProgressState == null && _svc.Stands.DepartureLineFor(b) is { } dep) text += " " + dep;
         else if (IsFlying() && _svc.Stands.ArrivalLine is { } arr) text += " " + arr;
         SayResult(text);
     }
@@ -1289,7 +1289,7 @@ public sealed partial class FsAirlinesForm : Form
         foreach (var c in new[] { _from, _to, _country, _length, _day })
             c.SelectedIndexChanged += (_, _) => { if (!_fillingBook) { if (c == _from) FillToAndCountry(); ApplyRouteFilter(); } };
         _bookableOnly.CheckedChanged += async (_, _) => { if (!_quietBookableToggle) await LoadRoutesAsync(); };
-        _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await BookSelectedAsync(); } };
+        _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await BookSelectedAsync(); } };
         _routeList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
     }
 
@@ -1417,6 +1417,7 @@ public sealed partial class FsAirlinesForm : Form
     private async Task BookSelectedAsync()
     {
         if (SelectedRoute() is not { } route) { SayResult("Choose a route first."); return; }
+        using var chain = BeginChain();
         // FS Airlines offers aircraft only for where the pilot is. Booking a flight from another airport (the list
         // Fleet's "Book a flight with this aircraft" shows after a No to the move) used to ask it anyway, get nothing
         // back and say "No aircraft is available at EIDW" with aircraft standing there. Ask the move again instead.
@@ -1485,6 +1486,8 @@ public sealed partial class FsAirlinesForm : Form
         var earn = await EarningsForAsync(route);
         aircraft = aircraft.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
         FsaAircraft ac;
+        string pickTitle = Step($"Aircraft for {route.Number}");
+        string? pickNote = TakeNote();
         while (true)
         {
             // the last choice moves another of the airline's aircraft here (its cost asked first), then the list comes
@@ -1493,7 +1496,7 @@ public sealed partial class FsAirlinesForm : Form
                                                + (earn(a) is { } e ? ", " + e.Short : "")).ToList();
             if (!trainingAircraftOnly) items.Add($"Move another of the airline's aircraft to {route.Dep} (you hear the cost first)");
             int chosen;
-            using (var pick = new FsaPickDialog($"Aircraft for {route.Number}", "Aircraft", items, "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao)))
+            using (var pick = new FsaPickDialog(pickTitle, "Aircraft", items, "&Book", PreferredAircraftIndex(aircraft, preferAircraftId, preferIcao), note: pickNote))
             {
                 if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) { if (lead.Length > 0) SayResult(lead + "Not booked."); return false; }
                 chosen = pick.ChosenIndex;
@@ -1715,7 +1718,7 @@ public sealed partial class FsAirlinesForm : Form
         }
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
                          + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?";
-        if (MessageBox.Show(this, summary, "FS Airlines charter", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        if (MessageBox.Show(this, summary, Step("Book the charter?", "FS Airlines charter"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         // packages first; a cargo limit (the SimBrief plan's cargo) then covers both, so the packages come off it
         var fullAc = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == ac.Id);
         double packedKg = await OfferPackagesBeforeBookingAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, _svc.Pilot?.Location ?? "", dest);
@@ -1752,6 +1755,7 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>Move me to an airport: asks where, then the usual move (its cost, Yes or No, any failure spoken).</summary>
     private async Task MovePilotAsync()
     {
+        using var chain = BeginChain();
         var login = await _svc.FreshPilotAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         string here = login.Data!.Location;
@@ -1818,7 +1822,7 @@ public sealed partial class FsAirlinesForm : Form
         var cost = await _svc.Api.GetTransferCostAsync(p.Location, icao);
         string costText = cost.Ok ? FormattableString.Invariant($"{cost.Data:N0} v$") : "an unknown amount";
         string question = (why.Length > 0 ? why + " " : "") + $"You are at {p.Location}. Move to {icao}? It costs {costText}.";
-        return MessageBox.Show(this, question, "FS Airlines", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
+        return MessageBox.Show(this, WithNote(question), Step($"Move to {icao}?", "FS Airlines"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
             ? MoveAnswer.Yes : MoveAnswer.No;
     }
 
@@ -1929,6 +1933,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             if (await CurrentAircraftAsync() is not { } a) return;
             if (!a.FreeForBooking) { SayResult($"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be moved now."); return; }
+            using var chain = BeginChain();
             string here = _svc.Pilot?.Location ?? "";
             if (AskAirport($"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
                     Same(here, a.Location) ? "" : here) is not { } to) return;
@@ -1960,7 +1965,7 @@ public sealed partial class FsAirlinesForm : Form
         foreach (var c in new[] { _fleetFilter, _typeFilter, _locationFilter, _conditionFilter })
             c.SelectedIndexChanged += (_, _) => { if (!_fillingFleet) ApplyFleetFilter(); };
         _search.TextChanged += (_, _) => ApplyFleetFilter();
-        _fleetList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ShowAircraftDetailsAsync(); } };
+        _fleetList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await ShowAircraftDetailsAsync(); } };
         return page;
     }
 
@@ -2014,7 +2019,46 @@ public sealed partial class FsAirlinesForm : Form
     /// <summary>Loads the fleet. A reload keeps the pilot's filters, search and selected aircraft.</summary>
     private async Task LoadFleetAsync(bool refresh = false)
     {
-        string?[] keep = { _fleetFilter.SelectedItem as string, _typeFilter.SelectedItem as string, _locationFilter.SelectedItem as string };
+        // one load at a time: a second one asked for meanwhile (Refresh pressed twice, the tab opened during a
+        // reload) runs once this one is done, instead of two refilling the filters over each other
+        if (_loadingFleet) { _fleetLoadAgain = true; _fleetLoadAgainRefresh |= refresh; return; }
+        _loadingFleet = true;
+        try { await LoadFleetCoreAsync(refresh); }
+        finally { _loadingFleet = false; }
+        if (_fleetLoadAgain && !IsDisposed)
+        {
+            bool again = _fleetLoadAgainRefresh;
+            _fleetLoadAgain = _fleetLoadAgainRefresh = false;
+            await LoadFleetAsync(again);
+        }
+    }
+
+    private bool _loadingFleet, _fleetLoadAgain, _fleetLoadAgainRefresh;
+
+    /// <summary>A filter's choices, changed only when they differ: the same list is left alone (a combo cleared and
+    /// refilled under the focus is read out again, once at its first choice and once back at the pilot's), and a
+    /// changed one keeps the pilot's choice, set once.</summary>
+    private static void SetFilterChoices(ComboBox combo, List<string> items)
+    {
+        if (combo.Items.Count == items.Count && combo.Items.Cast<object>().Select(o => o as string).SequenceEqual(items))
+        {
+            if (combo.SelectedIndex < 0 && items.Count > 0) combo.SelectedIndex = 0;
+            return;
+        }
+        string? keep = combo.SelectedItem as string;
+        combo.BeginUpdate();
+        try
+        {
+            combo.Items.Clear();
+            combo.Items.AddRange(items.Cast<object>().ToArray());
+            int k = keep == null ? -1 : items.IndexOf(keep);
+            if (items.Count > 0) combo.SelectedIndex = k > 0 ? k : 0;
+        }
+        finally { combo.EndUpdate(); }
+    }
+
+    private async Task LoadFleetCoreAsync(bool refresh)
+    {
         int? keepId = SelectedAircraft()?.Id;
         _fleetStatus.Text = "Loading fleet...";
         _fleet = await _svc.FleetListAsync(refresh);
@@ -2027,23 +2071,20 @@ public sealed partial class FsAirlinesForm : Form
         if (_fleet == null) { _fleetStatus.Text = "Could not load the fleet from FS Airlines."; return; }
         if (_svc.Pilot == null && _svc.HasLogin) await _svc.EnsureLoginAsync();
         _fillingFleet = true;
-        _fleetFilter.Items.Clear();
-        _fleetFilter.Items.Add("All fleets");
-        foreach (var f in _fleets.OrderBy(f => f.Name)) _fleetFilter.Items.Add(f.Name);
-        _fleetFilter.SelectedIndex = 0;
-        _typeFilter.Items.Clear();
-        _typeFilter.Items.Add("All types");
-        foreach (var t in _fleet.Select(_svc.TypeName).Distinct().OrderBy(x => x)) _typeFilter.Items.Add(t);
-        _typeFilter.SelectedIndex = 0;
-        _locationFilter.Items.Clear();
-        _locationFilter.Items.Add("Anywhere");
-        if (_svc.Pilot?.Location is { Length: > 0 } mine) _locationFilter.Items.Add($"At my airport ({mine})");
-        foreach (var l in _fleet.Select(a => a.Location).Where(l => l.Length > 0).Distinct().OrderBy(x => x)) _locationFilter.Items.Add(l);
-        _locationFilter.SelectedIndex = 0;
-        var combos = new[] { _fleetFilter, _typeFilter, _locationFilter };
-        for (int i = 0; i < combos.Length; i++)
-            if (keep[i] != null && combos[i].Items.IndexOf(keep[i]) is int k and > 0) combos[i].SelectedIndex = k;
-        _fillingFleet = false;
+        try
+        {
+            var fleetNames = new List<string> { "All fleets" };
+            fleetNames.AddRange(_fleets.OrderBy(f => f.Name).Select(f => f.Name));
+            SetFilterChoices(_fleetFilter, fleetNames);
+            var typeNames = new List<string> { "All types" };
+            typeNames.AddRange(_fleet.Select(_svc.TypeName).Distinct().OrderBy(x => x));
+            SetFilterChoices(_typeFilter, typeNames);
+            var places = new List<string> { "Anywhere" };
+            if (_svc.Pilot?.Location is { Length: > 0 } mine) places.Add($"At my airport ({mine})");
+            places.AddRange(_fleet.Select(a => a.Location).Where(l => l.Length > 0).Distinct().OrderBy(x => x));
+            SetFilterChoices(_locationFilter, places);
+        }
+        finally { _fillingFleet = false; }
         ApplyFleetFilter();
         SelectAircraft(keepId);
         _fleetStatus.Text = $"{_fleet.Count} aircraft in {_fleets.Count} fleets.";
@@ -2261,7 +2302,7 @@ public sealed partial class FsAirlinesForm : Form
         record.Controls.Add(passport); record.Controls.Add(airports); record.Controls.Add(types);
         col.Controls.Add(record);
         page.Controls.Add(col);
-        _reportList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await OpenReportAsync(); } };
+        _reportList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await OpenReportAsync(); } };
         _reportList.DoubleClick += async (_, _) => await OpenReportAsync();
         return page;
     }
@@ -2337,24 +2378,63 @@ public sealed partial class FsAirlinesForm : Form
     }
 }
 
-/// <summary>A one-list chooser (OK / Cancel), Enter picks.</summary>
+/// <summary>Which lines of a pick list a typed search keeps: every word typed must be somewhere in the line, in any
+/// order, upper or lower case alike ("320 egll" finds "A320neo, G-ABCD, at Heathrow (EGLL)").</summary>
+internal static class FsaPickFilter
+{
+    /// <summary>The indexes (into <paramref name="items"/>) of the lines that match, in their own order; all of
+    /// them for an empty search.</summary>
+    public static List<int> Matches(IReadOnlyList<string> items, string? search)
+    {
+        var words = (search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var found = new List<int>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+            if (words.All(w => items[i].Contains(w, StringComparison.OrdinalIgnoreCase))) found.Add(i);
+        return found;
+    }
+}
+
+/// <summary>
+/// A one-list chooser (OK / Cancel), Enter picks. Focus opens on the list. A list of <see cref="FindFrom"/> lines or
+/// more has a Find box (one Shift+Tab back from the list): typing in it narrows the list a moment later, Down arrow
+/// goes into the list, Escape empties the box (and cancels the dialog when it is already empty). Nothing is spoken
+/// while typing; with no line left the list holds the one line "No matches". <see cref="ChosenIndex"/> is always
+/// the line's place in the list as it was given, whatever the search shows.
+/// </summary>
 internal sealed class FsaPickDialog : Form
 {
+    /// <summary>The fewest lines for which the Find box is there: a short list is quicker by arrow.</summary>
+    internal const int FindFrom = 8;
+    internal const string NoMatches = "No matches";
+
     private readonly DisplayListBox _list;
-    public int ChosenIndex => _list.SelectedIndex;
+    private readonly IReadOnlyList<string> _items;
+    private readonly string _listName;
+    private readonly string? _note;
+    private readonly TextBox? _find;
+    private readonly System.Windows.Forms.Timer? _findTimer;
+    /// <summary>For each row shown, its index in the items given; -1 for a row that is not a choice (the note, "No matches").</summary>
+    private List<int> _rows = new();
+
+    /// <summary>The chosen line's index in the items given to the dialog; -1 when the cursor is on no choice.</summary>
+    public int ChosenIndex => _list.SelectedIndex >= 0 && _list.SelectedIndex < _rows.Count ? _rows[_list.SelectedIndex] : -1;
 
     /// <param name="extra">More buttons after the main one, each closing the window with its own result (Retry,
     /// Ignore...): other ways on from the same step. <paramref name="showOk"/> false leaves only those (a list that is
     /// just a message).</param>
+    /// <param name="note">A sentence to read before choosing: the list's first line (not a choice), and read with
+    /// the list's name when the dialog opens.</param>
     public FsaPickDialog(string title, string listName, IReadOnlyList<string> items, string okText, int initialIndex = 0,
-        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true, string cancelText = "Cancel")
+        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true, string cancelText = "Cancel", string? note = null)
     {
         Text = title;
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(640, 360);
-        _list = new DisplayListBox { Dock = DockStyle.Fill, AccessibleName = $"{listName}, {items.Count}", Font = new Font("Segoe UI", 10f) };
-        _list.SetLines(items);
-        if (items.Count > 0) _list.SelectedIndex = initialIndex >= 0 && initialIndex < items.Count ? initialIndex : 0;
+        _items = items;
+        _listName = listName;
+        _note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        _list = new DisplayListBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10f) };
+        ShowRows(Enumerable.Range(0, items.Count).ToList(), initialIndex >= 0 && initialIndex < items.Count ? initialIndex : 0);
         var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom, Visible = showOk };
         var cancel = new Button { Text = cancelText, DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
         Controls.Add(_list);
@@ -2364,7 +2444,103 @@ internal sealed class FsaPickDialog : Form
         Controls.Add(cancel);
         if (showOk) AcceptButton = ok;
         CancelButton = cancel;
+
+        if (items.Count >= FindFrom)
+        {
+            // added last: the last place in the Tab order, so focus still opens on the list and the box is one
+            // Shift+Tab back from it (it is drawn above the list all the same)
+            var label = new Label { Text = "&Find:", AutoSize = true, Dock = DockStyle.Left, Padding = new Padding(4, 6, 4, 0), TabIndex = 0 };
+            _find = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Find", AccessibleDescription = "Type to narrow the list. Down arrow goes to the list.", TabIndex = 1 };
+            var row = new Panel { Dock = DockStyle.Top, Height = _find.PreferredHeight + 6, Padding = new Padding(0, 2, 4, 2) };
+            row.Controls.Add(_find);
+            row.Controls.Add(label);
+            Controls.Add(row);
+            _findTimer = new System.Windows.Forms.Timer { Interval = 350 };
+            _findTimer.Tick += (_, _) => ApplyFind();
+            _find.TextChanged += (_, _) => { _findTimer.Stop(); _findTimer.Start(); };
+            _find.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode != Keys.Down || e.Alt || e.Control) return;
+                e.Handled = e.SuppressKeyPress = true;
+                ApplyFind();
+                _list.Focus();
+            };
+            Disposed += (_, _) => _findTimer.Dispose();
+        }
     }
+
+    /// <summary>Escape in a Find box with text in it empties the box (the whole list is back); only in an empty box,
+    /// or anywhere else, does it cancel. Enter picks from the list as the search stands now, not as it stood a
+    /// moment before the last key.</summary>
+    protected override bool ProcessDialogKey(Keys keyData)
+    {
+        if (_find != null && _find.Focused)
+        {
+            if (keyData == Keys.Escape && _find.Text.Length > 0)
+            {
+                _find.Clear();
+                ApplyFind();
+                return true;
+            }
+            if (keyData == Keys.Enter) ApplyFind();
+        }
+        return base.ProcessDialogKey(keyData);
+    }
+
+    /// <summary>The main button on a line that is not a choice (the note, "No matches") does not close the dialog.</summary>
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (DialogResult == DialogResult.OK && ChosenIndex < 0 && _list.SelectedIndex >= 0 && _items.Count > 0)
+        {
+            e.Cancel = true;
+            DialogResult = DialogResult.None;
+        }
+        base.OnFormClosing(e);
+    }
+
+    private void ApplyFind()
+    {
+        _findTimer?.Stop();
+        if (_find == null) return;
+        int keep = ChosenIndex;
+        ShowRows(FsaPickFilter.Matches(_items, _find.Text), keep);
+    }
+
+    /// <summary>Fills the list with these lines of the items (and the note first, "No matches" when none), the
+    /// cursor on <paramref name="select"/> when it is among them, else on the first choice.</summary>
+    private void ShowRows(List<int> matches, int select)
+    {
+        var rows = new List<int>();
+        var lines = new List<string>();
+        if (_note != null) { rows.Add(-1); lines.Add(_note); }
+        foreach (int i in matches) { rows.Add(i); lines.Add(_items[i]); }
+        if (matches.Count == 0 && _items.Count > 0) { rows.Add(-1); lines.Add(NoMatches); }
+        _rows = rows;
+        _list.SetLines(lines);
+        while (_list.Items.Count > lines.Count) _list.Items.RemoveAt(_list.Items.Count - 1);   // (SetLines leaves an emptied list alone)
+        _list.AccessibleName = (_note != null ? _note + " " : "") + $"{_listName}, {matches.Count}";
+        if (lines.Count == 0) return;
+        int at = rows.IndexOf(select >= 0 ? select : int.MinValue);
+        if (at < 0) at = rows.FindIndex(r => r >= 0);
+        if (at < 0) at = lines.Count - 1;   // only "No matches"
+        if (_list.SelectedIndex != at) _list.SelectedIndex = at;
+    }
+
+    /// <summary>For tests: the lines the list shows now.</summary>
+    internal IReadOnlyList<string> ShownLines => _list.Items.Cast<object>().Select(o => o?.ToString() ?? "").ToList();
+
+    /// <summary>For tests: what typing this in the Find box leaves (applied at once, no waiting).</summary>
+    internal void FindNow(string text)
+    {
+        if (_find == null) return;
+        _find.Text = text;
+        ApplyFind();
+    }
+
+    internal bool HasFind => _find != null;
+
+    /// <summary>For tests: the cursor on this shown row.</summary>
+    internal void SelectShownRow(int row) => _list.SelectedIndex = row;
 }
 
 /// <summary>A read-only list of lines with an OK button: news the pilot reads line by line, at their own pace.</summary>

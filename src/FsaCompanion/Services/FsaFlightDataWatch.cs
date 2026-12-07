@@ -160,25 +160,51 @@ public sealed class FsaFlightDataWatch
     }
 
     public const string CommentMarker = "Flight data (FSA Companion):";
+    public const string DelayMarker = "Delay (FSA Companion):";
     public const int MaxListed = 6;
 
-    /// <summary>
-    /// The report comment: the pilot's own text with any earlier flight data block (and the client's "Write your
-    /// comment here..." prompt) taken out, then the block, one event a line, oldest first: "Flight data (FSA
-    /// Companion): bank angle 41 degrees at 2,300 feet, 14:02 UTC; ...". At most <see cref="MaxListed"/> named, then
-    /// how many more. With no events the pilot's text alone.
-    /// </summary>
-    public static string Comment(string current, IReadOnlyList<FsaFlightDataEvent> events)
+    /// <summary>"Delay (FSA Companion): about 25 minutes late. Reason: Weather." — the pilot's answer to the delay
+    /// question, for the report comment; null without a reason.</summary>
+    public static string? DelayLine(string? reason, int? lateMinutes)
     {
-        string own = current ?? "";
-        int at = own.IndexOf(CommentMarker, StringComparison.Ordinal);
-        if (at >= 0) own = own[..at];
-        own = own.Replace("Write your comment here...", "", StringComparison.OrdinalIgnoreCase).Trim();
-        if (events.Count == 0) return own;
-        var named = events.OrderBy(e => e.Utc).Take(MaxListed)
-            .Select(e => $"{e.Words}, {e.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC").ToList();
-        string block = CommentMarker + " " + string.Join("; ", named)
-                       + (events.Count > MaxListed ? $"; and {events.Count - MaxListed} more" : "") + ".";
-        return own.Length > 0 ? own + "\r\n" + block : block;
+        if (string.IsNullOrWhiteSpace(reason)) return null;
+        string late = lateMinutes is int m && m > 0 ? $" about {FsaOnTime.Span(m)} late." : "";
+        return $"{DelayMarker}{late} Reason: {reason.Trim()}.";
+    }
+
+    /// <summary>
+    /// The report comment: the pilot's own text with any earlier FSA Companion blocks (and the client's "Write your
+    /// comment here..." prompt) taken out, then the delay line (when the pilot gave a reason), then the flight data
+    /// block, oldest first: "Flight data (FSA Companion): bank angle 41 degrees at 2,300 feet, 14:02 UTC; ...". At most
+    /// <see cref="MaxListed"/> events named, then how many more. With neither, the pilot's text alone.
+    /// </summary>
+    public static string Comment(string current, IReadOnlyList<FsaFlightDataEvent> events, string? delayLine = null)
+    {
+        // only FSA Companion's own lines go (each from its marker to the end of that line): what the pilot typed
+        // before them AND after them is kept (typing at the end of the box is the natural place with a screen reader)
+        var kept = new List<string>();
+        foreach (string raw in (current ?? "").Replace("\r\n", "\n").Split('\n'))
+        {
+            string line = raw;
+            foreach (string marker in new[] { DelayMarker, CommentMarker })
+            {
+                int at = line.IndexOf(marker, StringComparison.Ordinal);
+                if (at >= 0) line = line[..at];
+            }
+            kept.Add(line.TrimEnd());
+        }
+        string own = string.Join("\r\n", kept.Where(x => x.Trim().Length > 0))
+            .Replace("Write your comment here...", "", StringComparison.OrdinalIgnoreCase).Trim();
+        var parts = new List<string>();
+        if (own.Length > 0) parts.Add(own);
+        if (!string.IsNullOrWhiteSpace(delayLine)) parts.Add(delayLine.Trim());
+        if (events.Count > 0)
+        {
+            var named = events.OrderBy(e => e.Utc).Take(MaxListed)
+                .Select(e => $"{e.Words}, {e.Utc.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC").ToList();
+            parts.Add(CommentMarker + " " + string.Join("; ", named)
+                      + (events.Count > MaxListed ? $"; and {events.Count - MaxListed} more" : "") + ".");
+        }
+        return string.Join("\r\n", parts);
     }
 }

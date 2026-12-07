@@ -104,6 +104,23 @@ While it is minimized, FSA Companion keeps speaking your flight's events and war
 
 If another program already uses one of the global keys, FSA Companion tells you when it starts. You can turn the global keys off on the General tab of Settings.
 
+### Finding a line in a pick list
+
+When FSA Companion asks you to choose from a list in its own window (an aircraft, a flight, a destination) and the list has eight lines or more, the window has a **Find** box.
+
+- The window opens on the list, as before. Arrow to a line and press Enter, or type a letter to jump to the next line that starts with it.
+- Press Shift+Tab once to reach the Find box (or Alt+F). Type part of what you are looking for, for example a registration, an aircraft type or an airport code. A moment after you stop typing, the list holds only the lines that contain it. Several words narrow it further: "320 EGLL" keeps the lines that contain both. Capital letters do not matter.
+- Press Down arrow to go from the Find box into the list. Your screen reader reads the list's name, how many lines are left, and the line you are on. Nothing is spoken while you type.
+- If nothing matches, the list has the single line "No matches". Enter does nothing on that line.
+- Press Escape in the Find box to empty it and get the whole list back. Press Escape again, with the box empty, to cancel the window.
+- Enter in the Find box chooses the line the list is on, which is the first match unless you moved.
+
+### Step numbers in booking questions
+
+Booking often asks several questions one after another, each in its own window: where from, which flight, whether to move, which aircraft, whether to plan it in SimBrief. Each window's title starts with its step, for example "Step 3: Aircraft for BVI123", so if you are interrupted you can tell where you are: your screen reader reads the title when the window opens, and again with its read-title key (NVDA+T in NVDA, Insert+T in JAWS). There is no "of" total, because how many questions follow depends on your answers. A question asked on its own, outside such a chain, has no step number.
+
+Where a rule matters for the questions that follow (a challenge that only counts in one aircraft type, a tour's leg), it is the first line of the next list, above the choices, and your screen reader reads it when that window opens. Arrow up to it to read it again. It is not one of the choices.
+
 ## What you will hear
 
 When FSA Companion starts, it tells you your pilot location on FS Airlines and who leads the airline's standings this week, for example *"Pilot location is East Midlands, EGNX. Congratulations Robin, leading the standings this week!"* If you lead, it congratulates you. The standings are the Airline tab's: most time in the air since Monday. You can turn this off in Settings, General tab.
@@ -767,6 +784,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 - **Say when an ACARS message arrives**: its type only. On by default. See [ACARS messages](#acars-messages).
 - **Play the ACARS chime when a message arrives**. On by default.
 - **ACARS schedule updates in cruise**: at most every 30 minutes (the default), at most every hour, or off. The schedule report on reaching cruise comes either way. See [On time](#on-time).
+- **Quiet on the approach: hold news that can wait**: off, or below 3,000, 5,000 (the default) or 10,000 feet above the ground. On the way down below that height, news that can wait is not spoken: other pilots' flights starting and ending and their reports, airline and competition news, and schedule updates. Penalty warnings, stand news, the FS Airlines client's questions, the touchdown and everything else about your landing are spoken as always, and ACARS messages still arrive in the list at once. When the landing roll is over, or after a go-around, what was held is said in one go: *"3 messages held during the approach: ..."*. It never applies in the climb.
 - **Warn before FS Airlines penalties**.
 - **Speak the flight report after it is uploaded**.
 - **Fix the FS Airlines client's screen reader labels**.
@@ -781,7 +799,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 
 ### General tab
 
-- **Speech output**: your screen reader, or Windows speech.
+- **Speech output**: **Screen reader (NVDA, JAWS and others)** or **Windows speech (used only when no screen reader is running)**. While a screen reader is running, FSA Companion always speaks through it, whichever is chosen; Windows speech is what you hear when none is running.
 - **Use the global hotkeys**: on by default. Below it, choose the **Hotkey modifier keys** (Ctrl+Alt+Shift, Ctrl+Alt, Ctrl+Shift or Alt+Shift) and the **Key that shows this window**, **Key that speaks the status** and **Key that reads ACARS messages** (a letter, a number or F1 to F12). The standard keys are Ctrl+Alt+Shift+A, Ctrl+Alt+Shift+S and Ctrl+Alt+Shift+R, which are least likely to clash with the simulator, MSFS Blind Assist or your screen reader. On some keyboards Ctrl+Alt is the AltGr key, so a Ctrl+Alt hotkey can stop you typing a character. If another program already uses a key you chose, FSA Companion tells you.
 - **Check for a new version when FSA Companion starts**: on by default. The offer lists what is new; **Help, What's new** shows the whole changelog at any time. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.
 - **Speak and show the friendly competition**: places climbed, personal bests, firsts and milestones after a flight, other pilots' reports and landing achievements as their flights come in, and the Monday recap and who passed you at start (each in a window too). On by default: see [The friendly competition](#the-friendly-competition).

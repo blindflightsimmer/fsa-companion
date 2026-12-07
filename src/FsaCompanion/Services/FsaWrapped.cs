@@ -156,7 +156,7 @@ public static class FsaWrapped
         if (landed.Count >= 3)
         {
             int avg = (int)Math.Round(landed.Average(f => Math.Abs(f.LandingVs)));
-            goals.Add(avg > 200 ? new(GoalLanding, (avg - 1) / 50 * 50, "bring") : new(GoalLanding, Math.Max(100, (int)Math.Ceiling(avg / 10.0) * 10), "keep"));
+            goals.Add(avg > 200 ? new(GoalLanding, (avg - 1) / 50 * 50, "bring") : new(GoalLanding, Math.Max(100, (avg / 10 + 1) * 10), "keep"));   // above the average itself: "under" is what is judged
         }
         var before = history.Where(f => f.When is { } w && w < from).ToList();
         int newAirports = Airports(month).Count(a => !Airports(before).Contains(a));

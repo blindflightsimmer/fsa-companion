@@ -252,6 +252,7 @@ public class ScreenReaderAnnouncer : IDisposable
                     {
                         // Log.Debug("Accessibility", "[ScreenReaderAnnouncer] Attempting NVDA Controller speech...");
                         success = nvdaWrapper.Speak(message, false);
+                        if (success) nvdaWrapper.Braille(message);   // a braille display gets it too (failure ignored)
                         // Log.Debug("Accessibility", $"[ScreenReaderAnnouncer] NVDA Controller speech result: {success}");
                     }
 
@@ -311,6 +312,7 @@ public class ScreenReaderAnnouncer : IDisposable
                     {
                         // Log.Debug("Accessibility", "[ScreenReaderAnnouncer] Attempting immediate NVDA Controller speech with interrupt...");
                         success = nvdaWrapper.Speak(message, true); // true = interrupt
+                        if (success) nvdaWrapper.Braille(message);   // a braille display gets it too (failure ignored)
                         // Log.Debug("Accessibility", $"[ScreenReaderAnnouncer] Immediate NVDA Controller speech result: {success}");
                     }
 

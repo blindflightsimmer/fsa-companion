@@ -90,6 +90,11 @@ public class UserSettings
     /// them off. The schedule report on reaching cruise is sent either way.</summary>
     public int ScheduleUpdateMinutes { get; set; } = 30;
 
+    /// <summary>Quiet on the approach: below this height above the ground, on the way down, news that can wait (other
+    /// pilots' flights, airline news, schedule updates, crew-centre messages) is held and said after the landing.
+    /// 0 turns it off.</summary>
+    public int QuietApproachFt { get; set; } = 5000;
+
     /// <summary>Check GitHub for a newer release when FSA Companion starts (one anonymous request).</summary>
     public bool CheckForUpdates { get; set; } = true;
 

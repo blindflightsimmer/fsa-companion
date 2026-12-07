@@ -15,7 +15,8 @@ public class StandPickerTests
 
     private static readonly Airport Field = new("EXXX", "Test", "", "", Lat, Lon0, 200, 0);
 
-    private static VatsimPilot Parked(string cs, double eastM, string type = "", int gs = 0, int alt = 200) =>
+    // an A320 unless a test says otherwise: an aircraft of unknown type is sized as a wide-body (StandFixes2Tests)
+    private static VatsimPilot Parked(string cs, double eastM, string type = "A320", int gs = 0, int alt = 200) =>
         new(cs, Lat, LonAt(eastM), alt, gs, type);
 
     [Fact]
@@ -210,7 +211,7 @@ public class StandPickerTests
             {"general":{"version":3},"pilots":[{"cid":1,"callsign":"QTR53W","latitude":36.4,"longitude":74.8,"altitude":41466,
              "groundspeed":521,"flight_plan":{"aircraft_short":"A388","departure":"OTHH"}},
              {"callsign":"EIN1","latitude":53.42,"longitude":-6.25,"altitude":240,"groundspeed":0,"flight_plan":null}],"prefiles":[]}
-            """);
+            """)!;
         Assert.Equal(2, pilots.Count);
         Assert.Equal(new VatsimPilot("QTR53W", 36.4, 74.8, 41466, 521, "A388"), pilots[0]);
         Assert.Equal("", pilots[1].AircraftType);

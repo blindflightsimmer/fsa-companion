@@ -52,6 +52,11 @@ public static class FsaCompetition
     }
 
     private static string H(double hours) => FsaLeaderboard.Hours(hours);
+
+    /// <summary>"10 minutes behind Robin", "2 hours ahead of Gus": the true gap, and "level with Gus" when it
+    /// rounds to no minutes at all.</summary>
+    private static string Gap(double hours, string word, string pilot) =>
+        (int)Math.Round(Math.Max(0, hours) * 60) == 0 ? $"level with {pilot}" : $"{H(hours)} {word} {pilot}";
     private static string Inv(FormattableString s) => FormattableString.Invariant(s);
 
     private static List<FsaAirlineFlight> InWeek(IEnumerable<FsaAirlineFlight> all, DateTime weekStart) =>
@@ -79,8 +84,8 @@ public static class FsaCompetition
             .Select(p => p.Pilot).ToList();
 
         string gap = ra == 0
-            ? (after.Count > 1 ? $"{H(after[0].Hours - after[1].Hours)} ahead of {after[1].Pilot}" : "")
-            : $"{H(after[ra - 1].Hours - after[ra].Hours + 0.05)} behind {after[ra - 1].Pilot}";
+            ? (after.Count > 1 ? Gap(after[0].Hours - after[1].Hours, "ahead of", after[1].Pilot) : "")
+            : Gap(after[ra - 1].Hours - after[ra].Hours, "behind", after[ra - 1].Pilot);
 
         if (rb < 0)   // the pilot's first flight this week
             return ra == 0
@@ -113,7 +118,7 @@ public static class FsaCompetition
         var passed = standings.Take(me).Where(p => behind.Contains(p.PilotId)).Select(p => p.Pilot).ToList();
         if (passed.Count == 0) return null;
         var ahead = standings[me - 1];
-        return $"{Names(passed)} passed you this week. You are {Ordinal(me + 1)}, {H(ahead.Hours - standings[me].Hours + 0.05)} behind {ahead.Pilot}.";
+        return $"{Names(passed)} passed you this week. You are {Ordinal(me + 1)}, {Gap(ahead.Hours - standings[me].Hours, "behind", ahead.Pilot)}.";
     }
 
     // ------------------------------------------------------------------ the airline's week
@@ -200,12 +205,27 @@ public static class FsaCompetition
         return $"You have flown {weeks} weeks in a row. Fly this week to make it {weeks + 1}.";
     }
 
+    /// <summary>How long before, and after, a flight left the live map its report may have been filed.</summary>
+    public static readonly TimeSpan ReportWindow = TimeSpan.FromMinutes(30);
+
     /// <summary>Whether a filed report is the flight that just left the live map: same pilot and flight number,
-    /// filed no more than 30 minutes before it left (the report is filed first, then the map drops it).</summary>
+    /// filed within <see cref="ReportWindow"/> of it leaving (the report is filed first, then the map drops it; the
+    /// log is looked at for eleven minutes afterwards).</summary>
     public static bool IsReportOf(FsaAirlineFlight r, string pilot, string number, DateTime endedUtc) =>
+        IsReportOf(r, pilot, number, endedUtc, null, null);
+
+    /// <summary>
+    /// As above, and on the same airports when they are given (ICAO codes; null or empty is not checked). Every
+    /// charter shares one flight number, so the number alone would take a pilot's other charter for this one. Give
+    /// <paramref name="arr"/> only for a flight that left the map at its destination: one that ended elsewhere may
+    /// have filed a different arrival.
+    /// </summary>
+    public static bool IsReportOf(FsaAirlineFlight r, string pilot, string number, DateTime endedUtc, string? dep, string? arr) =>
         string.Equals(r.Pilot.Trim(), pilot.Trim(), StringComparison.OrdinalIgnoreCase)
         && string.Equals(r.Number.Trim(), number.Trim(), StringComparison.OrdinalIgnoreCase)
-        && r.When is { } w && w >= endedUtc - TimeSpan.FromMinutes(30);
+        && r.When is { } w && w >= endedUtc - ReportWindow && w <= endedUtc + ReportWindow
+        && (string.IsNullOrWhiteSpace(dep) || Same(r.Dep, dep))
+        && (string.IsNullOrWhiteSpace(arr) || Same(r.Arr, arr));
 
     /// <summary>A landing gentle enough to call "butter" (about 1 in 80 of the airline's landings, measured
     /// 2026-11-29 over 2,000 flights).</summary>
@@ -267,7 +287,9 @@ public static class FsaCompetition
         var byWeek = prev.Where(f => f.When != null).GroupBy(f => WeekKey(f.When!.Value)).ToDictionary(g => g.Key, g => g.Sum(f => f.Hours));
         double thisWeekHours = (byWeek.TryGetValue(thisWeek, out var h) ? h : 0) + mine.Hours;
         var earlier = byWeek.Where(kv => string.CompareOrdinal(kv.Key, thisWeek) < 0).Select(kv => kv.Value).ToList();
-        if (mine.When is { } w && WeekKey(w) == thisWeek && earlier.Count >= 2 && thisWeekHours > earlier.Max())
+        // said by the flight that took the week past the old best, not again by every flight after it
+        if (mine.When is { } w && WeekKey(w) == thisWeek && earlier.Count >= 2 && thisWeekHours > earlier.Max()
+            && thisWeekHours - mine.Hours <= earlier.Max())
             said.Add($"Your best week ever, {H(thisWeekHours)} in the air.");
         return said;
     }

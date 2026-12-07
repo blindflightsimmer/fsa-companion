@@ -51,6 +51,7 @@ public sealed partial class FsAirlinesService
     private readonly List<string> _acarsPending = new();
     private readonly VatsimStandData _acarsVatsim = new();
     private readonly FsaCruiseDetector _cruise = new();
+    private FsaAcarsLog? _cruiseRestoredFor;
     private (string icao, double lat, double lon)? _acarsDestPos;
     private FsaFuelCheck? _acarsFuel;
     private readonly FsaHoldDetector _hold = new();
@@ -105,20 +106,27 @@ public sealed partial class FsAirlinesService
 
     /// <summary>Adds a message (once per kind unless <paramref name="repeat"/>) and saves; with
     /// <paramref name="announce"/>, the chime and "ACARS: {announce}." True when added.</summary>
-    private bool Acars(FsaAcarsMessage? m, string? announce, bool repeat = false)
+    /// <param name="routine">News that can wait: on a quiet approach its announcement is held until after the landing.</param>
+    private bool Acars(FsaAcarsMessage? m, string? announce, bool repeat = false, bool routine = false)
     {
         if (m == null || EnsureAcars() is not { } log) return false;
         if (!log.Add(m, once: !repeat)) return false;
         SaveAcars();
         Log.Info("acars", $"{m.Title} ({m.Lines.Count} lines)");
-        if (announce != null) AcarsNotify(announce);
+        if (announce != null) AcarsNotify(announce, routine);
         StateChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
     /// <summary>The chime and the spoken type, each as the settings say; held while taking off or landing.</summary>
-    private void AcarsNotify(string what)
+    private void AcarsNotify(string what, bool routine = false)
     {
+        if (routine && QuietNow)
+        {
+            _quietHeld.Add($"ACARS: {what}");
+            Log.Info("quiet", $"held until after the landing: ACARS: {what}");
+            return;
+        }
         if (_acarsPivotal && !AcarsPivotalNow)
         {
             // the latch outlived the flight or its frames: stop holding, and say what was held first
@@ -223,6 +231,7 @@ public sealed partial class FsAirlinesService
     {
         // take-off and landing: on the runway above 40 knots, the climb-out below 2,500 feet, or the last 1,500 feet
         // of the approach (vectoring at 2,000 feet is not the landing); over 5 minutes of it is low flying, not that
+        StepQuiet(f);
         bool critical = FsaAcars.TakeoffOrLanding(f.OnGround > 0.5, f.GroundSpeedKts, f.AglFt, f.VerticalSpeedFpm);
         _acarsPivotalSince = critical ? _acarsPivotalSince ?? DateTime.UtcNow : null;
         bool was = _acarsPivotal;
@@ -253,9 +262,22 @@ public sealed partial class FsAirlinesService
             _acarsPlanFetching = true;
             _ = FetchAcarsPlanAsync(b);
         }
+        // after a restart the log read back from acars.json says how far the flight had got: the detector carries on
+        // from there (once per log), and what it finds from now on is kept with the log
+        if (EnsureAcars() is { } kept && !ReferenceEquals(kept, _cruiseRestoredFor))
+        {
+            _cruiseRestoredFor = kept;
+            _cruise.Restore(kept.CruiseReached, kept.CruiseDescending, kept.CruiseFt, kept.CruiseMaxFt, DateTime.UtcNow);
+        }
         if (_cruise.Step(DateTime.UtcNow, f.PressureAltitudeFt, f.OnGround > 0.5, PlannedCruiseFt())) OnCruiseReached();
 
         if (EnsureAcars() is not { } log) return;   // after a restart, reads acars.json back
+        var cs = _cruise.State;
+        if (cs.Reached != log.CruiseReached || cs.Descending != log.CruiseDescending)
+        {
+            (log.CruiseReached, log.CruiseDescending, log.CruiseFt, log.CruiseMaxFt) = cs;
+            SaveAcars();
+        }
         // the departure weather the package could not get (the weather service did not answer): asked for again
         // every 3 minutes, at most 3 times, while still on the ground before take-off
         if (!_acarsDepWxBusy && _acarsDepWxTries < 3 && f.OnGround > 0.5 && _onTime?.Off == null && !_acarsPivotal
@@ -932,7 +954,7 @@ public sealed partial class FsAirlinesService
     /// <summary>Another pilot's report during a flight: a message rather than a long speech. False when no flight.</summary>
     private bool AcarsNews(string line, string? challenge = null) =>
         Guard.FlightActive && Acars(FsaAcars.Report("news", challenge != null ? "Airline news: challenge completed" : "Airline news", SplitSentences(line), DateTime.UtcNow),
-            challenge != null ? $"company message. {challenge.TrimEnd('.')}" : "company message, airline news", repeat: true);
+            challenge != null ? $"company message. {challenge.TrimEnd('.')}" : "company message, airline news", repeat: true, routine: true);
 
     /// <summary>The fuel on board now, kilograms; null without a fresh frame.</summary>
     private double? AcarsFuelKg() =>
@@ -993,6 +1015,24 @@ public sealed partial class FsAirlinesService
         _acars.DelayReason = reason;
         SaveAcars();
         Log.Info("acars", $"delay reason: {reason}");
+        WriteFlightDataComment();   // into the client's report comment, filed with the report
+        // answered after the report was filed (the question came at End flight): the debrief's lines and the on-time
+        // record were made without it, so it is added to both now
+        if (!Guard.FlightActive && FiledOnTime.Count > 0 && !FiledOnTime.Any(x => x.StartsWith("Delay reason you gave", StringComparison.Ordinal)))
+        {
+            FiledOnTime = FiledOnTime.Append($"Delay reason you gave: {reason}.").ToList();
+            try
+            {
+                var record = FsaOnTimeRecord.Load(RecordFile);
+                if (record.Count > 0 && record[0].Reason == null && string.Equals(record[0].Dep, _acars.Dep, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(record[0].Arr, _acars.Arr, StringComparison.OrdinalIgnoreCase))
+                {
+                    record[0] = record[0] with { Reason = reason };
+                    FsaOnTimeRecord.Save(RecordFile, record);
+                }
+            }
+            catch (Exception ex) { Log.Info("ontime", $"delay reason into the record: {ex.Message}"); }
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

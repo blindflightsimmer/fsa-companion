@@ -71,9 +71,19 @@ public sealed class FsaPenaltyGuard
         _taxiFastSince = null; _taxiStage = 0; _overspeedSince = null; _overspeedStage = 0; _highSpeedApproved = false;
         _lowWarned = false; _takeoffUtc = null; _landed = false; _stoppedSince = null; _brakeWarned = false;
         _simRateWarned = false; _minFuelKg = null; _fuelWarned = false; _lastOnGround = null;
+        // the last flight's airports and sim rate limit go: the service sets this flight's once its booking is read,
+        // and until then no "low altitude" is judged against the wrong airports
+        Departure = null; Arrival = null; MaxSimRate = null;
     }
 
     public void EndFlight() => FlightActive = false;
+
+    /// <summary>The simulator is paused: the speed and taxi timers start again from zero when it runs on.</summary>
+    public void Hold() { _taxiFastSince = null; _taxiStage = 0; _overspeedSince = null; _overspeedStage = 0; }
+
+    /// <summary>The flight was already under way when the guard started (the app restarted, or Continue Flight):
+    /// <paramref name="landed"/> when its touchdown is already on record, so the parking brake reminder still comes.</summary>
+    public void Resume(bool landed) { if (landed) _landed = true; }
 
     /// <summary>The pilot pressed the client's High Speed Approved (ATC cleared them above 250 kt below 10,000 ft):
     /// no more speed warnings this flight.</summary>
@@ -84,7 +94,8 @@ public sealed class FsaPenaltyGuard
         var said = new List<string>();
         if (!FlightActive) return said;
 
-        if (_lastOnGround == true && !s.OnGround) _takeoffUtc ??= s.Utc;
+        // airborne on the very first sample (the guard started mid-flight): that flight has taken off
+        if ((_lastOnGround == true || _lastOnGround == null) && !s.OnGround) _takeoffUtc ??= s.Utc;
         if (_lastOnGround == false && s.OnGround && _takeoffUtc != null) _landed = true;
         _lastOnGround = s.OnGround;
 

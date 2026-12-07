@@ -44,15 +44,32 @@ public static class FsaWeight
     /// pounds" for a pilot whose account is set to pounds (the pages follow the account's unit, like the client). The
     /// first number with a weight unit after it; null when there is none, so a figure in an unknown unit is never
     /// taken for kilograms.
+    /// <para>
+    /// The site writes thousands with either separator ("1,222 kg", "1.222 kg"), so a separator with three digits
+    /// after it is a thousands separator. A LAST separator with one or two digits after it can only be a decimal
+    /// point ("102.5 kg" is 102.5, not 1,025; "5,474.8 kg" is 5,474.8).
+    /// </para>
     /// </summary>
     public static double? ParseKg(string? text)
     {
         var m = System.Text.RegularExpressions.Regex.Match(text ?? "", @"(\d[\d.,]*)\s*(kgs?|lbs?|pounds?)\b",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         if (!m.Success) return null;
-        string digits = System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, @"[^\d]", "");
-        if (!double.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out double v)) return null;
+        if (Number(m.Groups[1].Value) is not double v) return null;
         return m.Groups[2].Value.StartsWith("k", StringComparison.OrdinalIgnoreCase) ? v : v / PoundsPerKg;
+    }
+
+    /// <summary>A figure with separators as a number: see <see cref="ParseKg"/> for which separator is a decimal point.</summary>
+    internal static double? Number(string figure)
+    {
+        string t = figure.TrimEnd('.', ',');   // "75 kg." at the end of a sentence
+        int last = t.LastIndexOfAny(new[] { '.', ',' });
+        int after = last < 0 ? 0 : t.Length - last - 1;
+        string whole = last >= 0 && after is 1 or 2 ? t[..last] : t;
+        string fraction = last >= 0 && after is 1 or 2 ? t[(last + 1)..] : "";
+        string digits = System.Text.RegularExpressions.Regex.Replace(whole, @"[^\d]", "");
+        if (digits.Length == 0) digits = "0";
+        return double.TryParse(fraction.Length > 0 ? digits + "." + fraction : digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double v) ? v : null;
     }
 
     public static string Text(double kg, bool pounds) => pounds

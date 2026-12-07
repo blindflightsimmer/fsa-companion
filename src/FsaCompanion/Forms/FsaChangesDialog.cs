@@ -35,7 +35,7 @@ internal sealed class FsaChangesDialog : Form
             CancelButton = cancel;
         }
         else CancelButton = accept;
-        list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; accept.PerformClick(); } };
+        list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; accept.PerformClick(); } };
         layout.Controls.Add(label, 0, 0);
         layout.Controls.Add(list, 0, 1);
         layout.Controls.Add(buttons, 0, 2);

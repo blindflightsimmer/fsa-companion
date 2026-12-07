@@ -29,6 +29,10 @@ public sealed class FsaCallGate
     /// <summary>How long FS Airlines refuses to be asked again after it refused the key.</summary>
     public static readonly TimeSpan BlockFor = TimeSpan.FromMinutes(30);
 
+    /// <summary>After a call got no answer (HTTP error, timeout, no connection) the same call is not sent again for
+    /// this long: what is kept is answered instead (else the failure itself), so repeated failures cannot burst.</summary>
+    public static readonly TimeSpan BackOffFor = TimeSpan.FromMinutes(2);
+
     /// <summary>A fresh read still takes an answer this young (a second F5, two Refresh buttons at once).</summary>
     public static readonly TimeSpan FreshEnough = TimeSpan.FromSeconds(20);
 
@@ -36,7 +40,8 @@ public sealed class FsaCallGate
     private readonly Func<DateTime> _now;
     private readonly string? _folder;
     private readonly Dictionary<string, Entry> _kept = new();
-    private readonly Dictionary<string, (int count, Task<Answer> task)> _inFlight = new();
+    private readonly Dictionary<string, (int count, Task<Answer> task, object token)> _inFlight = new();
+    private readonly Dictionary<string, (DateTime until, Answer failure)> _backOff = new();
     private readonly object _lock = new();
     private static readonly AsyncLocal<bool> FreshScope = new();
     private DateTime _blockedUntil;
@@ -198,11 +203,19 @@ public sealed class FsaCallGate
                 if (IsBlocked) return Slice(e, count);   // refused for now: what was kept, however old
             }
             else if (IsBlocked) return new Answer("DEVELOPER RATE LIMIT EXCEEDED", null, null);
+            // no answer a moment ago: not asked again yet; what is kept, however old, else that failure
+            if (_backOff.TryGetValue(key, out var b))
+            {
+                if (_now() < b.until) return e != null ? Slice(e, count) : b.failure;
+                _backOff.Remove(key);
+            }
             if (_inFlight.TryGetValue(key, out var f) && (count < 0 || f.count < 0 || f.count >= count)) shared = f.task;
             else
             {
-                shared = FetchAsync(function, args, key, count);
-                _inFlight[key] = (count, shared);
+                // (a larger request replaces a smaller one still on its way: each removes only its own registration)
+                var token = new object();
+                shared = FetchAsync(function, args, key, count, token);
+                _inFlight[key] = (count, shared, token);
             }
         }
         var a = await shared.ConfigureAwait(false);
@@ -210,7 +223,7 @@ public sealed class FsaCallGate
         lock (_lock) { var e = Get(key); return e != null && Covers(e, count) && a.Status == e.Status ? Slice(e, count) : a; }
     }
 
-    private async Task<Answer> FetchAsync(string function, IDictionary<string, string> args, string key, int count)
+    private async Task<Answer> FetchAsync(string function, IDictionary<string, string> args, string key, int count, object token)
     {
         // never finish inside the caller's lock: the request is registered as in flight only after this returns
         await Task.Yield();
@@ -224,15 +237,29 @@ public sealed class FsaCallGate
                 // (not kept when the function was forgotten while this was on its way: it describes the time before)
                 if (a.Error == null && a.Status is "SUCCESS" or "NOT FOUND")
                 {
+                    _backOff.Remove(key);
                     if (_generation.GetValueOrDefault(function) == generation)
                         Put(key, new Entry(a.Status, a.DataJson ?? "null", count, _now()));
                 }
-                else if (IsRateLimit(a.Status) && Get(key) is { } old)
-                    return Slice(old, count);
+                else if (IsRateLimit(a.Status))
+                {
+                    if (Get(key) is { } old) return Slice(old, count);
+                }
+                else if (a.Error != null)
+                {
+                    // no answer (HTTP error, timeout, no connection): what was kept, however old, and a pause
+                    // before this call is sent again
+                    _backOff[key] = (_now() + BackOffFor, a);
+                    if (Get(key) is { } old) return Slice(old, count);
+                }
             }
             return a;
         }
-        finally { lock (_lock) _inFlight.Remove(key); }
+        finally
+        {
+            lock (_lock)
+                if (_inFlight.TryGetValue(key, out var mine) && ReferenceEquals(mine.token, token)) _inFlight.Remove(key);
+        }
     }
 
     private async Task<Answer> SendAsync(string function, IDictionary<string, string> args)
@@ -339,6 +366,7 @@ public sealed class FsaCallGate
         lock (_lock)
         {
             _kept.Clear();
+            _backOff.Clear();
             if (_folder != null && Directory.Exists(_folder))
                 foreach (var file in Directory.EnumerateFiles(_folder, "*.json"))
                     try { File.Delete(file); } catch (IOException) { }

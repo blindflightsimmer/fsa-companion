@@ -139,7 +139,7 @@ public sealed partial class FsAirlinesService : IDisposable
         Live = new FsaLiveTracker(() => Credentials().vaId, airports,
             () => Pilot is { } p ? $"{p.Name} {p.Surname}".Trim() : null,
             () => Booked is { IsCharter: false } b ? b.Number : null,
-            Say, () => Enabled && S.SpeakLiveFlightNotices,
+            SayRoutine, () => Enabled && S.SpeakLiveFlightNotices,
             // the airline's own page (signed in, never the API); only once the pilot is known, since the page needs their id
             async () => HasLogin && Pilot is { } p ? (await Web.GetAirlinePageAsync(Credentials().vaId, p.PilotId, WebSignIn)).html : null);
         // the fleet and the airline's log change only when a flight starts or ends, which the Flight Monitor sees for
@@ -255,12 +255,20 @@ public sealed partial class FsAirlinesService : IDisposable
             if (_awaitedReports.Any(a => now - a.endedUtc >= late))
                 Api.Gate.ExpireKey("getFlightReports", FsaApiClient.AirlineLogArgs);
             var log = await Api.GetAirlineFlightsAsync(FsaApiClient.AirlineLogCount);
-            if (!log.Ok || log.Data == null) { Log.Info("fsairlines", $"other pilots' reports: {log.Explain()}"); return; }
+            if (!log.Ok || log.Data == null)
+            {
+                Log.Info("fsairlines", $"other pilots' reports: {log.Explain()}");
+                // a flight past its last check is let go here too: left waiting, this method re-ran every 30 seconds
+                // for as long as the read kept failing, each run a real call on the airline's shared key
+                int gone = _awaitedReports.RemoveAll(a => now - a.endedUtc >= late);
+                if (gone > 0) Log.Info("fsairlines", $"other pilots' reports: {gone} flight(s) given up on, the airline log could not be read");
+                return;
+            }
             foreach (var a in _awaitedReports.ToList())
             {
                 // never a report already said: every charter shares one flight number, so a pilot's earlier
                 // report would otherwise be read out again as this flight's
-                var report = log.Data.FirstOrDefault(r => FsaCompetition.IsReportOf(r, a.flight.Pilot, a.flight.Number, a.endedUtc)
+                var report = log.Data.FirstOrDefault(r => FsaCompetition.IsReportOf(r, a.flight.Pilot, a.flight.Number, a.endedUtc, IcaoOrNull(a.flight.From), FsaLiveFlights.Landed(a.flight) ? IcaoOrNull(a.flight.To) : null)
                                                           && !_saidOtherReports.Contains(OtherReportKey(r)));
                 if (report != null)
                 {
@@ -280,7 +288,7 @@ public sealed partial class FsAirlinesService : IDisposable
                     // completed challenge is said in its own words either way
                     if (Enabled && S.SpeakCompetitionNews)
                     {
-                        if (!AcarsNews(challenge == null ? line : $"{line} {challenge}", challenge)) Say(challenge == null ? line : $"{line} {challenge}");
+                        if (!AcarsNews(challenge == null ? line : $"{line} {challenge}", challenge)) SayRoutine(challenge == null ? line : $"{line} {challenge}");
                     }
                 }
                 else if (now - a.endedUtc >= late)
@@ -407,6 +415,10 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private void Say(string text) => _announcer.AnnounceWithQueue(text);
 
+    /// <summary>The text when it is an ICAO code (four letters or digits), else null: the live map's airports are only
+    /// compared with a report's when they are codes, not names.</summary>
+    private static string? IcaoOrNull(string? s) => s is { Length: 4 } && s.All(char.IsLetterOrDigit) ? s : null;
+
     /// <summary>How long stand news waits before it is spoken (<see cref="SayAfterListsSettle"/>).</summary>
     public const int StandSpeechDelayMs = 2500;
 
@@ -507,6 +519,9 @@ public sealed partial class FsAirlinesService : IDisposable
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
             StepOnTime();
+            // the report comment is kept up from here as well as from the sim frames: with the simulator paused or
+            // its link down there are no frames, and the lines must still be in the box at End flight
+            if (Guard.FlightActive && (DateTime.UtcNow - _flightDataCheckedUtc).TotalSeconds >= 30) WriteFlightDataComment();
         }
         catch (Exception ex) { Log.Warn("fsairlines", $"tick: {ex.Message}"); }
         finally { _tickBusy = false; }
@@ -563,7 +578,15 @@ public sealed partial class FsAirlinesService : IDisposable
             var penaltiesBefore = _logPenalties.ToList();
             int? touchdownBefore = _touchdownFpm;
             var soFar = FsaLogParser.FlightSoFar(await Task.Run(() => FsaLogWatcher.ReadHistory(path, offset)));
-            if (soFar == null || !HasLogin) return;
+            if (soFar == null)
+            {
+                // the log's last flight is over (report, abort or reset) and none has started since: the client's
+                // later "Boarding" lines must not start one here either (the flag lives in memory only, and a
+                // restart of FSA Companion after an abort used to forget it and start a flight that did not exist)
+                if (!Guard.FlightActive) _endedWithoutReport = true;
+                return;
+            }
+            if (!HasLogin) return;
             // a kept answer made after Fly! already says the flight is in progress, and costs nothing (a restart
             // mid-flight, an update, used to read it again every time); only one that says otherwise, possibly kept
             // from before Fly!, is checked with FS Airlines
@@ -589,6 +612,8 @@ public sealed partial class FsAirlinesService : IDisposable
             }
             // (a live line that started the flight a moment earlier does not make the earlier log any less true)
             _touchdownFpm = liveTouchdown ?? _touchdownFpm ?? soFar.TouchdownFpm;
+            // already landed: the guard did not see the landing itself, and its parking brake reminder needs it
+            Guard.Resume(landed: _touchdownFpm != null);
             foreach (var p in soFar.Penalties)
             {
                 if (!_logPenalties.Contains(p, StringComparer.OrdinalIgnoreCase)) _logPenalties.Add(p);
@@ -650,7 +675,7 @@ public sealed partial class FsAirlinesService : IDisposable
         if (ids.Contains(19) && !_lastControlIds.Contains(19)) Say("An FS Airlines client update is available.");
         bool commentBoxNew = ids.Contains(FsaClientCommentId) && !_lastControlIds.Contains(FsaClientCommentId);
         _lastControlIds = ids;
-        if (commentBoxNew) WriteFlightDataComment();
+        if (commentBoxNew) WriteFlightDataComment(boxNew: true);
         WantPageRead();   // another page
         if (S.FsAirlinesFixClientLabels) _ = Task.Run(RelabelStatic);
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -801,7 +826,15 @@ public sealed partial class FsAirlinesService : IDisposable
                     if (e.Text is not ("Take-off" or "Climb" or "Cruise" or "Descent")) break;
                     _endedWithoutReport = false;
                 }
-                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks")) { Guard.StartFlight(); ResetFlightRecord(); StartGuard(); Recorder.Resume(); }
+                if (!Guard.FlightActive && e.Text is not ("Landed" or "On blocks"))
+                {
+                    Guard.StartFlight();
+                    _penaltiesSpoken.Clear();   // the last flight's: the same penalty on this one is said
+                    ResetFlightRecord();
+                    StartGuard();
+                    Recorder.Resume();
+                    _ = LoadBookedFlightForGuardAsync();   // StartFlight forgets the last flight's airports
+                }
                 // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
                 if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
                 OnTimePhase(e.Text);
@@ -831,6 +864,13 @@ public sealed partial class FsAirlinesService : IDisposable
                 OnTimeBlocksFallback();
                 ClearAborted();
                 _reportUploadFailed = false;
+                // a never-submit rule still waiting when the report went up anyway: it must not press Exit on the
+                // idle client afterwards
+                if (PolicyExit.Active)
+                {
+                    Log.Warn("fsairlines", $"policy exit: the report was uploaded while the rule was still waiting ({PolicyExit.Reason})");
+                    PolicyExit.Reset();
+                }
                 Guard.EndFlight();
                 Recorder.Finish();
                 FiledTouchdownFpm = _touchdownFpm;
@@ -873,6 +913,9 @@ public sealed partial class FsAirlinesService : IDisposable
                 ApplyPolicyPenalties(new[] { "Exceeded maximum landing weight" });
                 break;
             case FsaLogEventKind.FlightAborted:
+                // the client can write two abort lines for one abort (its reason, then "Aborting flight in
+                // progress"): the second finds no flight and is not said again
+                if (_endedWithoutReport && !Guard.FlightActive) { _abortBoxSpoken = false; break; }
                 Guard.EndFlight();
                 Recorder.Stop();
                 EndedWithoutReport();
@@ -960,12 +1003,17 @@ public sealed partial class FsAirlinesService : IDisposable
         if (Recorder.Recording) Recorder.Add(FlightSample.From(d, _lastFrameUtc));
         if (Enabled && Guard.FlightActive && Booked is { } booked)
         {
+            if (Guard.Departure != null) SyncGuardArrival(booked);   // once the guard has this flight's airports
             Stands.OnFrame(d, booked, CurrentDestination(booked));
             StepAcars(d, booked, CurrentDestination(booked));
             StepFlightData(d, booked);
             WatchDestinationWeather(d, booked);
         }
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
+        // paused: frames keep arriving with the frozen speed, and the speed and taxi warnings counted on by the wall
+        // clock ("Slow below 260 knots now" in a paused descent). A speed with a position that has not moved for
+        // 3 seconds is a frozen picture: the timers are held and start again when the aircraft moves.
+        if (d.GroundSpeedKts > 5 && (DateTime.UtcNow - _lastMovedUtc).TotalSeconds > 3) { Guard.Hold(); return; }
         var sample = new FsaSample(DateTime.UtcNow, d.OnGround > 0.5, d.GroundSpeedKts, d.IasKts, d.IndicatedAltitudeFt, d.AglFt,
             d.ParkingBrake > 0.5, d.SimRate, d.Latitude, d.Longitude, d.FuelLbs * 0.45359237);
         foreach (var said in Guard.Process(sample))
@@ -2072,16 +2120,33 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private async Task LoadBookedFlightForGuardAsync()
     {
-        if (!HasLogin) return;
-        var r = await LoadBookedFlightAsync();
-        if (!r.Ok || r.Data is not { } b) return;
-        var db = _airports();
-        var dep = db?.GetAirport(b.Dep);
-        var arr = db?.GetAirport(b.Arr);
-        Guard.Departure = dep != null ? (dep.Latitude, dep.Longitude) : null;
+        try
+        {
+            if (!HasLogin) return;
+            var r = await LoadBookedFlightAsync();
+            if (!r.Ok || r.Data is not { } b) return;
+            var db = _airports();
+            var dep = db?.GetAirport(b.Dep);
+            Guard.Departure = dep != null ? (dep.Latitude, dep.Longitude) : null;
+            _guardArrivalIcao = null;
+            SyncGuardArrival(b);
+            Guard.MaxSimRate = b.Route?.SimRate > 0 ? b.Route.SimRate : null;
+            if (b.Arr.Length > 0) FlightDestinationKnown?.Invoke(b.Arr);
+        }
+        catch (Exception ex) { Log.Warn("fsairlines", $"booked flight for the guard: {ex.Message}"); }
+    }
+
+    private string? _guardArrivalIcao;
+
+    /// <summary>The guard's arrival airport follows the flight's destination: on a diversion the alternate, so its
+    /// short final is not "low altitude away from the airports".</summary>
+    private void SyncGuardArrival(FsaBookedFlight b)
+    {
+        string dest = CurrentDestination(b);
+        if (string.Equals(dest, _guardArrivalIcao, StringComparison.OrdinalIgnoreCase)) return;
+        _guardArrivalIcao = dest;
+        var arr = _airports()?.GetAirport(dest);
         Guard.Arrival = arr != null ? (arr.Latitude, arr.Longitude) : null;
-        Guard.MaxSimRate = b.Route?.SimRate > 0 ? b.Route.SimRate : null;
-        if (b.Arr.Length > 0) FlightDestinationKnown?.Invoke(b.Arr);
     }
 
     /// <summary>An airport's METAR: the public weather service first (no allowance), FS Airlines only when it has none.</summary>
@@ -2176,12 +2241,16 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private async Task SpeakLatestReportAsync()
     {
-        if (!HasLogin) return;
-        await Task.Delay(5000);
-        if (await NewestReportAsync() is not { } newest) return;
-        var detail = await Api.GetReportDetailAsync(newest.Id);
-        if (!detail.Ok || detail.Data is not { } d) return;
-        Say(DescribeReportBrief(d));
+        try
+        {
+            if (!HasLogin) return;
+            await Task.Delay(5000);
+            if (await NewestReportAsync() is not { } newest) return;
+            var detail = await Api.GetReportDetailAsync(newest.Id);
+            if (!detail.Ok || detail.Data is not { } d) { Log.Info("fsairlines", $"the filed report could not be read: {detail.Explain()}"); return; }
+            Say(DescribeReportBrief(d));
+        }
+        catch (Exception ex) { Log.Warn("fsairlines", $"the filed report could not be read: {ex.Message}"); }
     }
 
     private int _reportIdBeforeUpload;
@@ -2328,7 +2397,9 @@ public sealed partial class FsAirlinesService : IDisposable
         var login = await EnsureLoginAsync();
         if (!login.Ok) return (false, login.Explain());
         var r = await Web.InsertRouteAsync(Credentials().vaId, Pilot!.PilotId, route, WebSignIn);
-        if (r.added) { _routesAt = DateTime.MinValue; _routeFormChecked = false; Api.Gate.Forget("getRouteList"); }   // the schedule and the next suggested number changed
+        // the schedule and the next suggested number changed; also when FS Airlines never answered the second step
+        // (the route may be there: the schedule is read again so the pilot can check before trying again)
+        if (r.added || FsaRouteInsertParser.IsUncertain(r.message)) { _routesAt = DateTime.MinValue; _routeFormChecked = false; Api.Gate.Forget("getRouteList"); }
         Log.Info("fsairlines", $"route insert {route.Number} {route.Dep}-{route.Arr}: {(r.added ? "added" : r.message)}");
         return r;
     }

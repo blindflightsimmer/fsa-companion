@@ -24,7 +24,8 @@ public class FsaFlyNextTests
 
     private static FsaAirlineFlight F(int id, int pilot, string name, string dep, string arr, int daysAgo, string type = "B752",
         int acId = 0, double earned = 500_000, int vs = -150, int dep0 = 1000, int arr0 = 1200, double dist = 600) =>
-        new(id, pilot, name, "BVI0001", dep, arr, Now.AddDays(-daysAgo), type, 2, dist, 150, 0, 0, 1000, earned, 100, vs)
+        // time in the air a little under the block time, as on a real flight (never more than the 2 hours it was)
+        new(id, pilot, name, "BVI0001", dep, arr, Now.AddDays(-daysAgo), type, Math.Min(2, ((arr0 / 100 * 60 + arr0 % 100) - (dep0 / 100 * 60 + dep0 % 100)) * 0.9 / 60), dist, 150, 0, 0, 1000, earned, 100, vs)
         { AircraftId = acId, DepTime = dep0, ArrTime = arr0 };
 
     private static FlyNextInput Input(IReadOnlyList<FsaRoute>? routes = null, IReadOnlyList<FsaAircraft>? fleet = null,

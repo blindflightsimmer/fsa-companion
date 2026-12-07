@@ -143,7 +143,9 @@ public static class FsaFlyNext
         var booked = new HashSet<string>(x.BookedNow ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var herePos = x.Position?.Invoke(here);
         var parked = x.Fleet.Where(a => a.FreeForBooking && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var r in x.Routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && r.State == 0
+        // training flights (flight type 1) are for a pilot still in training only
+        bool training = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank).NeedsTraining;
+        foreach (var r in x.Routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && r.State == 0 && (training || r.FlightType != 1)
                                               && (r.Days.Length == 0 || r.Days.Contains(today)) && !booked.Contains(r.Number)))
         {
             if (x.RealWorld(r.Dep, r.Arr) is not { } w) continue;
@@ -256,6 +258,9 @@ public static class FsaFlyNext
 
         var routes = x.Routes.Where(r => r.State == 0 && (r.Days.Length == 0 || r.Days.Contains(today)) && !booked.Contains(r.Number)
                                          && !r.Dep.Equals(r.Arr, StringComparison.OrdinalIgnoreCase)).ToList();
+        // a pilot who has finished training is not offered the training flights (flight type 1) again
+        var progress = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank);
+        if (!progress.NeedsTraining) routes = routes.Where(r => r.FlightType != 1).ToList();
         // only aircraft free to book (the website's export says; the API's list does not, and counts as free)
         var fleet = x.Fleet.Where(a => a.FreeForBooking).ToList();
         var byAirport = fleet.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
@@ -288,7 +293,7 @@ public static class FsaFlyNext
         var hardAirports = x.AirlineLog.Where(f => f.LandingVs != 0).GroupBy(f => f.Arr.ToUpperInvariant())
             .Where(g => g.Count() >= LandingMinFlights).Select(g => (icao: g.Key, avg: g.Average(f => Math.Abs(f.LandingVs)), n: g.Count()))
             .Where(a => a.avg >= HardLandingFpm).ToDictionary(a => a.icao);
-        var records = x.AirlineLog.Where(f => f.BlockMinutes > 0).GroupBy(f => Key(f.Dep, f.Arr)).Where(g => g.Count() >= RaceMinFlights)
+        var records = x.AirlineLog.Where(FlightRace.Raceable).GroupBy(f => Key(f.Dep, f.Arr)).Where(g => g.Count() >= RaceMinFlights)
             .ToDictionary(g => g.Key, g => (best: g.MinBy(f => f.BlockMinutes)!, n: g.Count()));
         int myPilotId = x.MyHistory.FirstOrDefault()?.PilotId ?? 0;
 
@@ -322,7 +327,6 @@ public static class FsaFlyNext
             .Select(r => (r, a: AircraftFor(r))).Where(p => p.a != null).Select(p => (p.r, a: p.a!)).ToList();
 
         // ---- a pilot in training: the training flights and nothing else, the way back first ----
-        var progress = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank);
         if (progress.NeedsTraining)
         {
             foreach (var c in FsaTraining.Choices(routes, fleet, here, progress.LastTraining).Where(c => c.Aircraft != null))

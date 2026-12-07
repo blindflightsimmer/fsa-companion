@@ -175,6 +175,9 @@ public sealed class SimConnectManager : IDisposable
         catch (Exception ex)
         {
             Log.Warn("SimConnect", $"setup failed: {ex.Message}");
+            // left half set up, the connection was never retried (no sim figures for the rest of the session):
+            // dropped here, so the next tick connects again
+            Disconnect("setup failed");
         }
     }
 

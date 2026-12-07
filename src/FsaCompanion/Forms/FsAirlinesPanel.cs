@@ -16,6 +16,8 @@ public class FsAirlinesPanel : UserControl
     private readonly CheckBox _schedule = new() { Text = "Say when an ACARS message arrives (its type only, for example \"ACARS: landing data received\"; the messages are in the In flight view's ACARS list)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly ComboBox _scheduleUpdates = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, AccessibleName = "ACARS schedule updates in cruise" };
     private static readonly int[] ScheduleChoices = { 30, 60, 0 };
+    private readonly ComboBox _quietApproach = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, AccessibleName = "Quiet on the approach: hold news that can wait" };
+    private static readonly int[] QuietChoices = { 0, 3000, 5000, 10000 };
     private readonly CheckBox _guard = new() { Text = "Warn before FS Airlines penalties (taxi speed, 250 knots below 10,000 feet, low altitude, sim rate, parking brake)", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _report = new() { Text = "Speak the flight report after it is uploaded", AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly CheckBox _labels = new() { Text = "Fix the FS Airlines client's screen reader labels", AutoSize = true, FlatStyle = FlatStyle.System };
@@ -37,6 +39,8 @@ public class FsAirlinesPanel : UserControl
     private readonly Button _test = new() { Text = "&Test connection and sign-in", AutoSize = true };
     private readonly TextBox _status = new() { Width = 520, ReadOnly = true, AccessibleName = "Connection status", Text = "Not tested." };
     private string _storedPassword = "";
+    /// <summary>What the password box shows for a saved password that has not been touched: never a password itself.</summary>
+    internal const string PasswordPlaceholder = "        ";
     private bool _passwordEdited;
 
     public FsAirlinesPanel()
@@ -56,6 +60,9 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(L("ACARS schedule updates in cruise (the schedule report on reaching cruise comes either way):"));
         _scheduleUpdates.Items.AddRange(new object[] { "At most every 30 minutes", "At most every hour", "Off" });
         flow.Controls.Add(_scheduleUpdates);
+        flow.Controls.Add(new Label { Text = "Quiet on the approach: hold news that can wait", AutoSize = true });
+        _quietApproach.Items.AddRange(new object[] { "Off", "Below 3,000 feet", "Below 5,000 feet", "Below 10,000 feet" });
+        flow.Controls.Add(_quietApproach);
         flow.Controls.Add(_guard);
         flow.Controls.Add(_report);
         flow.Controls.Add(_labels);
@@ -86,7 +93,34 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(_status);
         Controls.Add(flow);
 
-        _password.TextChanged += (_, _) => _passwordEdited = true;
+        _password.TextChanged += (_, _) =>
+        {
+            // the first change made on top of the placeholder by another way than a key (Paste from the context menu):
+            // the placeholder's spaces come out of what was put in
+            if (!_passwordEdited && _password.Text.Length > PasswordPlaceholder.Length && _password.Text.Contains(PasswordPlaceholder)
+                && !string.IsNullOrEmpty(_storedPassword))
+            {
+                _passwordEdited = true;
+                string typed = _password.Text.Remove(_password.Text.IndexOf(PasswordPlaceholder, StringComparison.Ordinal), PasswordPlaceholder.Length);
+                _password.Text = typed;
+                _password.SelectionStart = typed.Length;
+                return;
+            }
+            _passwordEdited = true;
+        };
+        // a saved password shows as a placeholder (spaces behind the password dots). The first key typed replaces
+        // ALL of it, wherever the cursor is: typed after or between the spaces, they used to be saved as part of
+        // the password
+        _password.KeyPress += (_, e) =>
+        {
+            if (_passwordEdited || _password.Text != PasswordPlaceholder) return;
+            if (!char.IsControl(e.KeyChar) || e.KeyChar == '\b') _password.Clear();   // (sets _passwordEdited)
+        };
+        _password.KeyDown += (_, e) =>
+        {
+            bool paste = e.Control && e.KeyCode == Keys.V || e.Shift && e.KeyCode == Keys.Insert;
+            if ((e.KeyCode == Keys.Delete || paste) && !_passwordEdited && _password.Text == PasswordPlaceholder) _password.Clear();
+        };
         _test.Click += async (_, _) => await TestAsync();
     }
 
@@ -97,6 +131,8 @@ public class FsAirlinesPanel : UserControl
         _acarsSound.Checked = s.AcarsSound;
         int sched = Array.IndexOf(ScheduleChoices, s.ScheduleUpdateMinutes);
         _scheduleUpdates.SelectedIndex = sched >= 0 ? sched : 0;
+        int quiet = Array.IndexOf(QuietChoices, s.QuietApproachFt);
+        _quietApproach.SelectedIndex = quiet >= 0 ? quiet : 2;
         _guard.Checked = s.FsAirlinesPenaltyGuard;
         _report.Checked = s.FsAirlinesSpeakReport;
         _labels.Checked = s.FsAirlinesFixClientLabels;
@@ -120,7 +156,7 @@ public class FsAirlinesPanel : UserControl
         _user.Text = s.FsAirlinesUsername;
         _simbrief.Text = s.SimBriefUsername;
         _storedPassword = s.FsAirlinesPasswordProtected;
-        _password.Text = string.IsNullOrEmpty(_storedPassword) ? "" : "        ";
+        _password.Text = string.IsNullOrEmpty(_storedPassword) ? "" : PasswordPlaceholder;
         _passwordEdited = false;
     }
 
@@ -142,6 +178,7 @@ public class FsAirlinesPanel : UserControl
         s.SpeakAcars = _schedule.Checked;
         s.AcarsSound = _acarsSound.Checked;
         s.ScheduleUpdateMinutes = ScheduleChoices[Math.Max(0, _scheduleUpdates.SelectedIndex)];
+        s.QuietApproachFt = QuietChoices[Math.Max(0, _quietApproach.SelectedIndex)];
         s.FsAirlinesPenaltyGuard = _guard.Checked;
         s.FsAirlinesSpeakReport = _report.Checked;
         s.FsAirlinesFixClientLabels = _labels.Checked;
@@ -162,7 +199,8 @@ public class FsAirlinesPanel : UserControl
     }
 
     private string PasswordToStore() =>
-        !_passwordEdited ? _storedPassword : _password.Text.Length == 0 ? "" : FsaSecret.Protect(_password.Text);
+        !_passwordEdited || _password.Text == PasswordPlaceholder ? _storedPassword   // the placeholder is never saved
+        : _password.Text.Length == 0 ? "" : FsaSecret.Protect(_password.Text);
 
     /// <summary>One airline call with the entered key, then a sign-in if a username is given. Uses the values in
     /// the boxes (not yet saved).</summary>
@@ -182,7 +220,7 @@ public class FsAirlinesPanel : UserControl
             string msg = $"Connected to {airline.Data}.";
             if (_user.Text.Trim().Length > 0)
             {
-                string pw = _passwordEdited ? _password.Text : FsaSecret.Unprotect(_storedPassword);
+                string pw = _passwordEdited && _password.Text != PasswordPlaceholder ? _password.Text : FsaSecret.Unprotect(_storedPassword);
                 var login = await api.LoginAsync(_user.Text.Trim(), pw);
                 msg += login.Ok && login.Data != null && (login.Data.VaId <= 0 || login.Data.VaId == va)
                     ? $" Signed in as {login.Data.Name} {login.Data.Surname}, {login.Data.Rank}, at {login.Data.Location}."

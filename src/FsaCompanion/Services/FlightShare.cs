@@ -16,12 +16,15 @@ public static class FlightShare
         {
             $"✈️ {r.Number}: {Name(r.Dep)} to {Name(r.Arr)} ({r.Dep}-{r.Arr})",
             $"🛩️ {FsaLiveTracker.ShortTypeName(r.AircraftType)}, {r.Distance:N0} nm" +
-                (r.BlockMinutes > 0 ? $", {FlightDebrief.Duration(r.BlockMinutes * 60)}" : ""),
+                // a block time that wrapped past 24 hours (FlightRace.Raceable) is not this flight's length
+                (FlightRace.Raceable(r) ? $", {FlightDebrief.Duration(r.BlockMinutes * 60)}" : ""),
         };
+        // a debrief that could not judge the landing (not recorded, no rate filed) is not quoted as a score
+        bool judged = debrief is { LandingJudged: true };
         if (r.LandingVs != 0)
             l.Add($"🛬 Landed at {Math.Abs(r.LandingVs)} fpm ({FlightDebrief.LandingWord(Math.Abs(r.LandingVs))})" +
-                  (debrief != null ? $", debrief {debrief.Score}/100 {debrief.Verdict.ToLowerInvariant()}" : ""));
-        else if (debrief != null) l.Add($"🛬 Debrief {debrief.Score}/100 {debrief.Verdict.ToLowerInvariant()}");
+                  (judged ? $", debrief {debrief!.Score}/100 {debrief.Verdict.ToLowerInvariant()}" : ""));
+        else if (judged) l.Add($"🛬 Debrief {debrief!.Score}/100 {debrief.Verdict.ToLowerInvariant()}");
         if (r.Rating > 0) l.Add($"⭐ Rating {r.Rating.ToString("0.#", CultureInfo.InvariantCulture)}%");
         if (r.Passengers > 0) l.Add($"👥 {r.Passengers} passengers");
         if (r.Earned > 0) l.Add($"💰 {Math.Round(r.Earned):N0} v$ for the airline");

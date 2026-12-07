@@ -385,6 +385,7 @@ public sealed partial class FsAirlinesForm
     {
         if (SelectedTour() is not { } chosen) { SayResult("Choose a tour first."); return; }
         if (!BookingOpen()) return;
+        using var chain = BeginChain();
         // progress first: a leg flown since the tab was loaded must not be offered again
         var late = await AfterFlightForToursAsync(refreshList: false);
         if (late.Count > 0) _announcer.AnnounceWithQueue(string.Join(" ", late));
@@ -424,7 +425,8 @@ public sealed partial class FsAirlinesForm
             lead += $"This tour counts only in the {FsaTours.TypeWords(t.Types)}. ";
         }
         if (t.Cargo) lead += "A cargo tour: load packages for the flight if there are any. ";
-        _announcer.AnnounceWithQueue(lead + $"Leg {leg + 1} of {t.Legs}: {AirportLabel(dep)} to {AirportLabel(arr)}.");
+        // in the next dialog (its first line, and read as it opens), not spoken: a dialog opening cut the sentence off
+        NoteForNextDialog(lead + $"Leg {leg + 1} of {t.Legs}: {AirportLabel(dep)} to {AirportLabel(arr)}.");
         await FlyBetweenAsync(dep, arr, $"{t.Name}, leg {leg + 1} of {t.Legs}", prefer);
         if (!IsDisposed && _tabs.SelectedIndex == ToursTab) ApplyTourFilter(keepId: t.Id);
     }
@@ -449,7 +451,7 @@ public sealed partial class FsAirlinesForm
             string text = $"{waiting.Pilot} last flew {registration} {when}, on leg {p.LegsDone} of {waiting.Tour.Legs} of the {waiting.Tour.Name} tour, " +
                           $"and may be coming back for it: their next flight is {AirportLabel(nd)} to {AirportLabel(na)}.\n\n{verb} {registration} anyway?";
             Log.Info("tours", $"aircraft {registration} may be waiting for {waiting.Pilot} ({waiting.Tour.Id})");
-            return MessageBox.Show(this, text, "Tours", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return MessageBox.Show(this, text, Step($"{verb} {registration} anyway?", "Tours"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
         catch (Exception ex) { Log.Warn("tours", ex.Message); return true; }
     }

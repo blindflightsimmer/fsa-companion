@@ -13,7 +13,7 @@ public sealed class SettingsForm : Form
 {
     private readonly UserSettings _settings;
     private readonly FsAirlinesPanel _fsa = new() { Dock = DockStyle.Fill };
-    private readonly ComboBox _speech = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, AccessibleName = "Speech output" };
+    private readonly ComboBox _speech = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 420, AccessibleName = "Speech output" };
     private readonly CheckBox _hotkeys = new()
     {
         Text = "Use the global hotkeys: one shows this window, one speaks the status, from any program",
@@ -68,7 +68,7 @@ public sealed class SettingsForm : Form
         ok.Click += (_, _) => Save();
 
         _fsa.LoadFrom(_settings);
-        _speech.Items.AddRange(new object[] { "Screen reader (NVDA, JAWS and others)", "Windows speech" });
+        _speech.Items.AddRange(new object[] { "Screen reader (NVDA, JAWS and others)", "Windows speech (used only when no screen reader is running)" });
         _speech.SelectedIndex = _settings.AnnouncementMode == "SAPI" ? 1 : 0;
         _hotkeys.Checked = _settings.GlobalHotkeys;
         _hotkeyMods.Items.AddRange(HotkeyChoice.ModifierNames);
@@ -179,19 +179,29 @@ public sealed class SettingsForm : Form
         if (dlg.ShowDialog(this) == DialogResult.OK) _navPath.Text = dlg.FileName;
     }
 
+    /// <summary>Focus on a control wherever it is: its tab page is selected first (a control on a page that is not
+    /// showing cannot take the focus, so the pilot was left on OK with nothing pointing at the problem).</summary>
+    private static void FocusOnItsTab(Control? c)
+    {
+        if (c == null) return;
+        for (Control? p = c.Parent; p != null; p = p.Parent)
+            if (p is TabPage page && page.Parent is TabControl tabs) { tabs.SelectedTab = page; break; }
+        c.Focus();
+    }
+
     private void Save()
     {
         if (!_fsa.Validate(out string error, out Control? focus))
         {
             MessageBox.Show(this, error, "Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            focus?.Focus();
+            FocusOnItsTab(focus);
             return;
         }
         if (_hotkeys.Checked && (Equals(_showKey.SelectedItem, _statusKey.SelectedItem) || Equals(_acarsKey.SelectedItem, _showKey.SelectedItem)
                                  || Equals(_acarsKey.SelectedItem, _statusKey.SelectedItem)))
         {
             MessageBox.Show(this, "The three hotkeys need different keys.", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            (Equals(_showKey.SelectedItem, _statusKey.SelectedItem) ? _statusKey : _acarsKey).Focus();
+            FocusOnItsTab(Equals(_showKey.SelectedItem, _statusKey.SelectedItem) ? _statusKey : _acarsKey);
             return;
         }
         _fsa.ApplyTo(_settings);

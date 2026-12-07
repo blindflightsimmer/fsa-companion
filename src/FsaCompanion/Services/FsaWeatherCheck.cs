@@ -47,6 +47,8 @@ public static class FsaWeatherCheck
                 sawWind = true;
                 continue;
             }
+            // a wind that could not be measured ("/////KT"): still the wind group, so the visibility after it is read
+            if (Regex.IsMatch(t, @"^/{3,}(KT|MPS)$")) { sawWind = true; continue; }
             if (t == "CAVOK") { cavok = true; continue; }
             // visibility in metres: four digits on their own (9999 = 10 km or more), after the wind
             if (vis == null && sawWind && Regex.IsMatch(t, @"^\d{4}(NDV)?$")) { vis = int.Parse(t[..4], CultureInfo.InvariantCulture); continue; }

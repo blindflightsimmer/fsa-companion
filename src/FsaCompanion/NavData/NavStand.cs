@@ -15,8 +15,13 @@ public sealed record NavStand(string RawName, int Number, string Suffix, string 
     public bool IsCargo => Type == "RC";
     public bool IsGaRamp => Type is "RGA" or "RGAS" or "RGAM" or "RGAL" or "RE";
 
-    /// <summary>Fuel boxes, vehicle parking, military ramps, docks and unknown kinds: never a stand to park an airliner.</summary>
-    public bool IsParkable => IsGate || IsCargo || IsGaRamp;
+    /// <summary>The database gave the stand a position. A missing latitude or longitude is read as 0, and a stand
+    /// "at" 0, 0 can never be checked against the traffic parked around it, so it is never offered.</summary>
+    public bool HasPosition => Latitude != 0 || Longitude != 0;
+
+    /// <summary>Fuel boxes, vehicle parking, military ramps, docks and unknown kinds: never a stand to park an airliner.
+    /// Nor is a stand with no position (<see cref="HasPosition"/>).</summary>
+    public bool IsParkable => (IsGate || IsCargo || IsGaRamp) && HasPosition;
 
     /// <summary>BA's <c>ParkingSpot.DescribeIdentity</c>: "Gate A 12", "East 70R", "Spot 5", "Parking 3".</summary>
     public string Identity

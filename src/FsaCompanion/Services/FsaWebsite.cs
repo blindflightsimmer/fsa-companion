@@ -47,6 +47,7 @@ public sealed partial class FsaWebsite
 
     private const string RefusedText = "FS Airlines did not accept the username or password";
     private const string UnreachableText = "The FS Airlines website could not be reached";
+    private const string NotAnsweringText = "The FS Airlines website could not be reached properly: it is not answering as expected. Try again later";
     private const string NoPasswordText = "There is no FS Airlines password to sign in with: the saved one could not be read, so enter it again in Settings";
 
     public async Task<bool> SignInAsync(string user, string password)
@@ -68,9 +69,12 @@ public sealed partial class FsaWebsite
             });
             using var r = await _http.PostAsync(Base + "/en/login_refresh", form).ConfigureAwait(false);
             string html = await r.Content.ReadAsStringAsync().ConfigureAwait(false);
-            _signedIn = Regex.IsMatch(html, "logout", RegexOptions.IgnoreCase);
-            Log.Info("fsairlines", $"website sign-in: {(_signedIn ? "ok" : "refused")}");
-            SignInFailure = RefusedText;
+            var answer = ClassifySignIn(r.IsSuccessStatusCode, html);
+            _signedIn = answer == SignInAnswer.SignedIn;
+            Log.Info("fsairlines", $"website sign-in: {(_signedIn ? "ok" : answer == SignInAnswer.Refused ? "refused" : $"not answering properly (HTTP {(int)r.StatusCode})")}");
+            // only the login form coming back (or the site's own words) is a refusal: a maintenance or error page
+            // says nothing about the username or password
+            SignInFailure = answer == SignInAnswer.NotAnswering ? NotAnsweringText : RefusedText;
             return _signedIn;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -79,6 +83,20 @@ public sealed partial class FsaWebsite
             SignInFailure = UnreachableText;
             return false;
         }
+    }
+
+    internal enum SignInAnswer { SignedIn, Refused, NotAnswering }
+
+    /// <summary>Pure: what the answer to the login post means. Signed in: the crew centre (its Logout link).
+    /// Refused: the login form again (its password box) or the site saying the login is wrong. Anything else (an
+    /// error status, a maintenance page, an empty page) is the website not answering properly.</summary>
+    internal static SignInAnswer ClassifySignIn(bool httpOk, string html)
+    {
+        if (httpOk && IsCrewCentrePage(html)) return SignInAnswer.SignedIn;
+        if (!httpOk) return SignInAnswer.NotAnswering;
+        bool loginForm = Regex.IsMatch(html, @"name\s*=\s*[""']?pw\b", RegexOptions.IgnoreCase);
+        bool saysWrong = Regex.IsMatch(html, @"\b(wrong|invalid|incorrect|unknown)\b[^<]{0,40}\b(password|username|user|login)\b|\blogin\s+failed\b", RegexOptions.IgnoreCase);
+        return loginForm || saysWrong ? SignInAnswer.Refused : SignInAnswer.NotAnswering;
     }
 
     /// <summary>Every crew-centre page read (pilot id asked for, query, page): its menu says whether there are
@@ -91,10 +109,20 @@ public sealed partial class FsaWebsite
 
     private async Task<(string? html, string? error)> GetPageAsync(int vaId, int pilotId, string query, Func<Task<bool>> signIn)
     {
+        var (html, error) = await GetSignedInAsync(CrewUrl(vaId, pilotId, query), signIn).ConfigureAwait(false);
+        if (html != null)
+            try { PageRead?.Invoke(pilotId, query, html); }
+            catch (Exception ex) { Log.Warn("fsairlines", $"page read hook: {ex.Message}"); }
+        return (html, error);
+    }
+
+    /// <summary>A signed-in GET: signs in when needed, and once more when the answer is the login form (the session
+    /// expired).</summary>
+    private async Task<(string? html, string? error)> GetSignedInAsync(string url, Func<Task<bool>> signIn)
+    {
         for (int attempt = 0; attempt < 2; attempt++)
         {
             if (!_signedIn && !await signIn().ConfigureAwait(false)) return (null, SignInFailure);
-            string url = $"{Base}/crewcenter/index.php?{query}&status2=logged&va={vaId.ToString(CultureInfo.InvariantCulture)}&p={pilotId.ToString(CultureInfo.InvariantCulture)}";
             try
             {
                 string html = await _http.GetStringAsync(url).ConfigureAwait(false);
@@ -103,8 +131,6 @@ public sealed partial class FsaWebsite
                     _signedIn = false;
                     continue;
                 }
-                try { PageRead?.Invoke(pilotId, query, html); }
-                catch (Exception ex) { Log.Warn("fsairlines", $"page read hook: {ex.Message}"); }
                 return (html, null);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -146,13 +172,10 @@ public sealed partial class FsaWebsite
     /// </summary>
     public async Task<(int Economy, int Business, int First)?> GetAircraftSeatsAsync(int vaId, int pilotId, int aircraftId, Func<Task<bool>> signIn)
     {
-        try
-        {
-            if (!_signedIn && !await signIn().ConfigureAwait(false)) return null;
-            string url = $"{Base}/crewcenter/aircraft_config.php?id={aircraftId.ToString(CultureInfo.InvariantCulture)}&p={pilotId.ToString(CultureInfo.InvariantCulture)}&va={vaId.ToString(CultureInfo.InvariantCulture)}";
-            return ParseAircraftSeats(await _http.GetStringAsync(url).ConfigureAwait(false));
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
+        // the same expired-session retry as every crew-centre page (the box is not a page with a menu, so no PageRead)
+        string url = $"{Base}/crewcenter/aircraft_config.php?id={aircraftId.ToString(CultureInfo.InvariantCulture)}&p={pilotId.ToString(CultureInfo.InvariantCulture)}&va={vaId.ToString(CultureInfo.InvariantCulture)}";
+        var (html, _) = await GetSignedInAsync(url, signIn).ConfigureAwait(false);
+        return html == null ? null : ParseAircraftSeats(html);
     }
 
     /// <summary>The box's own figures for the layout in use (<c>AircraftConfigCheck.economy = 376;</c>); pure.</summary>

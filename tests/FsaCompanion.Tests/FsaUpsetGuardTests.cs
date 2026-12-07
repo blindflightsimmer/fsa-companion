@@ -48,7 +48,12 @@ public class FsaUpsetGuardTests
         Frame(g, 0, vs: -9000);
         Frame(g, 1, vs: -9000);
         Assert.Equal("descending 9,000 feet a minute", Frame(g, 2, vs: -9000));
-        Assert.Equal("stall warning", Frame(new FsaUpsetGuard(), 0, stall: true));
+        // two frames running, like bank and pitch: one stray sample does not pause the simulator
+        var s = new FsaUpsetGuard();
+        Assert.Null(Frame(s, 0, stall: true));
+        Assert.Null(Frame(s, 1));
+        Assert.Null(Frame(s, 2, stall: true));
+        Assert.Equal("stall warning", Frame(s, 3, stall: true));
     }
 
     [Fact]

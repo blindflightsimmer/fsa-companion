@@ -76,6 +76,7 @@ public sealed partial class FsaWebsite
         if (form == null) return (FsaRouteEditOutcome.NoForm, "no edit form");
         if (!form.IsRoute(route)) return (FsaRouteEditOutcome.Refused, $"the form is for {form.Value("number")} {form.Value("dep")}-{form.Value("arr")}");
         if (edit.IsEmpty || form.Holds(edit)) return (FsaRouteEditOutcome.AlreadyCurrent, "");
+        if (form.NotUnderstood is { } unclear) return (FsaRouteEditOutcome.Refused, unclear);
         if (!form.SafeToResend) return (FsaRouteEditOutcome.Refused, "a field holds text that may not survive being sent back");
         try
         {
@@ -114,6 +115,7 @@ public sealed partial class FsaWebsite
         if (!form.IsRoute(route)) return (FsaRouteEditOutcome.Refused, $"the form is for {form.Value("number")} {form.Value("dep")}-{form.Value("arr")}");
         if (changes.Keys.Any(k => form.Fields.All(f => f.Key != k))) return (FsaRouteEditOutcome.Refused, "a field to change is not on the form");
         if (changes.All(c => form.Value(c.Key) == c.Value)) return (FsaRouteEditOutcome.AlreadyCurrent, "");
+        if (form.NotUnderstood is { } unclear) return (FsaRouteEditOutcome.Refused, unclear);
         if (!form.SafeToResend) return (FsaRouteEditOutcome.Refused, "a field holds text that may not survive being sent back");
         try
         {
@@ -143,11 +145,19 @@ public sealed class FsaRouteEditForm
 
     /// <param name="locked">Text fields the page shows but locks (disabled): never sent back, as a browser would not,
     /// but still what the route IS — a route someone has booked shows its airports locked (BVI0883, 2026-11-30).</param>
-    public FsaRouteEditForm(List<KeyValuePair<string, string>> fields, Dictionary<string, string>? locked = null)
+    /// <param name="notUnderstood">Why the form cannot be sent back as a browser would (a list that could not be read
+    /// for certain); null when it can.</param>
+    public FsaRouteEditForm(List<KeyValuePair<string, string>> fields, Dictionary<string, string>? locked = null, string? notUnderstood = null)
     {
         _fields = fields;
         _locked = locked ?? new Dictionary<string, string>();
+        NotUnderstood = notUnderstood;
     }
+
+    /// <summary>Set when a control could not be read for certain (a list with no end, or a one-choice list with
+    /// several options marked chosen): the post replaces the whole route, so such a form is never sent back on a
+    /// guess. Null when every control was understood.</summary>
+    public string? NotUnderstood { get; }
 
     /// <summary>What the page shows for a field: the value sent back, else the locked value.</summary>
     private string Shown(string name) => _fields.Any(f => f.Key == name) ? Value(name) : _locked.GetValueOrDefault(name, "");
@@ -225,7 +235,9 @@ public static class FsaRouteEditParser
     /// <summary>
     /// The edit form (the one with a "route" field and an "Edit" submit), or null when the page has none. Successful
     /// controls only, as a browser submits them: enabled text and hidden inputs, checked checkboxes and radios, each
-    /// select's selected option (else its first), textareas, and the "Edit" button itself.
+    /// select's selected option (else its first; a "multiple" list posts every selected option, and nothing when
+    /// none is), textareas, and the "Edit" button itself. A list that cannot be read for certain marks the form
+    /// <see cref="FsaRouteEditForm.NotUnderstood"/>.
     /// </summary>
     public static FsaRouteEditForm? Parse(string html)
     {
@@ -236,10 +248,11 @@ public static class FsaRouteEditParser
             if (!Regex.IsMatch(body, @"name\s*=\s*[""']?valider[""']?[^>]*value\s*=\s*[""']?Edit", RegexOptions.IgnoreCase)) continue;
             var fields = new List<KeyValuePair<string, string>>();
             var locked = new Dictionary<string, string>();
+            string? unclear = null;
             foreach (Match c in Regex.Matches(body, @"<(input|select|textarea)\b([^>]*)>", RegexOptions.IgnoreCase))
-                AddControl(fields, locked, c.Groups[1].Value, c.Groups[2].Value, body, c.Index + c.Length);
+                unclear ??= AddControl(fields, locked, c.Groups[1].Value, c.Groups[2].Value, body, c.Index + c.Length);
             EnableSetLimits(fields, locked);
-            return fields.Any(f => f.Key == "route") ? new FsaRouteEditForm(fields, locked) : null;
+            return fields.Any(f => f.Key == "route") ? new FsaRouteEditForm(fields, locked, unclear) : null;
         }
         return null;
     }
@@ -261,16 +274,17 @@ public static class FsaRouteEditParser
             }
     }
 
-    private static void AddControl(List<KeyValuePair<string, string>> fields, Dictionary<string, string> locked, string tag, string attrs, string body, int at)
+    /// <returns>Null, or why this control could not be read as a browser would submit it.</returns>
+    private static string? AddControl(List<KeyValuePair<string, string>> fields, Dictionary<string, string> locked, string tag, string attrs, string body, int at)
     {
         string? name = Attr(attrs, "name");
-        if (string.IsNullOrEmpty(name)) return;
+        if (string.IsNullOrEmpty(name)) return null;
         if (HasFlag(attrs, "disabled"))
         {
             // not sent, but remembered for what the route is (a locked text field's value)
             if (tag.Equals("input", StringComparison.OrdinalIgnoreCase) && (Attr(attrs, "type") ?? "text").Equals("text", StringComparison.OrdinalIgnoreCase))
                 locked.TryAdd(name, Attr(attrs, "value") ?? "");
-            return;
+            return null;
         }
         switch (tag.ToLowerInvariant())
         {
@@ -292,11 +306,24 @@ public static class FsaRouteEditParser
             case "select":
             {
                 int end = body.IndexOf("</select>", at, StringComparison.OrdinalIgnoreCase);
-                string inner = end < 0 ? "" : body[at..end];
+                // no end, or another list starting inside it: where this list's options stop is a guess
+                if (end < 0 || body.IndexOf("<select", at, end - at, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return $"the form's list \"{name}\" could not be read for certain";
+                string inner = body[at..end];
                 var options = Regex.Matches(inner, @"<option\b([^>]*)>([^<]*)", RegexOptions.IgnoreCase).Cast<Match>().ToList();
-                if (options.Count == 0) return;
-                var chosen = options.FirstOrDefault(o => HasFlag(o.Groups[1].Value, "selected")) ?? options[0];
-                fields.Add(new(name, Attr(chosen.Groups[1].Value, "value") ?? WebUtility.HtmlDecode(chosen.Groups[2].Value).Trim()));
+                if (options.Count == 0) return null;
+                static string Posted(Match o) => Attr(o.Groups[1].Value, "value") ?? WebUtility.HtmlDecode(o.Groups[2].Value).Trim();
+                var selected = options.Where(o => HasFlag(o.Groups[1].Value, "selected")).ToList();
+                if (HasFlag(attrs, "multiple"))
+                {
+                    // a browser posts every selected option of a multiple list, and nothing at all when none is
+                    foreach (var o in selected) fields.Add(new(name, Posted(o)));
+                    break;
+                }
+                // one choice only, yet several marked chosen: which one the website means is a guess
+                if (selected.Count > 1) return $"the form's list \"{name}\" has more than one option marked as chosen";
+                // nothing marked: a browser shows, and posts, the first option
+                fields.Add(new(name, Posted(selected.Count == 1 ? selected[0] : options[0])));
                 break;
             }
             case "textarea":
@@ -310,6 +337,7 @@ public static class FsaRouteEditParser
                 break;
             }
         }
+        return null;
     }
 
     /// <summary>An attribute's value (double, single or no quotes), entity-decoded; null when absent.</summary>

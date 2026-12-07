@@ -46,7 +46,7 @@ internal sealed class FsaTrainingDialog : Form
             Close();
         };
         policy.Click += (_, _) => openPolicy();
-        flights.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; start.PerformClick(); } };
+        flights.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; start.PerformClick(); } };
         buttons.Controls.Add(start);
         buttons.Controls.Add(policy);
         buttons.Controls.Add(later);

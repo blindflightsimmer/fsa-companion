@@ -44,6 +44,7 @@ public sealed partial class FsAirlinesForm
     {
         if (!BookingOpen()) return;
         if (_svc.CanAddRoutes == false) { SayResult(FsaRouteInsertParser.NoPermission + "."); UpdateAddFlightButtons(); return; }
+        using var chain = BeginChain();
         if (AskAirport(AddFlightTitle, "Fly from which airport? Type its ICAO code.", from ?? _svc.Pilot?.Location ?? "") is not { } dep) return;
         if (AskAirport(AddFlightTitle, $"Fly from {dep} to which airport? Type its ICAO code.", to ?? "") is not { } arr) return;
         if (Same(dep, arr)) { SayResult($"That is {dep} itself. Choose another destination."); return; }

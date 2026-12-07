@@ -277,17 +277,46 @@ public static class FsaLiveFlights
                 var row = root[i];
                 var page = recent[i];
                 string S(string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
-                if (!row.TryGetProperty("ts", out var ts) || !ts.TryGetInt64(out long unix)) return false;
-                string when = DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
+                if (!row.TryGetProperty("ts", out var ts) || UnixSeconds(ts) is not long unix) return false;
+                var when = DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime;
                 if (!string.Equals(S("pic"), page.Pilot.Trim(), StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(S("dep"), page.Dep.Trim(), StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(S("arr"), page.Arr.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(when, Regex.Replace(page.Arrival.Trim(), @"\s+", " "), StringComparison.OrdinalIgnoreCase))
+                    || ParsePageTime(page.Arrival) is not { } at
+                    || at != (when.Month, when.Day, when.Hour, when.Minute))
                     return false;
             }
             return true;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { return false; }
+    }
+
+    /// <summary>A report's "ts" (Unix seconds) whether FS Airlines writes it as a number or as a string; null otherwise.</summary>
+    internal static long? UnixSeconds(JsonElement ts)
+    {
+        if (ts.ValueKind == JsonValueKind.Number)
+            return ts.TryGetInt64(out long n) ? n : ts.TryGetDouble(out double d) && Math.Abs(d) < 1e12 ? (long)Math.Floor(d) : null;
+        if (ts.ValueKind == JsonValueKind.String)
+        {
+            string s = ts.GetString()!.Trim();
+            if (long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long n)) return n;
+            if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && Math.Abs(d) < 1e12) return (long)Math.Floor(d);
+        }
+        return null;
+    }
+
+    private static readonly string[] MonthAbbreviations = { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" };
+
+    /// <summary>The airline page's arrival time ("Nov 29, 00:08", also "Nov 09, 00:08" or "Dec 7, 9:05") as month,
+    /// day, hour and minute; null when it does not read as one.</summary>
+    internal static (int Month, int Day, int Hour, int Minute)? ParsePageTime(string? text)
+    {
+        var m = Regex.Match(text ?? "", @"^\s*([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2})\s*,?\s+(\d{1,2}):(\d{2})\s*$", RegexOptions.CultureInvariant);
+        if (!m.Success) return null;
+        int month = Array.IndexOf(MonthAbbreviations, m.Groups[1].Value.ToLowerInvariant()) + 1;
+        int day = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), hour = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture),
+            minute = int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+        return month >= 1 && day is >= 1 and <= 31 && hour <= 23 && minute <= 59 ? (month, day, hour, minute) : null;
     }
 
     /// <summary>"BVI0805, Memphis to Toronto, scheduled 09:30 UTC, booked by marshall fairbrother, 757-200 N123AB, in the

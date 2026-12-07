@@ -38,6 +38,22 @@ public sealed class FsaCruiseDetector
         CruiseReachedUtc = null;
     }
 
+    /// <summary>What a restart must not lose: whether cruise was reached, the level held, the highest altitude and
+    /// whether the aircraft is on the way down (the recent samples are not kept; they refill in a minute).</summary>
+    public (bool Reached, bool Descending, double CruiseFt, double MaxFt) State => (CruiseReached, Descending, _cruiseFt, _maxFt);
+
+    /// <summary>After a restart mid-flight: carries on from the saved state, so a level-off in the descent is not
+    /// taken for "cruise reached" a second time and the arrival messages still come.</summary>
+    public void Restore(bool reached, bool descending, double cruiseFt, double maxFt, DateTime utc)
+    {
+        if (CruiseReached || !reached && !descending && maxFt <= _maxFt) return;   // never backwards
+        CruiseReached = reached;
+        if (reached) CruiseReachedUtc ??= utc;
+        Descending = descending;
+        _cruiseFt = Math.Max(_cruiseFt, cruiseFt);
+        _maxFt = Math.Max(_maxFt, maxFt);
+    }
+
     /// <summary>One sample. Returns true on the sample cruise is first reached.</summary>
     public bool Step(DateTime utc, double pressureAltitudeFt, bool onGround, int? plannedCruiseFt)
     {

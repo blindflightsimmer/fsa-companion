@@ -17,6 +17,7 @@ public static class GuideRenderer
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
         var para = new List<string>();
         string? listTag = null;
+        var slugs = new Dictionary<string, int>(StringComparer.Ordinal);
 
         void FlushPara()
         {
@@ -43,7 +44,7 @@ public static class GuideRenderer
                 FlushPara(); CloseList();
                 int level = h.Groups[1].Length;
                 string text = h.Groups[2].Value;
-                body.Append($"<h{level} id=\"{Slug(text)}\">{Inline(text)}</h{level}>\n");
+                body.Append($"<h{level} id=\"{UniqueSlug(text, slugs)}\">{Inline(text)}</h{level}>\n");
                 continue;
             }
 
@@ -119,6 +120,18 @@ public static class GuideRenderer
     private static string Href(string href) =>
         href.StartsWith("http", StringComparison.OrdinalIgnoreCase) || href.StartsWith('#')
             ? href : "https://github.com/blindflightsimmer/fsa-companion/blob/main/" + href;
+
+    /// <summary>The heading's id as GitHub numbers repeats: the first is plain, the next "-1", then "-2".</summary>
+    public static string UniqueSlug(string heading, Dictionary<string, int> seen)
+    {
+        string slug = Slug(heading);
+        if (!seen.TryGetValue(slug, out int n)) { seen[slug] = 0; return slug; }
+        string numbered;
+        do numbered = $"{slug}-{++n}"; while (seen.ContainsKey(numbered));
+        seen[slug] = n;
+        seen[numbered] = 0;
+        return numbered;
+    }
 
     /// <summary>The id GitHub gives a heading: lower case, punctuation dropped, spaces to hyphens.</summary>
     public static string Slug(string heading)

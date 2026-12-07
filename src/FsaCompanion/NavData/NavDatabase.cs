@@ -209,27 +209,42 @@ public sealed class NavDatabase : IAirportDataProvider
         try
         {
             double latDelta = radiusNm / 60.0;
-            double lonDelta = radiusNm / (60.0 * Math.Max(0.01, Math.Cos(latitude * Math.PI / 180.0)));
+            double lonDelta = Math.Min(180, radiusNm / (60.0 * Math.Max(0.01, Math.Cos(latitude * Math.PI / 180.0))));
             using var c = new SqliteConnection(_connectionString);
             c.Open();
             using var cmd = c.CreateCommand();
-            cmd.CommandText = @"SELECT COALESCE(NULLIF(icao, ''), ident) AS code FROM airport
-                                WHERE laty BETWEEN @a AND @b AND lonx BETWEEN @c AND @d
-                                ORDER BY ABS(laty - @lat) + ABS(lonx - @lon)";
+            // the same box as NearestAirport, wrapping across 180 degrees of longitude: near the date line (Fiji,
+            // the Aleutians) the airports just over the line are as near as the ones on this side
+            cmd.CommandText = @"SELECT COALESCE(NULLIF(icao, ''), ident) AS code, laty, lonx FROM airport
+                                WHERE laty BETWEEN @a AND @b
+                                  AND (lonx BETWEEN @c AND @d OR lonx >= @c + 360 OR lonx <= @d - 360)";
             cmd.Parameters.AddWithValue("@a", latitude - latDelta);
             cmd.Parameters.AddWithValue("@b", latitude + latDelta);
             cmd.Parameters.AddWithValue("@c", longitude - lonDelta);
             cmd.Parameters.AddWithValue("@d", longitude + lonDelta);
-            cmd.Parameters.AddWithValue("@lat", latitude);
-            cmd.Parameters.AddWithValue("@lon", longitude);
             using var r = cmd.ExecuteReader();
-            while (r.Read()) if (r["code"]?.ToString() is { Length: > 0 } code) list.Add(code);
+            var found = new List<(string code, double score)>();
+            while (r.Read())
+                if (r["code"]?.ToString() is { Length: > 0 } code)
+                    found.Add((code, NearnessScore(latitude, longitude, D(r["laty"]), D(r["lonx"]))));
+            // nearest first, as before (the callers take the first few)
+            list.AddRange(found.OrderBy(x => x.score).Select(x => x.code));
         }
         catch (Exception ex)
         {
             Log.Warn("NavData", $"GetNearbyAirportICAOs: {ex.Message}");
         }
         return list;
+    }
+
+    /// <summary>The order the nearby airports come in: degrees of latitude plus degrees of longitude apart, the
+    /// longitude taken the short way round, so an airport just across the 180 degree line is near and not 359
+    /// degrees away. Pure.</summary>
+    internal static double NearnessScore(double lat, double lon, double otherLat, double otherLon)
+    {
+        double dLon = Math.Abs(otherLon - lon) % 360;
+        if (dLon > 180) dLon = 360 - dLon;
+        return Math.Abs(otherLat - lat) + dLon;
     }
 
     public List<NavStand> GetStands(string icao)

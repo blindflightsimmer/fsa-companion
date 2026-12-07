@@ -29,6 +29,13 @@ public sealed class FsaAcarsLog
     public List<FsaAcarsMessage> Messages { get; set; } = new();
     public bool DelayAsked { get; set; }
     public string? DelayReason { get; set; }
+    /// <summary>How late the flight was running when the delay question was asked, minutes (for the report comment).</summary>
+    public int? DelayLateMinutes { get; set; }
+    /// <summary>The cruise detector's state (<see cref="FsaCruiseDetector.State"/>), so a restart mid-flight carries on.</summary>
+    public bool CruiseReached { get; set; }
+    public bool CruiseDescending { get; set; }
+    public double CruiseFt { get; set; }
+    public double CruiseMaxFt { get; set; }
     /// <summary>The destination's report the arrival weather (or its last update) was made from.</summary>
     public string? ArrivalMetar { get; set; }
     /// <summary>The ATIS last sent for each end of the flight and airport (<see cref="AtisKey"/>): its letter, or its text.</summary>
@@ -534,11 +541,14 @@ public static class FsaAcars
     public static FsaAcarsMessage Report(string kind, string title, IEnumerable<string> lines, DateTime utc) => Message(kind, title, lines, utc);
 
     /// <summary>The company's question when the flight is running late: the reasons to answer with.</summary>
-    public static FsaAcarsMessage DelayRequest(int lateMinutes, DateTime utc)
+    /// <param name="intoComment">The report is not filed yet, so the answer still reaches its comment.</param>
+    public static FsaAcarsMessage DelayRequest(int lateMinutes, DateTime utc, bool intoComment = true)
     {
         var m = Message("delay-request", "Delay reason requested",
             new[] { $"The company sees this flight running about {FsaOnTime.Span(lateMinutes)} late.",
-                    "Please give the main reason, from the choices under this message. It is kept with the flight and shown in the debrief." }, utc);
+                    "Please give the main reason, from the choices under this message. " + (intoComment
+                        ? "It is written into your FS Airlines report comment and shown in the debrief."
+                        : "It is shown in the debrief and kept in your on-time record.") }, utc);
         m.ReplyOptions = DelayReasons.ToList();
         return m;
     }

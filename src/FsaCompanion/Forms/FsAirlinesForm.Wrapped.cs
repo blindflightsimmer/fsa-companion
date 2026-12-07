@@ -14,14 +14,20 @@ public sealed partial class FsAirlinesForm
     /// <summary>The Wrapped window is offered on starts up to this day of the month.</summary>
     private const int OfferWrappedUntilDay = 10;
 
+    /// <summary>What <see cref="PeekDueWrapped"/> found due and <see cref="MarkDueWrappedShown"/> will mark.</summary>
+    private (string monthKey, string? yearKey)? _dueWrappedKeys;
+
     /// <summary>
-    /// The Wrapped due at this start, marked as shown: last month's in the first ten days of a month, or last year's
-    /// in January (which covers December). Null when none is due, when no history is kept (nothing is asked of FS
-    /// Airlines for it), or when the pilot flew nothing then. The start-up shows it in one window with the week's
-    /// competition news (CompanionApp), never as a second window.
+    /// The Wrapped due at this start, NOT yet marked as shown: last month's in the first ten days of a month, or last
+    /// year's in January (which covers December, and ends with December's goals and January's). Null when none is
+    /// due, when no history is kept (nothing is asked of FS Airlines for it), or when the pilot flew nothing then.
+    /// The start-up shows it in one window with the week's competition news (CompanionApp), never as a second
+    /// window, and calls <see cref="MarkDueWrappedShown"/> once the window is really posted: a start that fails
+    /// before then (the airline's log could not be read) offers it again at the next.
     /// </summary>
-    public (string title, List<string> lines)? TakeDueWrapped()
+    public (string title, List<string> lines)? PeekDueWrapped()
     {
+        _dueWrappedKeys = null;
         if (_svc.Pilot is not { } pilot) return null;
         var now = DateTime.UtcNow;
         if (now.Day > OfferWrappedUntilDay) return null;
@@ -31,14 +37,40 @@ public sealed partial class FsAirlinesForm
         bool year = now.Month == 1 && s.WrappedYearShown != yearKey;
         if (!year && s.WrappedMonthShown == monthKey) return null;
         if (_svc.Api.ParseKeptPilotFlights(pilot.PilotId) is not { Count: > 0 } history) return null;
-        s.WrappedMonthShown = monthKey;
-        if (year) s.WrappedYearShown = yearKey;
-        SettingsManager.Save();
         var prev = last.AddMonths(-1);
-        var period = year ? FsaWrapped.Year(now.Year - 1) : FsaWrapped.Month(last.Year, last.Month);
-        var lines = WrappedLines(history, period, year ? FsaWrapped.Year(now.Year - 2).from : FsaWrapped.Month(prev.Year, prev.Month).from,
-            year ? (now.Year - 2).ToString() : FsaWrapped.Month(prev.Year, prev.Month).name);
-        return lines.Count == 0 ? null : (WrappedTitle(period.name), lines);
+        var month = FsaWrapped.Month(last.Year, last.Month);
+        var prevMonth = FsaWrapped.Month(prev.Year, prev.Month);
+        var period = year ? FsaWrapped.Year(now.Year - 1) : month;
+        var lines = WrappedLines(history, period, year ? FsaWrapped.Year(now.Year - 2).from : prevMonth.from,
+            year ? (now.Year - 2).ToString() : prevMonth.name);
+        if (lines.Count == 0) return null;
+        // the year's Wrapped stands in for December's, so December's goals (how they went, and January's) close it
+        if (year && history.Any(f => f.When is { } w && w >= month.from && w < month.to))
+            lines.AddRange(FsaWrapped.GoalLines(history, month.from, month.to, month.name, prevMonth.from, prevMonth.name, now,
+                FsaChallenges.CountryForCount, FsaLiveTracker.ShortTypeName));
+        _dueWrappedKeys = (monthKey, year ? yearKey : null);
+        return (WrappedTitle(period.name), lines);
+    }
+
+    /// <summary>Marks the Wrapped <see cref="PeekDueWrapped"/> last returned as shown, so it is not offered again.
+    /// Called once its window is posted. Nothing happens when none was due.</summary>
+    public void MarkDueWrappedShown()
+    {
+        if (_dueWrappedKeys is not { } keys) return;
+        _dueWrappedKeys = null;
+        var s = SettingsManager.Current;
+        s.WrappedMonthShown = keys.monthKey;
+        if (keys.yearKey != null) s.WrappedYearShown = keys.yearKey;
+        SettingsManager.Save();
+    }
+
+    /// <summary>The Wrapped due at this start, marked as shown at once (<see cref="PeekDueWrapped"/> and
+    /// <see cref="MarkDueWrappedShown"/> together). Kept for callers that show it straight away.</summary>
+    public (string title, List<string> lines)? TakeDueWrapped()
+    {
+        var due = PeekDueWrapped();
+        MarkDueWrappedShown();
+        return due;
     }
 
     private async Task ChooseWrappedAsync()

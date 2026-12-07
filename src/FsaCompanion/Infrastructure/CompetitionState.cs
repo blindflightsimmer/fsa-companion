@@ -31,7 +31,7 @@ public sealed class CompetitionState
 
     public void Save()
     {
-        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(this)); }
+        try { AtomicFile.Write(FilePath, JsonSerializer.Serialize(this)); }
         catch (Exception ex) { Log.Warn("Competition", $"state save: {ex.Message}"); }
     }
 }

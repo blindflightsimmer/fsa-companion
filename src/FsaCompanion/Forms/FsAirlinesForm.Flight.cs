@@ -217,6 +217,11 @@ public sealed partial class FsAirlinesForm
         int booked = _flightCol.Controls.GetChildIndex(_bookedPanel), client = _flightCol.Controls.GetChildIndex(_clientPanel);
         if (flying && client != 0) _flightCol.Controls.SetChildIndex(_clientPanel, 0);
         else if (!flying && client < booked) _flightCol.Controls.SetChildIndex(_clientPanel, booked);
+        // Tab follows what is shown: moving a panel changes where it is drawn but not its place in the Tab order, so
+        // in flight Tab still reached the status and the booked flight before the In flight list. The Tab order is
+        // the column's own order, in flight and (put back) on the ground
+        for (int i = 0; i < _flightCol.Controls.Count; i++)
+            if (_flightCol.Controls[i].TabIndex != i) _flightCol.Controls[i].TabIndex = i;
         _flightCol.ResumeLayout();
         if (_hasFlight && _svc.Booked is { } b) _flightStatus.Text = BookedStatus(b);   // it names the client's state too
         if (focused != null && !focused.Visible && _tabs.SelectedIndex == FlightTab)
@@ -332,7 +337,7 @@ public sealed partial class FsAirlinesForm
         var lines = new List<string>();
         int toCheck = 0;
         // where to be comes first: the departure stand leads the list
-        if (_svc.Stands.DepartureLine is { Length: > 0 } stand) lines.Add(stand);
+        if (_svc.Stands.DepartureLineFor(b) is { Length: > 0 } stand) lines.Add(stand);
         if (_svc.Pilot is { Location.Length: > 0 } p && !Same(p.Location, b.Dep))
         {
             lines.Add($"FS Airlines has you at {p.Location}; the flight departs {b.Dep}.");
@@ -463,12 +468,13 @@ public sealed partial class FsAirlinesForm
     private async Task BookTripScheduledAsync(TripActions t)
     {
         if (!BookingOpen()) return;
+        using var chain = BeginChain();
         var trip = await t.Fresh();
         if (trip == null || t.Matches.Count == 0) return;
         var route = t.Matches[0];
         if (t.Matches.Count > 1)
         {
-            using var pick = new FsaPickDialog($"Flights from {trip.Origin} to {trip.Destination}", "Scheduled flights",
+            using var pick = new FsaPickDialog(Step($"Flights from {trip.Origin} to {trip.Destination}"), "Scheduled flights",
                 t.Matches.Select(r => $"{r.Number}, {FlightTime(r)}, {DaysText(r.Days)}").ToList(), "&Choose");
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             route = t.Matches[pick.ChosenIndex];
@@ -485,6 +491,7 @@ public sealed partial class FsAirlinesForm
     private async Task CharterTripAsync(TripActions t)
     {
         if (!BookingOpen()) return;
+        using var chain = BeginChain();
         var trip = await t.Fresh();
         if (trip == null) return;
         string from = t.IsReturn ? "The trip back" : "Your plan";
@@ -525,6 +532,7 @@ public sealed partial class FsAirlinesForm
     private async Task AddTripToScheduleAsync(TripActions t)
     {
         if (!BookingOpen()) return;
+        using var chain = BeginChain();
         var trip = await t.Fresh();
         if (trip == null) return;
         var (form, error) = await _svc.RouteFormAsync(refresh: true);   // fresh: its next flight number
@@ -541,6 +549,7 @@ public sealed partial class FsAirlinesForm
             return;
         }
         using var dlg = new FsaAddRouteDialog(form, FsaPlanMatch.NewRoute(trip, form), trip.AircraftIcao, await _svc.FleetListAsync() ?? new List<FsaAircraft>());
+        dlg.Text = Step(dlg.Text);
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result is not { } nr) return;
         var (added, message) = await _svc.InsertRouteAsync(nr);
         if (!added) { SayResult(message + "."); return; }

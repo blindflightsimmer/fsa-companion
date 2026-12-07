@@ -62,10 +62,17 @@ public sealed class VatsimActivity
         catch (Exception ex) { Log.Info("vatsim", $"events: {ex.Message}"); return refresh ? null : _events.events; }
     }
 
+    /// <summary>After a failed read, the last answer is still given for this long; older than that it is not "now"
+    /// any more (traffic and controllers from an hour ago read out as the present), so the answer is null.</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(10);
+
+    /// <summary>Whether the last good answer may still stand in after a failed read. Pure.</summary>
+    internal static bool StillUsable(DateTime readAtUtc, DateTime nowUtc) => nowUtc - readAtUtc <= StaleAfter;
+
     public async Task<List<VatsimBusyAirport>?> BusyAirportsAsync(bool refresh = false)
     {
         bool ok = await ReadFeedAsync(refresh);
-        return ok || !refresh ? _feed.busy : null;
+        return ok || !refresh && StillUsable(_feed.at, DateTime.UtcNow) ? _feed.busy : null;
     }
 
     /// <summary>Who is controlling on VATSIM now, at each airport and over it (approach and centre, from VATSIM's map
@@ -74,7 +81,7 @@ public sealed class VatsimActivity
     public async Task<VatsimAtcNow?> AtcAsync(bool refresh = false)
     {
         bool ok = await ReadFeedAsync(refresh);
-        return ok || !refresh ? _feed.atc : null;
+        return ok || !refresh && StillUsable(_feed.at, DateTime.UtcNow) ? _feed.atc : null;
     }
 
     /// <summary>One read of the live feed for both lists (one already under way is shared). False when it failed.</summary>

@@ -19,6 +19,9 @@ public sealed class FsaApiClient
     private const string Endpoint = "https://www.fsairlines.net/va_interface2.php";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
+    /// <summary>The status an HTTP 429 is reported as: a rate limit to <see cref="FsaCallGate.IsRateLimit"/>.</summary>
+    public const string Http429Status = "HTTP 429 RATE LIMIT";
+
     private readonly Func<(int vaId, string key)> _credentials;
 
     /// <summary>What a filed flight changes: the booking, the profile, where the aircraft is, its packages (delivered)
@@ -170,6 +173,9 @@ public sealed class FsaApiClient
             if (!resp.IsSuccessStatusCode)
             {
                 Log.Warn("fsairlines", $"{function}: HTTP {(int)resp.StatusCode}");
+                // 429 Too Many Requests is the key refused: a status the gate holds every call back on (no error
+                // text, so it is explained as the JSON refusal is)
+                if ((int)resp.StatusCode == 429) return (Http429Status, default, null);
                 return ("HTTP", default, $"FS Airlines could not be reached (HTTP {(int)resp.StatusCode})");
             }
             using var doc = JsonDocument.Parse(body);

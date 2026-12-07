@@ -166,12 +166,13 @@ public sealed partial class FsAirlinesForm
         _offeringUpdate = true;
         try
         {
-            while (_showingNotice && !IsDisposed) await Task.Delay(500);   // never on top of a notice being read
+            await WaitForNoOtherDialogAsync();   // never on top of a notice being read, Settings, a question or a pick list
             if (IsDisposed) return;
             bool canInstall = r.ZipUrl.Length > 0 && AutoUpdater.CanWriteInstallFolder();
             // what the update changes, from the new release's own changelog (a few seconds at most; without it the
             // offer is made as before)
             var changes = await Changelog.NewSinceAsync(AppPaths.Version, r.Latest);
+            await WaitForNoOtherDialogAsync();   // one may have opened while the changes were read
             if (IsDisposed) return;
             if (changes.Count > 0)
             {
@@ -213,6 +214,20 @@ public sealed partial class FsAirlinesForm
             _offeringUpdate = false;
             if (!IsDisposed && _notices.Count > 0 && GetForegroundWindow() == Handle) BeginInvoke(new Action(ShowNextNotice));
         }
+    }
+
+    /// <summary>True while a dialog of the app is open over this window (Settings, a pick list, a message box, a notice).</summary>
+    private bool OtherDialogOpen()
+    {
+        if (_showingNotice) return true;
+        if (!IsHandleCreated) return false;
+        IntPtr popup = GetLastActivePopup(Handle);
+        return popup != IntPtr.Zero && popup != Handle && IsWindowVisible(popup);
+    }
+
+    private async Task WaitForNoOtherDialogAsync()
+    {
+        while (!IsDisposed && OtherDialogOpen()) await Task.Delay(500);
     }
 
     private static void Open(string target)

@@ -50,7 +50,7 @@ public sealed partial class FsAirlinesForm
         _pkgSort.SelectedIndex = 0;
         _pkgWithin.SelectedIndexChanged += (_, _) => ApplyPackageFilter();
         _pkgSort.SelectedIndexChanged += (_, _) => ApplyPackageFilter();
-        _pkgDestList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await ShowPackagesForSelectedAsync(); } };
+        _pkgDestList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await ShowPackagesForSelectedAsync(); } };
         return page;
     }
 
@@ -193,7 +193,7 @@ public sealed partial class FsAirlinesForm
                          (chosen.Count == 1
                              ? (leftOut > 0 ? "Load the 1 package that fits?" : "Load this package?")
                              : (leftOut > 0 ? $"Load the {chosen.Count} packages that fit?" : $"Load these {chosen.Count} packages?"));
-        bool yes = MessageBox.Show(this, summary, "FS Airlines packages", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        bool yes = MessageBox.Show(this, summary, Step("Load packages?", "FS Airlines packages"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         Log.Info("packages", $"load question for {chosen.Count} packages to {destIcao} on {ac.AircraftId}: {(yes ? "Yes" : "No")}");
         if (!yes)
         {

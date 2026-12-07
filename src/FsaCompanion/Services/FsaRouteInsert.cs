@@ -44,6 +44,7 @@ public sealed partial class FsaWebsite
         if (!FsaWebsite.IsCrewCentrePage(html)) return (false, FsaWebsite.NotCrewCentre);
         if (FsaRouteInsertParser.ParseForm(html) == null) return (false, FsaRouteInsertParser.NoPermission);
         string url = CrewUrl(vaId, pilotId, "status=route_insert");
+        bool step2Sent = false;
         try
         {
             string step1 = await PostPairsAsync(url, FsaRouteInsertParser.Step1Fields(r)).ConfigureAwait(false);
@@ -65,16 +66,19 @@ public sealed partial class FsaWebsite
             }
             fields["price"] = (r.Price ?? price.Value.standardPrice).ToString(CultureInfo.InvariantCulture);
             fields["valider"] = "Insert";
+            step2Sent = true;   // from here the route may be in the schedule whatever comes back
             string step2 = await PostPairsAsync(url, fields.ToList()).ConfigureAwait(false);
             if (FsaRouteInsertParser.Added(step2)) return (true, "Flight added");
             string text = FsaCharterParser.MainText(step2);
             Log.Info("fsairlines", $"route insert refused at step 2: {text}");
-            return (false, text.Length > 0 ? text : "FS Airlines did not say whether the route was added");
+            return (false, text.Length > 0 ? text : FsaRouteInsertParser.MayHaveBeenAdded);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            Log.Warn("fsairlines", $"route insert: {ex.Message}");
-            return (false, "The FS Airlines website could not be reached");
+            Log.Warn("fsairlines", $"route insert{(step2Sent ? " (step 2 sent, no answer)" : "")}: {ex.Message}");
+            // the adding post went out and no answer came back: FS Airlines may have added the route all the same,
+            // and trying again would add it twice
+            return (false, step2Sent ? FsaRouteInsertParser.MayHaveBeenAdded : "The FS Airlines website could not be reached");
         }
     }
 
@@ -89,6 +93,14 @@ public sealed partial class FsaWebsite
 /// <summary>Pure: the Insert Route pages.</summary>
 public static class FsaRouteInsertParser
 {
+    /// <summary>What <see cref="FsaWebsite.InsertRouteAsync"/> answers (with added false) when the adding post was sent
+    /// and nothing said whether it worked: no answer in time, or an answer with no words. See <see cref="IsUncertain"/>.</summary>
+    public const string MayHaveBeenAdded = "FS Airlines did not answer, so the route may have been added; check the schedule before trying again";
+
+    /// <summary>The insert's message says the route MAY be in the schedule: the kept route list is no longer to be
+    /// trusted (forget it, as after an added route), and the pilot should look before adding it again.</summary>
+    public static bool IsUncertain(string? message) => message == MayHaveBeenAdded;
+
     public const string NoPermission = "Your FS Airlines account cannot add routes to this airline's schedule. Only the airline's managers can";
 
     /// <summary>The form, or null when the page has none (the pilot may not add routes).</summary>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -20,10 +21,17 @@ public sealed class VatsimStandData
     private static readonly TimeSpan FeedTtl = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan UkTtl = TimeSpan.FromSeconds(60);
 
+    /// <summary>A feed whose own timestamp is older than this is not the traffic now: VATSIM writes it every 15
+    /// seconds, so minutes old means the feed is stuck, and a stand it shows empty may have been taken since.</summary>
+    public static readonly TimeSpan FeedMaxAge = TimeSpan.FromMinutes(3);
+
     private readonly HttpClient _http;
-    private (DateTime at, List<VatsimPilot>? pilots) _feed;
-    private readonly Dictionary<string, (DateTime at, List<UkStand>? stands)> _uk = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, (DateTime at, UkAssignment? a)> _assign = new(StringComparer.OrdinalIgnoreCase);
+    // the answers are read and written from whichever thread an await comes back on (the stand checks and the ACARS
+    // log share this data): one reference swapped whole for the feed, and dictionaries made for several threads
+    private sealed record Feed(DateTime At, List<VatsimPilot> Pilots);
+    private volatile Feed? _feed;
+    private readonly ConcurrentDictionary<string, (DateTime at, List<UkStand> stands)> _uk = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (DateTime at, UkAssignment? a)> _assign = new(StringComparer.OrdinalIgnoreCase);
 
     public VatsimStandData(HttpClient? http = null)
     {
@@ -31,15 +39,21 @@ public sealed class VatsimStandData
         if (http == null) _http.DefaultRequestHeaders.UserAgent.ParseAdd($"FSACompanion/{AppPaths.Version}");
     }
 
-    /// <summary>Every connected pilot, or null when VATSIM could not be reached.</summary>
+    /// <summary>Every connected pilot, or null when VATSIM could not be checked: not reached, a feed with no pilots
+    /// in it (never read as "every stand is free"), or a feed whose own timestamp is missing or minutes old.</summary>
     public async Task<List<VatsimPilot>?> PilotsAsync()
     {
-        if (_feed.pilots != null && DateTime.UtcNow - _feed.at < FeedTtl) return _feed.pilots;
+        if (_feed is { } kept && DateTime.UtcNow - kept.At < FeedTtl) return kept.Pilots;
         try
         {
             using var stream = await _http.GetStreamAsync(FeedUrl);
-            var pilots = await ParsePilotsAsync(stream);
-            _feed = (DateTime.UtcNow, pilots);
+            var pilots = await ParsePilotsAsync(stream, DateTime.UtcNow);
+            if (pilots == null)
+            {
+                Log.Info("stands", "VATSIM feed: no pilots in it, or its timestamp is missing or old; treated as not checked");
+                return null;
+            }
+            _feed = new Feed(DateTime.UtcNow, pilots);
             return pilots;
         }
         catch (Exception ex)
@@ -62,7 +76,9 @@ public sealed class VatsimStandData
             using var resp = await _http.GetAsync($"{UkBase}stand/status?airfield={Uri.EscapeDataString(icao.ToUpperInvariant())}");
             List<UkStand>? stands = resp.StatusCode == System.Net.HttpStatusCode.NotFound ? new List<UkStand>()
                 : resp.IsSuccessStatusCode ? ParseUkStands(await resp.Content.ReadAsStringAsync()) : null;
-            _uk[icao] = (DateTime.UtcNow, stands);
+            // a failed read is not kept: the next check (a recheck half a minute later) asks again
+            if (stands != null) _uk[icao] = (DateTime.UtcNow, stands);
+            else Log.Info("stands", $"VATSIM UK stands ({icao}): HTTP {(int)resp.StatusCode}");
             return stands;
         }
         catch (Exception ex)
@@ -92,23 +108,36 @@ public sealed class VatsimStandData
 
     // ---------------- parsing (pure, tested) ----------------
 
-    /// <summary>The "pilots" array of the v3 feed: callsign, latitude, longitude, altitude, groundspeed.</summary>
-    public static async Task<List<VatsimPilot>> ParsePilotsAsync(Stream json)
+    /// <summary>The "pilots" array of the v3 feed: callsign, latitude, longitude, altitude, groundspeed. Null when
+    /// the feed cannot be trusted to show who is parked where: no "pilots" array, an empty one (VATSIM always has
+    /// pilots connected, so an empty list is a broken feed, and reading it as "nobody is parked anywhere" would call
+    /// every stand free), or, with <paramref name="nowUtc"/> given, a <c>general.update_timestamp</c> that is missing
+    /// or more than <see cref="FeedMaxAge"/> old.</summary>
+    public static async Task<List<VatsimPilot>?> ParsePilotsAsync(Stream json, DateTime? nowUtc = null)
     {
         using var doc = await JsonDocument.ParseAsync(json);
-        return ReadPilots(doc.RootElement);
+        return ReadPilots(doc.RootElement, nowUtc);
     }
 
-    public static List<VatsimPilot> ParsePilots(string json)
+    public static List<VatsimPilot>? ParsePilots(string json, DateTime? nowUtc = null)
     {
         using var doc = JsonDocument.Parse(json);
-        return ReadPilots(doc.RootElement);
+        return ReadPilots(doc.RootElement, nowUtc);
     }
 
-    private static List<VatsimPilot> ReadPilots(JsonElement root)
+    /// <summary>When the feed says it was written (<c>general.update_timestamp</c>, ISO 8601 UTC), or null.</summary>
+    public static DateTime? FeedTimestampUtc(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("general", out var g) && g.ValueKind == JsonValueKind.Object
+        && Str(g, "update_timestamp") is { } text
+        && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t)
+            ? t : null;
+
+    private static List<VatsimPilot>? ReadPilots(JsonElement root, DateTime? nowUtc)
     {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        if (!root.TryGetProperty("pilots", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+        if (nowUtc is DateTime now && !(FeedTimestampUtc(root) is DateTime written && now - written <= FeedMaxAge)) return null;
         var list = new List<VatsimPilot>();
-        if (!root.TryGetProperty("pilots", out var arr) || arr.ValueKind != JsonValueKind.Array) return list;
         foreach (var p in arr.EnumerateArray())
         {
             string cs = Str(p, "callsign") ?? "";
@@ -119,11 +148,12 @@ public sealed class VatsimStandData
             string arrival = hasPlan ? (Str(fp, "arrival") ?? "").ToUpperInvariant() : "";
             list.Add(new VatsimPilot(cs, lat.Value, lon.Value, (int)(Num(p, "altitude") ?? 0), (int)(Num(p, "groundspeed") ?? 0), type) { Arrival = arrival });
         }
-        return list;
+        return list.Count == 0 ? null : list;
     }
 
     /// <summary>UKCP <c>stand/status?airfield=</c>: {"stands":[{identifier, type, latitude, longitude (strings),
-    /// aerodrome_reference_code, max_aircraft:{wingspan}, status, callsign?}]}.</summary>
+    /// aerodrome_reference_code, max_aircraft:{wingspan}, status, callsign?}]}. A stand with no status is read as
+    /// <see cref="UkStand.UnknownStatus"/>, which is NOT free: only a stand UKCP calls available is.</summary>
     public static List<UkStand> ParseUkStands(string json)
     {
         var list = new List<UkStand>();
@@ -137,7 +167,7 @@ public sealed class VatsimStandData
             string? arc = Str(s, "aerodrome_reference_code");
             double? span = s.TryGetProperty("max_aircraft", out var max) && max.ValueKind == JsonValueKind.Object ? Num(max, "wingspan") : null;
             list.Add(new UkStand(id, lat.Value, lon.Value, arc is { Length: 1 } ? char.ToUpperInvariant(arc[0]) : null,
-                span is > 0 ? span : null, Str(s, "type"), Str(s, "status") ?? "available", Str(s, "callsign")));
+                span is > 0 ? span : null, Str(s, "type"), Str(s, "status") is { Length: > 0 } status ? status : UkStand.UnknownStatus, Str(s, "callsign")));
         }
         return list;
     }

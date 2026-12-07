@@ -43,7 +43,7 @@ public class TraineeRankTests
     };
 
     private static FsaAirlineFlight F(int id, string dep, string arr, double rating) =>
-        new(id, 9, "Sam", "BVI0103", dep, arr, new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc).AddDays(-id), "B738", 1, 354, 150, 0, 0, 0, 0, rating, -150);
+        new(id, 9, "Sam", dep == "EDDF" ? "BVI0104" : "BVI0103", dep, arr, new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc).AddDays(-id), "B738", 1, 354, 150, 0, 0, 0, 0, rating, -150);
 
     [Fact]
     public void A_promoted_rank_ends_training_whatever_the_flights_say()

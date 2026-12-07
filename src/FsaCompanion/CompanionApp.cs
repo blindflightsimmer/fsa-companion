@@ -179,7 +179,7 @@ internal sealed class CompanionApp
             var login = await _service.EnsureLoginAsync();
             if (!login.Ok || _form.IsDisposed) return;
             // the pilot's month (or year) wrapped, when due: the start-up's only window, once a month, after the speech
-            var wrapped = _form.TakeDueWrapped();
+            var wrapped = _form.PeekDueWrapped();
             // competition news switched off: nothing of it would be said, so nothing is read for it
             if (!SettingsManager.Current.SpeakCompetitionNews)
             {
@@ -224,6 +224,7 @@ internal sealed class CompanionApp
         await Task.Delay(4000);
         if (_form.IsDisposed) return;
         if (!_form.PostNotice(w.title, w.title, w.lines)) _announcer.AnnounceWithQueue($"{w.title} is ready. Bring up FSA Companion to read it.");
+        _form.MarkDueWrappedShown();   // only now: a start that never got this far shows it next time
     }
 
     private void ApplyHotkeys(bool announceProblems)
@@ -256,11 +257,22 @@ internal sealed class CompanionApp
     /// <summary>The status hotkey (Ctrl+Alt+Shift+S by default): one sentence — client state, its page, the flight's phase and penalties, the booked flight.</summary>
     private async Task AnnounceStatusAsync()
     {
-        var parts = new List<string>
+        // whatever goes wrong part-way, what is known by then is still spoken: the hotkey never answers with silence
+        var parts = new List<string>();
+        try { await CollectStatusAsync(parts); }
+        catch (Exception ex)
         {
-            _service.ClientRunning ? "FS Airlines client running" : "FS Airlines client not running",
-            _sim.IsConnected ? "simulator connected" : "simulator not connected",
-        };
+            Log.Warn("Status", ex.ToString());
+            parts.Add("the rest of the status could not be read");
+        }
+        try { _announcer.AnnounceImmediate(string.Join(". ", parts) + "."); }
+        catch (Exception ex) { Log.Warn("Status", ex.ToString()); }
+    }
+
+    private async Task CollectStatusAsync(List<string> parts)
+    {
+        parts.Add(_service.ClientRunning ? "FS Airlines client running" : "FS Airlines client not running");
+        parts.Add(_sim.IsConnected ? "simulator connected" : "simulator not connected");
         if (_service.ClientRunning)
         {
             var page = await _service.ReadPageAsync(3000);
@@ -282,7 +294,6 @@ internal sealed class CompanionApp
             parts.Add(booked.Ok && booked.Data is { } b ? $"booked {b.Number}, {b.Dep} to {b.Arr}" : LowerFirst(booked.Explain()));
         }
         else parts.Add("not signed in to FS Airlines");
-        _announcer.AnnounceImmediate(string.Join(". ", parts) + ".");
     }
 
     /// <summary>

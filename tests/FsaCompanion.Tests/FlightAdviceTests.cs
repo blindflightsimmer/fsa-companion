@@ -396,7 +396,7 @@ public class FlightAdviceTests
         Assert.Equal("Met: fly one flight of 5 hours or more; your longest in October was 4 hours. You: your longest was 12 hours.", l[3]);
         Assert.Equal("Your goals for December, if you are up for it:", l[4]);
         Assert.StartsWith("1. Fly 26 hours, beating November's 23 hours.", l[5]);
-        Assert.StartsWith("2. Keep your average landing under 180 feet per minute", l[6]);
+        Assert.StartsWith("2. Keep your average landing under 190 feet per minute", l[6]);
         Assert.Equal("Your next Wrapped will say how you did.", l[^1]);
     }
 

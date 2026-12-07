@@ -233,6 +233,7 @@ public sealed partial class FsAirlinesForm
         var now = DateTime.UtcNow;
         if (FsaChallenges.Window(c, now) is not { } window) { SayResult($"{c.Title} is not running now: {FsaChallenges.WhenWords(c, now)}."); return; }
         if (!BookingOpen()) return;
+        using var chain = BeginChain();
         var login = await _svc.FreshPilotAsync();
         if (!login.Ok) { SayResult(login.Explain()); return; }
         string here = login.Data!.Location;
@@ -244,8 +245,9 @@ public sealed partial class FsAirlinesForm
         var visited = mine.Where(f => f.When is { } t && t >= window.from && t <= window.to).Select(f => f.Arr.ToUpperInvariant()).ToHashSet();
         string title = $"Challenge: {c.Title}";
         string? type = TypeFor(c.Goal);
+        // in the dialogs that follow (a list's first line, read as it opens), not spoken: the dialog cut it off
         if (c.Goal.Aircraft is { Length: > 0 })
-            SayResult($"Only {string.Join(", ", c.Goal.Aircraft.Select(AircraftFamily))} counts for {c.Title}: choose one in the aircraft list.");
+            NoteForNextDialog($"Only {string.Join(", ", c.Goal.Aircraft.Select(AircraftFamily))} counts for {c.Title}: choose one in the aircraft list.");
         var legs = FsaChallenges.Legs(c, visited, here);
 
         // a route challenge: choose the route; its departure is then the departure
@@ -253,7 +255,7 @@ public sealed partial class FsAirlinesForm
         {
             if (legs.Count == 0) { SayResult("This challenge names no route to fly."); return; }
             var labels = legs.Select(l => $"{AirportLabel(l.Dep!)} to {AirportLabel(l.Arr)}" + (Same(l.Dep!, here) ? ", from where you are" : $", after a move to {l.Dep}")).ToList();
-            using var pick = new FsaPickDialog(title, "Which way to fly", labels, "&Next");
+            using var pick = new FsaPickDialog(Step(title), "Which way to fly", labels, "&Next", note: TakeNote());
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             var leg = legs[pick.ChosenIndex];
             await FlyBetweenAsync(leg.Dep, leg.Arr, title, type);
@@ -274,7 +276,7 @@ public sealed partial class FsAirlinesForm
             if (choices.Count == 0) { SayResult($"Nothing still to visit for {c.Title} can be flown from {AirportLabel(dep)}."); return; }
             var labels = choices.Select(x => $"{AirportLabel(x.l.Arr)}: " + (x.flights == 0 ? "no scheduled flight, a charter or a new schedule route"
                 : x.flights == 1 ? "1 scheduled flight" : $"{x.flights} scheduled flights") + (c.IsSmallOnly(x.l.Arr) ? ". Short runway: small aircraft only" : "")).ToList();
-            using var pick = new FsaPickDialog($"{title}: where to from {AirportLabel(dep)}?", "Where to", labels, "&Next");
+            using var pick = new FsaPickDialog(Step($"{title}: where to from {AirportLabel(dep)}?"), "Where to", labels, "&Next", note: TakeNote());
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             await FlyBetweenAsync(dep, choices[pick.ChosenIndex].l.Arr, title, type);
             return;
@@ -292,15 +294,15 @@ public sealed partial class FsAirlinesForm
         }
 
         // about how the flight is flown (a type, a length, a landing): any flight from the departure, the task said first
-        SayResult(c.Task);
+        NoteForNextDialog(c.Task);
         await FlyBetweenAsync(dep, null, title, type);
     }
 
     /// <summary>Where the challenge flight leaves from: where the pilot is, or an airport they type; null when cancelled.</summary>
     private string? AskDeparture(string title, string here)
     {
-        using var pick = new FsaPickDialog($"{title}: where from?", "Start from",
-            new[] { $"Fly from where I am, {AirportLabel(here)}", "Fly from another airport (you are asked to move there once you choose a flight)" }, "&Next");
+        using var pick = new FsaPickDialog(Step($"{title}: where from?"), "Start from",
+            new[] { $"Fly from where I am, {AirportLabel(here)}", "Fly from another airport (you are asked to move there once you choose a flight)" }, "&Next", note: TakeNote());
         if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return null;
         return pick.ChosenIndex == 0 ? here : AskAirport(title, "Fly from which airport? Type its ICAO code.");
     }
@@ -313,8 +315,9 @@ public sealed partial class FsAirlinesForm
         var ch = SelectedChallenge();
         string title = ch?.Title ?? "Challenge";
         string? type = ch != null ? TypeFor(ch.Goal) : null;
+        using var chain = BeginChain();
         if (ch?.Goal.Aircraft is { Length: > 0 })
-            SayResult($"Only {string.Join(", ", ch.Goal.Aircraft.Select(a => AircraftFamily(a)))} counts for {title}: choose one in the aircraft list.");
+            NoteForNextDialog($"Only {string.Join(", ", ch.Goal.Aircraft.Select(a => AircraftFamily(a)))} counts for {title}: choose one in the aircraft list.");
         if (await FlyRouteCoreAsync(o.Route, null, $"Challenge: {title}", false, type, "") && o.Then != null)
             SayResult($"After this flight, book {o.Then.Number} from {AirportLabel(o.Then.Dep)} to {AirportLabel(o.Then.Arr)} to finish it.");
     }

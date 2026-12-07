@@ -5,8 +5,8 @@ using System.Security.Cryptography;
 namespace FsaCompanion.Infrastructure;
 
 /// <summary>
-/// Installs a newer release by itself: downloads the release zip from GitHub, checks it (GitHub's SHA-256 when the
-/// release reports one, and that it really holds FSACompanion.exe), unpacks it beside the download, then hands over
+/// Installs a newer release by itself: downloads the release zip from GitHub, checks it (GitHub's SHA-256, without
+/// which nothing is installed, and that it really holds FSACompanion.exe), unpacks it beside the download, then hands over
 /// to a small PowerShell script that waits for this app to close, copies the new files over the app's folder and
 /// starts it again. The app cannot overwrite its own running files, hence the hand-over. Settings, logs and the
 /// airline key's override live in %APPDATA%\FSACompanion and are never touched. Nothing is copied until every check
@@ -38,14 +38,15 @@ public static class AutoUpdater
     /// </summary>
     public static async Task<string?> PrepareAsync(UpdateChecker.Result release, IProgress<string>? progress = null, CancellationToken ct = default)
     {
-        if (release.ZipUrl.Length == 0) return "This release has no download FSA Companion can install";
+        if (WhyNotInstallable(release) is { } why) return why;
         if (!CanWriteInstallFolder()) return $"FSA Companion cannot write to its own folder ({InstallFolder})";
-        string work = Path.Combine(Path.GetTempPath(), "FSACompanion-update");
+        // a name nobody can know beforehand: nothing can be waiting in the folder the update is unpacked in and run from
+        string work = Path.Combine(Path.GetTempPath(), "FSACompanion-update-" + Guid.NewGuid().ToString("N"));
         string zip = Path.Combine(work, $"FSACompanion-{release.Latest}.zip");
         string unpacked = Path.Combine(work, release.Latest);
         try
         {
-            if (Directory.Exists(work)) Directory.Delete(work, recursive: true);
+            RemoveOldWorkFolders();
             Directory.CreateDirectory(work);
 
             progress?.Report($"Downloading FSA Companion {release.Latest}...");
@@ -57,15 +58,12 @@ public static class AutoUpdater
                 await using var file = File.Create(zip);
                 await resp.Content.CopyToAsync(file, ct).ConfigureAwait(false);
             }
-            if (release.Sha256.Length > 0)
+            string actual;
+            await using (var file = File.OpenRead(zip)) actual = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)).ToLowerInvariant();
+            if (actual != release.Sha256)
             {
-                string actual;
-                await using (var file = File.OpenRead(zip)) actual = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)).ToLowerInvariant();
-                if (actual != release.Sha256)
-                {
-                    Log.Warn("Update", $"checksum mismatch: expected {release.Sha256}, got {actual}");
-                    return "The download was damaged (its checksum did not match)";
-                }
+                Log.Warn("Update", $"checksum mismatch: expected {release.Sha256}, got {actual}");
+                return "The download was damaged (its checksum did not match)";
             }
 
             progress?.Report("Unpacking...");
@@ -95,6 +93,28 @@ public static class AutoUpdater
             Log.Warn("Update", $"prepare failed: {ex.Message}");
             return ex is HttpRequestException or TaskCanceledException ? "The download did not finish" : "The update could not be unpacked";
         }
+    }
+
+    /// <summary>Pure: why this release cannot be installed by the app itself, or null when it can be tried. Without
+    /// GitHub's SHA-256 for the zip the download cannot be checked, so it is not installed (the caller offers the
+    /// download page instead).</summary>
+    public static string? WhyNotInstallable(UpdateChecker.Result release)
+    {
+        if (release.ZipUrl.Length == 0) return "This release has no download FSA Companion can install";
+        if (release.Sha256.Length == 0) return "GitHub gave no checksum for this download, so FSA Companion cannot check that it is genuine";
+        return null;
+    }
+
+    /// <summary>Work folders left by earlier updates (the old fixed name too), a day or more old; best effort.</summary>
+    private static void RemoveOldWorkFolders()
+    {
+        try
+        {
+            foreach (string dir in Directory.GetDirectories(Path.GetTempPath(), "FSACompanion-update*"))
+                try { if (DateTime.UtcNow - Directory.GetCreationTimeUtc(dir) > TimeSpan.FromDays(1)) Directory.Delete(dir, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Pure: the folder holding FSACompanion.exe — the zip's root or the one folder inside it (the release

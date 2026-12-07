@@ -62,7 +62,7 @@ public sealed partial class FsAirlinesForm
         _flyNextShow.Items.AddRange(new object[] { "All suggestions", "Real-world routes", "Challenging weather", "Calm weather" });
         _flyNextShow.SelectedIndex = 0;
         _flyNextShow.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
-        _flyNextList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; await FlySelectedSuggestionAsync(); } };
+        _flyNextList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await FlySelectedSuggestionAsync(); } };
     }
 
     private (int min, int max) FlyNextLength() => _flyNextLength.SelectedIndex switch
@@ -380,6 +380,7 @@ public sealed partial class FsAirlinesForm
     private async Task<bool> FlyRouteCoreAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training, string? preferIcao, string lead,
         bool aircraftJustLanded = false)
     {
+        using var chain = BeginChain();
         try
         {
             if (!BookingOpen()) return false;
@@ -387,7 +388,7 @@ public sealed partial class FsAirlinesForm
             if (!ready) return false;
             aircraft = there ?? aircraft;
             if (!await BookRouteAsync(route, aircraft?.Icao ?? preferIcao, aircraft?.Id, lead, trainingAircraftOnly: training)) return false;
-            if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", title,
+            if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", Step("Plan in SimBrief", title),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 await PlanInSimBriefAsync();
             return true;

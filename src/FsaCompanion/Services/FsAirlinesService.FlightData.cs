@@ -97,28 +97,45 @@ public sealed partial class FsAirlinesService
     }
 
     /// <summary>
-    /// Puts the flight's events into the client's report comment, after the pilot's own text, when the client shows
-    /// the box. Read first, so what the pilot typed is kept; written only when it changes. Off the UI thread: both
-    /// are messages to another program's window, which can be slow to answer.
+    /// Puts the delay reason the pilot gave and the flight's events into the client's report comment, after the pilot's
+    /// own text, when the client shows the box. Read first, so what the pilot typed is kept; written only when it
+    /// changes. Off the UI thread: both are messages to another program's window, which can be slow to answer.
     /// </summary>
-    private void WriteFlightDataComment()
+    /// <param name="boxNew">The client has just shown the box: nothing seen in it before counts.</param>
+    private void WriteFlightDataComment(bool boxNew = false)
     {
-        var events = _acars?.FlightData;
-        IntPtr w = _client;
-        if (events is not { Count: > 0 } || w == IntPtr.Zero || !_lastControlIds.Contains(FsaClientCommentId)) return;
-        var list = events.ToList();
         _flightDataCheckedUtc = DateTime.UtcNow;
+        // only for the flight under way: the last flight's log is kept until the next one starts, and its lines must
+        // not go into the next flight's comment
+        if (!Guard.FlightActive || _acars is not { } log || Booked is not { } b || !log.IsFor(FlightKey(b), b.Dep, b.Arr)) return;
+        var list = log.FlightData.ToList();
+        string? delay = FsaFlightDataWatch.DelayLine(log.DelayReason, log.DelayLateMinutes);
+        IntPtr w = _client;
+        if ((list.Count == 0 && delay == null) || w == IntPtr.Zero || !_lastControlIds.Contains(FsaClientCommentId)) return;
+        if (boxNew) _commentSeen = null;
         _ = Task.Run(() =>
         {
             try
             {
                 string now = FsaClientWindow.GetText(w, FsaClientCommentId);
-                string want = FsaFlightDataWatch.Comment(now, list);
-                if (want == now) return;
+                string want = FsaFlightDataWatch.Comment(now, list, delay);
+                if (want == now) { _commentSeen = now; return; }
+                // the box changed since the last look and not by this app: the pilot is typing in it. Replacing the
+                // text now would lose the words typed between this read and the write and throw the caret to the
+                // start, so this look only notes the text; the next (30 seconds on, or the next event) writes
+                string? seen = _commentSeen;
+                _commentSeen = now;
+                if (seen != null && seen != now) return;
                 if (FsaClientWindow.SetText(w, FsaClientCommentId, want))
+                {
+                    _commentSeen = want;
                     Log.Info("fdm", $"report comment: {want.Replace(Environment.NewLine, " | ")}");
+                }
             }
             catch (Exception ex) { Log.Warn("fdm", $"report comment: {ex.Message}"); }
         });
     }
+
+    /// <summary>The comment box's text at the last look (after this app's own write, what it wrote).</summary>
+    private volatile string? _commentSeen;
 }

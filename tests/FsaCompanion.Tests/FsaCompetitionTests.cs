@@ -49,7 +49,7 @@ public class FsaCompetitionTests
     {
         var mine = F(Me, Now, 3);
         var all = new[] { F(Robin, ThisMon.AddDays(1), 6), F(Gus, ThisMon.AddDays(1), 4), F(Me, ThisMon, 2), mine };
-        Assert.Equal("You moved up to 2nd this week, passing Gus. 1 hour 3 minutes behind Robin.", FsaCompetition.Climb(all, mine, Now));
+        Assert.Equal("You moved up to 2nd this week, passing Gus. 1 hour behind Robin.", FsaCompetition.Climb(all, mine, Now));
     }
 
     [Fact]
@@ -67,10 +67,10 @@ public class FsaCompetitionTests
     {
         var mine = F(Me, Now, 1);
         var all = new[] { F(Robin, ThisMon, 6), F(Gus, ThisMon, 0.5), mine };
-        Assert.Equal("You are 2nd this week, ahead of Gus, 5 hours 3 minutes behind Robin.", FsaCompetition.Climb(all, mine, Now));
+        Assert.Equal("You are 2nd this week, ahead of Gus, 5 hours behind Robin.", FsaCompetition.Climb(all, mine, Now));
         var small = F(Me, Now, 0.25);
         var all2 = new[] { F(Robin, ThisMon, 6), F(Me, ThisMon, 1), small };
-        Assert.Equal("You are still 2nd this week, 4 hours 48 minutes behind Robin.", FsaCompetition.Climb(all2, small, Now));
+        Assert.Equal("You are still 2nd this week, 4 hours 45 minutes behind Robin.", FsaCompetition.Climb(all2, small, Now));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class FsaCompetitionTests
         var (week, behind) = FsaCompetition.Snapshot(before, Me, Now.AddHours(-5));
         Assert.Equal(new[] { Gus }, behind);
         var after = before.Append(F(Gus, Now.AddHours(-1), 3)).ToList();
-        Assert.Equal("Gus passed you this week. You are 2nd, 1 hour 3 minutes behind Gus.", FsaCompetition.PassedYou(after, Me, week, behind, Now));
+        Assert.Equal("Gus passed you this week. You are 2nd, 1 hour behind Gus.", FsaCompetition.PassedYou(after, Me, week, behind, Now));
         Assert.Null(FsaCompetition.PassedYou(after, Me, "2026-11-16", behind, Now));   // a new week starts everyone again
         Assert.Null(FsaCompetition.PassedYou(before, Me, week, behind, Now));          // still behind
     }

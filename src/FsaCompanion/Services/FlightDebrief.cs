@@ -25,6 +25,10 @@ public sealed record FlightDebriefResult(int Score, string Verdict, List<Debrief
 {
     /// <summary>The landing's conditions for the pilot's own record (FsaLandingRecord); null when no landing was recorded.</summary>
     public LandingFacts? Landing { get; init; }
+
+    /// <summary>False when the landing could not be judged at all: FSA Companion did not record it and FS Airlines
+    /// filed no landing rate. The score then says nothing about the landing (Share my flight leaves it out).</summary>
+    public bool LandingJudged { get; init; } = true;
 }
 
 /// <summary>
@@ -64,22 +68,25 @@ public static class FlightDebrief
 
         // ---------------- landing ----------------
         var landing = new List<string>();
-        // 0 is FS Airlines' "not recorded", never a landing rate: the recording's own figure is used then
-        int? fpm = input.TouchdownFpm is int v && v != 0 ? Math.Abs(v) : t > 0 ? (int)Math.Round(Math.Abs(Math.Min(0, s[t - 1].VsFpm))) : null;
+        // the rate FS Airlines filed (the client's own, else the report's row in the airline log). 0 is FS Airlines'
+        // "not recorded", never a landing rate: the recording's own figure is used then, and a 0 there is "not
+        // measured" too. The filed rate is judged even when FSA Companion did not record the landing itself.
+        int filedFpm = input.TouchdownFpm is int v && v != 0 ? Math.Abs(v) : Math.Abs(input.Report?.LandingVs ?? 0);
+        int? fpm = filedFpm != 0 ? filedFpm : t > 0 ? OwnTouchdownFpm(s, t) : null;
+        if (fpm is int rate)
+        {
+            string word = LandingWord(rate);
+            // said plainly when the figure is not FS Airlines' own (its tracker recorded none: frozen over the landing)
+            landing.Add(filedFpm == 0
+                ? $"Touchdown at {rate:N0} feet per minute: {word}. FS Airlines recorded no landing rate for this flight, so this is FSA Companion's own measurement."
+                : $"Touchdown at {rate:N0} feet per minute: {word}.");
+            int lost = rate switch { <= 300 => 0, <= 450 => 10, <= 600 => 25, _ => 40 };
+            score -= lost;
+            if (lost > 0) reasons.Add(word + " landing");
+        }
+        else if (t > 0) landing.Add("The landing rate was not recorded: FS Airlines filed none, and FSA Companion's recording shows no sink at touchdown.");
         if (t > 0)
         {
-            if (fpm is int rate)
-            {
-                string word = LandingWord(rate);
-                // said plainly when the figure is not FS Airlines' own (its tracker recorded none: frozen over the landing)
-                bool own = !(input.TouchdownFpm is int fsa && fsa != 0);
-                landing.Add(own
-                    ? $"Touchdown at {rate:N0} feet per minute: {word}. FS Airlines recorded no landing rate for this flight, so this is FSA Companion's own measurement."
-                    : $"Touchdown at {rate:N0} feet per minute: {word}.");
-                int lost = rate switch { <= 300 => 0, <= 450 => 10, <= 600 => 25, _ => 40 };
-                score -= lost;
-                if (lost > 0) reasons.Add(word + " landing");
-            }
             landing.Add($"Speed at touchdown {Kts(s[t - 1].IasKts)}" + (Math.Abs(s[t - 1].BankDeg) > 5 ? $", banked {Math.Abs(s[t - 1].BankDeg):0} degrees {(s[t - 1].BankDeg > 0 ? "left" : "right")}." : ", wings level."));
             if (rwy != null && frame != null)
             {
@@ -141,7 +148,8 @@ public static class FlightDebrief
             else if (input.Runways.Count > 0)
                 landing.Add($"The touchdown was not on a runway the navigation database has at {input.Arrival}.");
         }
-        else landing.Add("FSA Companion did not record this landing (it records only while FSA Companion is running).");
+        else landing.Add("FSA Companion did not record this landing (it records only while FSA Companion is running)."
+                         + (fpm != null ? " Only the landing rate FS Airlines filed is judged." : ""));
         sections.Add(new DebriefSection("Landing", landing));
 
         // ---------------- approach ----------------
@@ -228,7 +236,8 @@ public static class FlightDebrief
         if (input.Report is { } me && FlightRace.Lines(me, input.AirlineLog) is { Count: > 0 } race)
         {
             sections.Add(new DebriefSection("Race the clock", race));
-            highlights.AddRange(race.Where(l => l.StartsWith("Route record", StringComparison.Ordinal)));
+            // only a record that is the pilot's: never the "Route record: ... by someone else. You were behind" line
+            highlights.AddRange(race.Where(FlightRace.IsMyRecord));
         }
 
         // ---------------- money and fuel ----------------
@@ -249,19 +258,23 @@ public static class FlightDebrief
             if (!ferry)
             {
                 long seed = input.Report?.Id ?? (t > 0 ? s[t].Utc.Ticks : s.Count > 0 ? s[0].Utc.Ticks : 0);
-                var said = FlightPassengers.Comments(new PassengerFacts(t > 0 ? fpm : null, tdAlong, bounced, score, bumps, bank, input.LateMinutes, pax, seed));
+                var said = FlightPassengers.Comments(new PassengerFacts(fpm, tdAlong, bounced, score, bumps, bank, input.LateMinutes, pax, seed));
                 if (said.Count > 0) sections.Add(new DebriefSection(pax == 0 ? "What the cargo said" : "What the passengers said", said));
             }
         }
         string verdict = score >= 90 ? "Excellent" : score >= 75 ? "Good" : score >= 60 ? "Fair" : "Needs work";
-        string why = reasons.Count == 0 ? (t > 0 ? "A stable approach and a good landing." : "")
+        bool landingJudged = t > 0 || fpm != null;
+        string why = reasons.Count == 0 ? (t > 0 ? "A stable approach and a good landing." : fpm != null ? "A good landing, by the rate FS Airlines filed." : "")
             : "Points off for " + FsaCompetition.Names(reasons.Distinct().ToList()) + ".";
+        // no recording and no filed rate: the score makes no claim about a landing nobody measured
+        if (!landingJudged) why = (why + " The landing was not recorded, so it is not part of this score.").Trim();
         var summary = new List<string> { $"{verdict} flight: {score} out of 100. {why}".Trim() };
         if (input.Report is { Rating: > 0 } rr) summary.Add($"FS Airlines rating: {rr.Rating:0.#} percent.");
         sections.Insert(0, new DebriefSection("Verdict", summary));
         return new FlightDebriefResult(score, verdict, sections, highlights)
         {
             Landing = t > 0 ? new LandingFacts(s[t].Utc, wind?.CrosswindKts, LandingConditions.IsNight(s[t]), LandingConditions.GoArounds(s, t)) : null,
+            LandingJudged = landingJudged,
         };
     }
 
@@ -282,6 +295,19 @@ public static class FlightDebrief
             return i;
         }
         return -1;
+    }
+
+    /// <summary>
+    /// FSA Companion's own landing rate for touchdown <paramref name="t"/>, used when FS Airlines filed none: the
+    /// largest sink in the last two airborne seconds (one once-a-second sample alone can catch the instant of the
+    /// flare and read far too gentle). Null when that is 0: nothing was measured, never a perfect landing.
+    /// </summary>
+    public static int? OwnTouchdownFpm(IReadOnlyList<FlightSample> s, int t)
+    {
+        double sink = 0;
+        for (int i = t - 1, n = 0; i >= 0 && n < 2 && !s[i].OnGround; i--, n++) sink = Math.Max(sink, -s[i].VsFpm);
+        int rate = (int)Math.Round(sink);
+        return rate > 0 ? rate : null;
     }
 
     public static string LandingWord(int fpm) => fpm switch
@@ -412,6 +438,18 @@ public static class FlightDebrief
         // the air may hold no take-off at all), else the first liftoff
         bool Lifts(int i) => !s[i].OnGround && s[i - 1].OnGround;
         int lift = t > 1 ? Enumerable.Range(1, t - 1).LastOrDefault(Lifts, -1) : Enumerable.Range(1, s.Count - 1).FirstOrDefault(Lifts, -1);
+        // a touch-and-go is not a new take-off: while the ground run before the liftoff was short and never slowed
+        // to taxi speed, the flight began at the liftoff before it
+        while (lift > 1)
+        {
+            int g = lift - 1;
+            while (g > 0 && s[g].OnGround) g--;
+            if (s[g].OnGround || (s[lift].Utc - s[g].Utc).TotalSeconds > 120
+                || Enumerable.Range(g + 1, lift - g - 1).Any(i => s[i].GsKts < 40)) break;
+            int earlier = Enumerable.Range(1, g).LastOrDefault(Lifts, -1);
+            if (earlier < 1) break;
+            lift = earlier;
+        }
         int last = t > 0 ? t : s.Count - 1;
         if (lift > 0 && last > lift)
         {
@@ -567,12 +605,25 @@ public static class FlightDebrief
 /// </summary>
 public static class FlightRace
 {
+    /// <summary>
+    /// Whether a flight's block time can be raced. The block time comes from two clock times (HHMM), so it wraps
+    /// every 24 hours: a flight paused overnight, or one longer than a day, reads hours shorter than it was. Any
+    /// flight whose block time is under 60 percent of its logged time in the air (block time is normally the longer
+    /// of the two) is left out of the race.
+    /// </summary>
+    public static bool Raceable(FsaAirlineFlight f) => f.BlockMinutes > 0 && f.BlockMinutes >= f.Hours * 60 * 0.6;
+
+    /// <summary>Whether a race line says the record is the pilot's own (worth sharing): the winning line, or the
+    /// first flight on the route. Never the line naming somebody else's record.</summary>
+    public static bool IsMyRecord(string line) =>
+        line.StartsWith("Route record!", StringComparison.Ordinal) || line.StartsWith("Route record: nobody else", StringComparison.Ordinal);
+
     public static List<string> Lines(FsaAirlineFlight me, IReadOnlyList<FsaAirlineFlight> log)
     {
         var l = new List<string>();
         int mine = me.BlockMinutes;
-        if (mine <= 0) return l;
-        var same = log.Where(f => f.Id != me.Id && f.BlockMinutes > 0
+        if (mine <= 0 || !Raceable(me)) return l;
+        var same = log.Where(f => f.Id != me.Id && Raceable(f)
                                   && f.Dep.Equals(me.Dep, StringComparison.OrdinalIgnoreCase)
                                   && f.Arr.Equals(me.Arr, StringComparison.OrdinalIgnoreCase)).ToList();
         l.Add($"Block time {FlightDebrief.Duration(mine * 60)}.");
@@ -602,7 +653,7 @@ public static class FlightRace
     /// <summary>The route's record before departure, for the booked flight: null when nobody has flown it.</summary>
     public static string? RecordLine(string dep, string arr, IReadOnlyList<FsaAirlineFlight> log)
     {
-        var best = log.Where(f => f.BlockMinutes > 0 && f.Dep.Equals(dep, StringComparison.OrdinalIgnoreCase)
+        var best = log.Where(f => Raceable(f) && f.Dep.Equals(dep, StringComparison.OrdinalIgnoreCase)
                                   && f.Arr.Equals(arr, StringComparison.OrdinalIgnoreCase)).MinBy(f => f.BlockMinutes);
         return best == null ? null : $"Route record: {FlightDebrief.Duration(best.BlockMinutes * 60)} by {best.Pilot} in {AOrAn(TypeName(best.AircraftType))}.";
     }

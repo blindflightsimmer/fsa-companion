@@ -44,7 +44,8 @@ public static class FsaTraining
 
     /// <summary>
     /// Where the pilot stands. Still in training while every flight on record is a training flight (by its two
-    /// airports) and fewer than <see cref="TrainingProgress.Required"/> of them scored 100 percent — a pilot with
+    /// airports, and by its flight number when the logbook row has one: a charter flown between the same two
+    /// airports is not a training flight and must not count towards passing) and fewer than <see cref="TrainingProgress.Required"/> of them scored 100 percent — a pilot with
     /// other flights has been promoted already. <see cref="TrainingProgress.JustCompleted"/> is true when the latest
     /// flight is the training flight that made it.
     /// </summary>
@@ -52,21 +53,39 @@ public static class FsaTraining
     {
         // the rank is the airline's own say (his rule, 2026-11-29): above the training rank, training is over
         if (traineeRank == false) return new TrainingProgress(false, 0, 0, null, false);
-        var keys = new HashSet<string>(routes.Where(r => r.FlightType == 1).Select(r => Key(r.Dep, r.Arr)));
+        // each training pair, with the flight numbers the schedule gives it
+        var numbers = routes.Where(r => r.FlightType == 1).GroupBy(r => Key(r.Dep, r.Arr))
+            .ToDictionary(g => g.Key, g => g.Select(r => r.Number).ToList());
+        bool IsTraining(FsaAirlineFlight f) => numbers.TryGetValue(Key(f.Dep, f.Arr), out var known)
+                                               && (string.IsNullOrWhiteSpace(f.Number) || known.Any(n => SameNumber(n, f.Number)));
         var ordered = history.OrderByDescending(f => f.When).ToList();
-        var training = ordered.Where(f => keys.Contains(Key(f.Dep, f.Arr))).ToList();
+        var training = ordered.Where(IsTraining).ToList();
         int passed = training.Count(f => f.Rating >= 100);
         // with the training rank known, other flights (a charter) do not mean promoted; without it, they do
         bool onlyTraining = traineeRank == true || training.Count == ordered.Count;
         var latest = ordered.FirstOrDefault();
         bool justCompleted = onlyTraining && passed >= TrainingProgress.Required && latest != null
-                             && keys.Contains(Key(latest.Dep, latest.Arr)) && latest.Rating >= 100
+                             && IsTraining(latest) && latest.Rating >= 100
                              && training.Skip(1).Count(f => f.Rating >= 100) == TrainingProgress.Required - 1;
         return new TrainingProgress(ordered.Count == 0 || (onlyTraining && passed < TrainingProgress.Required),
             training.Count, passed, training.FirstOrDefault(), justCompleted);
     }
 
     private static string Key(string dep, string arr) => dep.ToUpperInvariant() + ">" + arr.ToUpperInvariant();
+
+    /// <summary>Whether a logbook row's flight number is the schedule's: the same letters and digits, whatever the
+    /// case, spaces or dashes ("BVI0103", "bvi 0103"); or the same number where one of them has no airline letters
+    /// ("0103" or "103" for "BVI0103"). Pure.</summary>
+    internal static bool SameNumber(string scheduled, string flown)
+    {
+        static string Norm(string s) => new string(s.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        static string Digits(string s) => new string(s.Where(char.IsDigit).ToArray()).TrimStart('0');
+        string a = Norm(scheduled), b = Norm(flown);
+        if (a.Length == 0 || b.Length == 0) return false;
+        if (a == b) return true;
+        bool bare = !a.Any(char.IsLetter) || !b.Any(char.IsLetter);
+        return bare && Digits(a).Length > 0 && Digits(a) == Digits(b);
+    }
 
     /// <summary>The training flights: the way back from the last training flight first (its return), then those
     /// with a training aircraft waiting, then those from the pilot's own airport, then by flight number.</summary>

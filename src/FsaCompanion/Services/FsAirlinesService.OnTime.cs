@@ -85,13 +85,15 @@ public sealed partial class FsAirlinesService
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
             case "On blocks" when t.In == null:
                 string? inSaid = t.OnBlocks(now, _onTimeParkedSince);
-                int? lateIn = t.Plan is { } p && t.In is { } inn ? (int)Math.Round((inn - p.InUtc).TotalMinutes) : null;
-                bool askIn = lateIn > FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false };
+                int? lateIn = t.Plan is { } p && t.In is { } inn ? (int)Math.Round((inn - p.InUtc).TotalMinutes, MidpointRounding.AwayFromZero) : null;
+                bool askIn = FsaOnTime.AsksForReason(lateIn) && !t.PlanLooksStale && _acars is { DelayAsked: false };
                 Acars(FsaAcars.Report("in", "Arrival report", Oooi(t, "On blocks", t.In, inSaid).Append(AcarsFuelLine()).Concat(AcarsArrivalFuel()), DateTime.UtcNow), askIn ? null : "arrival report");
                 if (askIn && _acars != null)
                 {
                     _acars.DelayAsked = true;
-                    Acars(FsaAcars.DelayRequest(lateIn!.Value, DateTime.UtcNow), "arrival report. The company asks the reason for the delay");
+                    _acars.DelayLateMinutes = lateIn;
+                    // asked at End flight: the report is going up, so the answer cannot reach its comment any more
+                    Acars(FsaAcars.DelayRequest(lateIn!.Value, DateTime.UtcNow, intoComment: false), "arrival report. The company asks the reason for the delay");
                 }
                 break;
         }
@@ -125,9 +127,10 @@ public sealed partial class FsAirlinesService
             said.Add("schedule report");
             _scheduleSpokenReal = DateTime.UtcNow;
             int? late = t.LateMinutes(now, dist, gs);
-            if (late >= FsaOnTime.OnTimeMinutes && _acars is { DelayAsked: false } log)
+            if (FsaOnTime.AsksForReason(late) && !t.PlanLooksStale && _acars is { DelayAsked: false } log)
             {
                 log.DelayAsked = true;
+                log.DelayLateMinutes = late;
                 asked = Acars(FsaAcars.DelayRequest(late!.Value, DateTime.UtcNow), null);
             }
         }
@@ -188,7 +191,17 @@ public sealed partial class FsAirlinesService
         l.Add(_logPenalties.Count == 0 ? "Penalties so far: none." : "Penalties so far: " + string.Join(", ", _logPenalties) + ".");
         l.Add(AcarsFuelLine());
         var report = FsaAcars.Report("on", "Landing report", l, DateTime.UtcNow);
-        Acars(report, "landing report");
+        // landed late and not yet asked why: asked now, while the client's report comment can still take the answer
+        // (at on blocks, which is End flight itself, the report is filed before the pilot can answer)
+        int? lateOn = t.Plan is { } p && t.On is { } on ? (int)Math.Round((on - p.OnUtc).TotalMinutes, MidpointRounding.AwayFromZero) : null;
+        bool askOn = FsaOnTime.AsksForReason(lateOn) && !t.PlanLooksStale && _acars is { DelayAsked: false };
+        Acars(report, askOn ? null : "landing report");
+        if (askOn && _acars != null)
+        {
+            _acars.DelayAsked = true;
+            _acars.DelayLateMinutes = lateOn;
+            Acars(FsaAcars.DelayRequest(lateOn!.Value, DateTime.UtcNow), "landing report. The company asks the reason for the delay");
+        }
         // the client can log the touchdown a moment before the sim's first frame on the ground is recorded: the
         // approach line is added to the report once that frame is in
         if (gates == null && report != null) _ = AddGatesLineAsync(report);
@@ -232,7 +245,7 @@ public sealed partial class FsAirlinesService
             double? avg = _cruiseSpeeds.Add(DateTime.UtcNow, gs);
             bool may = FsaScheduleSpacing.MayAnnounce(_scheduleSpokenReal, DateTime.UtcNow, S.ScheduleUpdateMinutes);
             if (avg != null && t.Progress(now, dist, avg, may) is { } update
-                && Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update), DateTime.UtcNow), "schedule update", repeat: true))
+                && Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update), DateTime.UtcNow), "schedule update", repeat: true, routine: true))
                 _scheduleSpokenReal = DateTime.UtcNow;
         }
         SaveOnTime(force: false);

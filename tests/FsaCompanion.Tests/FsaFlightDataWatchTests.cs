@@ -111,6 +111,32 @@ public class FsaFlightDataWatchTests
         var many = Enumerable.Range(0, 9).Select(i => new FsaFlightDataEvent(FsaFlightDataWatch.Bank, 40, 3000, T0.AddMinutes(i))).ToList();
         Assert.EndsWith("; and 3 more.", FsaFlightDataWatch.Comment("", many));
     }
+
+    [Fact]
+    public void The_report_comment_carries_the_delay_reason_once()
+    {
+        var none = new List<FsaFlightDataEvent>();
+        Assert.Null(FsaFlightDataWatch.DelayLine(null, 25));
+        string delay = FsaFlightDataWatch.DelayLine("Weather", 25)!;
+        Assert.Equal("Delay (FSA Companion): about 25 minutes late. Reason: Weather.", delay);
+        Assert.Equal("Delay (FSA Companion): Reason: Weather.", FsaFlightDataWatch.DelayLine("Weather", null));
+
+        // alone, with no flight data events
+        string c = FsaFlightDataWatch.Comment("Write your comment here...", none, delay);
+        Assert.Equal(delay, c);
+        // written again over itself and the pilot's own words: still one delay line, the words kept
+        Assert.Equal("Busy night.\r\n" + delay, FsaFlightDataWatch.Comment("Busy night.\r\n" + c, none, delay));
+        // with flight data: the delay line first, then the block; an earlier pair is replaced, not repeated
+        var events = new List<FsaFlightDataEvent> { new(FsaFlightDataWatch.Bank, 41, 2300, T0) };
+        string both = FsaFlightDataWatch.Comment("Busy night.", events, delay);
+        Assert.Equal("Busy night.\r\n" + delay + "\r\nFlight data (FSA Companion): bank angle 41 degrees at 2,300 feet, 14:00 UTC.", both);
+        Assert.Equal(both, FsaFlightDataWatch.Comment(both, events, delay));
+        // what the pilot typed AFTER the app's lines is kept too, moved above them
+        Assert.Equal("Busy night.\r\nSorry for the delay.\r\n" + both["Busy night.\r\n".Length..],
+            FsaFlightDataWatch.Comment(both + "\r\nSorry for the delay.", events, delay));
+        // an old comment holding only the flight data block gains the delay line above it
+        Assert.Equal(both, FsaFlightDataWatch.Comment(FsaFlightDataWatch.Comment("Busy night.", events), events, delay));
+    }
 }
 
 public class FsaFlightDataRecordingCheck

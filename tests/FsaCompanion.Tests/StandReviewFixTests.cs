@@ -9,8 +9,8 @@ public class StandReviewFixTests
     private const double Lat = 53.0, Lon0 = -6.0;
     private static double LonAt(double metresEast) => Lon0 + metresEast / (111320 * Math.Cos(Lat * Math.PI / 180));
 
-    private static VatsimPilot Pilot(string cs, double eastM, int alt, string arrival = "") =>
-        new(cs, Lat, LonAt(eastM), alt, 0, "") { Arrival = arrival };
+    private static VatsimPilot Pilot(string cs, double eastM, int alt, string arrival = "", int gs = 0) =>
+        new(cs, Lat, LonAt(eastM), alt, gs, "") { Arrival = arrival };
 
     private static NavStand Stand(int number, string type = "GM", bool jetway = false) =>
         new("G", number, "", type, Lat, Lon0, 0, 60, jetway, "");
@@ -19,7 +19,7 @@ public class StandReviewFixTests
     public void Own_callsign_found_by_filed_destination_when_the_feed_lags_behind_a_fast_aircraft()
     {
         // at 400 kt the feed's position is up to ~12 km behind; the close 1 nm radius finds nobody
-        var pilots = new[] { Pilot("ME1", -9000, 35000, "EGLL"), Pilot("OTHER", -5000, 35000, "LFPG") };
+        var pilots = new[] { Pilot("ME1", -9000, 35000, "EGLL", gs: 410), Pilot("OTHER", -5000, 35000, "LFPG", gs: 400) };
         Assert.Equal("ME1", StandPicker.OwnCallsign(pilots, Lat, Lon0, 35000, onGround: false, groundSpeedKts: 400, destination: "EGLL"));
         // without the speed or the destination the old rule stands: nobody within 1 nm, no answer
         Assert.Null(StandPicker.OwnCallsign(pilots, Lat, Lon0, 35000, onGround: false));
@@ -29,12 +29,12 @@ public class StandReviewFixTests
     [Fact]
     public void Own_callsign_lag_match_refuses_two_candidates_and_a_slow_aircraft()
     {
-        var two = new[] { Pilot("A1", -4000, 35000, "EGLL"), Pilot("A2", -6000, 35000, "EGLL") };
+        var two = new[] { Pilot("A1", -4000, 35000, "EGLL", gs: 400), Pilot("A2", -6000, 35000, "EGLL", gs: 400) };
         Assert.Null(StandPicker.OwnCallsign(two, Lat, Lon0, 35000, onGround: false, groundSpeedKts: 400, destination: "EGLL"));
         // taxiing at 15 kt: about 460 m of lag, so a filed pilot 300 m away is taken, one 800 m away is not
-        var taxi = new[] { Pilot("ME1", 300, 200, "EGLL") };
+        var taxi = new[] { Pilot("ME1", 300, 200, "EGLL", gs: 12) };
         Assert.Equal("ME1", StandPicker.OwnCallsign(taxi, Lat, Lon0, 200, onGround: true, groundSpeedKts: 15, destination: "EGLL"));
-        Assert.Null(StandPicker.OwnCallsign(new[] { Pilot("ME1", 800, 200, "EGLL") }, Lat, Lon0, 200, onGround: true, groundSpeedKts: 15, destination: "EGLL"));
+        Assert.Null(StandPicker.OwnCallsign(new[] { Pilot("ME1", 800, 200, "EGLL", gs: 12) }, Lat, Lon0, 200, onGround: true, groundSpeedKts: 15, destination: "EGLL"));
         // stopped: no lag, only the 25 m rule
         Assert.Null(StandPicker.OwnCallsign(taxi, Lat, Lon0, 200, onGround: true, groundSpeedKts: 0, destination: "EGLL"));
     }

@@ -131,8 +131,9 @@ public class FsAirlinesPenaltyGuardTests
     [Fact]
     public void Low_altitude_only_away_from_both_airports()
     {
-        var g = new FsaPenaltyGuard { Departure = (53.42, -6.27), Arrival = (51.15, -0.19) };
-        g.StartFlight();
+        var g = new FsaPenaltyGuard();
+        g.StartFlight();   // forgets the last flight's airports; this flight's are set once its booking is read
+        g.Departure = (53.42, -6.27); g.Arrival = (51.15, -0.19);
         Assert.Empty(g.Process(Air(1, 180, 900, agl: 300, lat: 53.43, lon: -6.25)));   // near departure
         var said = g.Process(Air(2, 180, 900, agl: 300, lat: 52.5, lon: -3.5));
         Assert.Single(said);
@@ -172,10 +173,36 @@ public class FsAirlinesPenaltyGuardTests
     }
 
     [Fact]
+    public void A_new_flight_forgets_the_last_flights_airports_and_a_pause_restarts_the_speed_timer()
+    {
+        var g = new FsaPenaltyGuard { Departure = (53.42, -6.27), Arrival = (51.15, -0.19), MaxSimRate = 4 };
+        g.StartFlight();
+        Assert.Null(g.Departure); Assert.Null(g.Arrival); Assert.Null(g.MaxSimRate);
+        // 20 seconds above the limit, then the simulator is paused: no warning carries over the pause
+        g.Process(Air(0, 280, 8000));
+        Assert.Single(g.Process(Air(20, 280, 8000)));
+        g.Hold();
+        Assert.Empty(g.Process(Air(300, 280, 8000)));   // the timer starts again here, not 5 minutes ago
+        Assert.Single(g.Process(Air(316, 280, 8000)));
+    }
+
+    [Fact]
+    public void Started_in_the_air_the_landing_still_brings_the_parking_brake_reminder()
+    {
+        var g = new FsaPenaltyGuard();
+        g.StartFlight();
+        g.Process(Air(0, 250, 12000));   // the first sample is airborne: the flight has taken off
+        g.Process(Ground(10, 0));
+        var said = g.Process(Ground(10 + FsaPenaltyGuard.BrakeReminderSeconds + 1, 0));
+        Assert.Contains(said, x => x.Contains("parking brake", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Sim_rate_above_the_route_limit()
     {
-        var g = new FsaPenaltyGuard { MaxSimRate = 1 };
+        var g = new FsaPenaltyGuard();
         g.StartFlight();
+        g.MaxSimRate = 1;
         var said = g.Process(Air(1, 280, 35000, rate: 4));
         Assert.Single(said);
         Assert.Empty(g.Process(Air(2, 280, 35000, rate: 4)));

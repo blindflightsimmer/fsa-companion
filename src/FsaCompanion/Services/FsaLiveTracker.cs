@@ -108,9 +108,21 @@ public sealed class FsaLiveTracker : IDisposable
     /// <summary>Since when every read has succeeded (UTC); null after a failed read, until the next good one.</summary>
     public DateTime? CoverageSince { get; private set; }
 
+    /// <summary>Two good reads further apart than this are not one unbroken watch (the PC slept, the timer stalled).</summary>
+    public static readonly TimeSpan CoverageGap = TimeSpan.FromMinutes(6);
+
     /// <summary>The airline's flights are being watched now: reads succeeding, the last no more than a few minutes old.
     /// Changes are seen within two reads (a flight missing from one read is not yet called ended).</summary>
-    public bool Watching => CoverageSince != null && DateTime.UtcNow - FlightsAtUtc <= TimeSpan.FromMinutes(6);
+    public bool Watching => CoverageSince != null && DateTime.UtcNow - FlightsAtUtc <= CoverageGap;
+
+    /// <summary>
+    /// Pure: <see cref="CoverageSince"/> after a good read at <paramref name="now"/>. Unbroken coverage carries on; it
+    /// starts again from this read when there was none, or when the previous good read is more than
+    /// <see cref="CoverageGap"/> old: time passed with no read at all (the PC asleep) is not watched time, and a
+    /// flight may have started or ended unseen in it.
+    /// </summary>
+    public static DateTime CoverageAfterGoodRead(DateTime? since, DateTime? previousGoodRead, DateTime now) =>
+        since is DateTime s && previousGoodRead is DateTime prev && now - prev <= CoverageGap ? s : now;
 
     public FsaLiveTracker(Func<int> vaId, Func<IAirportDataProvider?> airports, Func<string?> myName, Func<string?> myBookedNumber,
         Action<string> say, Func<bool> speakNotices, Func<Task<string?>> airlinePage)
@@ -250,10 +262,11 @@ public sealed class FsaLiveTracker : IDisposable
                     _say(line);
                 }
 
+            // (before FlightsAtUtc moves on: it is still the previous good read here)
+            CoverageSince = CoverageAfterGoodRead(CoverageSince, Flights != null ? FlightsAtUtc : null, DateTime.UtcNow);
             Flights = placed;
             FlightsAtUtc = DateTime.UtcNow;
             LastError = null;
-            CoverageSince ??= DateTime.UtcNow;
             var othersEnded = ended.Where(f => !IsMine(f)).ToList();
             // "ended" for the airline's log means ANOTHER pilot's flight: this pilot's own report already made the
             // log be read again when it was filed, and forgetting it twice more cost a read each for nothing

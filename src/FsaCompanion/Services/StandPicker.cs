@@ -16,6 +16,9 @@ public sealed record VatsimPilot(string Callsign, double Latitude, double Longit
 public sealed record UkStand(string Identifier, double Latitude, double Longitude, char? CodeLetter, double? MaxWingspanM,
     string? Type, string Status, string? Callsign)
 {
+    /// <summary>The status given to a stand UKCP sent without one: not free.</summary>
+    public const string UnknownStatus = "unknown";
+
     public bool Free => Status.Equals("available", StringComparison.OrdinalIgnoreCase);
 }
 
@@ -68,6 +71,10 @@ public static class StandPicker
     /// <summary>On the ground, the VATSIM pilot this close to the sim's own aircraft is us (same simulator, same position).</summary>
     public const double OwnAircraftGroundMetres = 25;
 
+    /// <summary>Half the wingspan assumed for a parked VATSIM aircraft whose type is not known (no flight plan, or a
+    /// type not in <see cref="AircraftSizes"/>): a 65 m wide-body, so its neighbours are never offered on a guess.</summary>
+    public const double UnknownTypeHalfSpanM = 32.5;
+
     /// <summary>Spans below this prefer GA ramps over gates.</summary>
     public const double SmallAircraftSpanM = 20;
 
@@ -87,13 +94,24 @@ public static class StandPicker
             if (p.AltitudeFt > airport.Altitude + 1000) continue;
             if (Metres(p.Latitude, p.Longitude, airport.Latitude, airport.Longitude) > AirportRadiusNm * 1852) continue;
             if (ownCallsign != null && p.Callsign.Equals(ownCallsign, StringComparison.OrdinalIgnoreCase)) continue;
-            double theirHalfSpan = (AircraftSizes.WingspanM(p.AircraftType) ?? 0) / 2.0;
+            // the stand they are on first: an aircraft of unknown type is sized from it
             NavStand? nearest = null;
             double nearestM = double.MaxValue;
             foreach (var s in stands)
             {
+                if (!s.HasPosition) continue;
                 double m = Metres(p.Latitude, p.Longitude, s.Latitude, s.Longitude);
                 if (m <= s.RadiusM && m < nearestM) { nearest = s; nearestM = m; }
+            }
+            // no flight plan, or a type not in the table: never "no wings at all" (that let the stand next to a
+            // parked heavy be offered). Assume a wide aircraft, or one as wide as the stand it is on when that is wider.
+            double theirHalfSpan = AircraftSizes.WingspanM(p.AircraftType) is double span
+                ? span / 2.0
+                : Math.Max(UnknownTypeHalfSpanM, nearest?.RadiusM ?? 0);
+            foreach (var s in stands)
+            {
+                if (!s.HasPosition) continue;
+                double m = Metres(p.Latitude, p.Longitude, s.Latitude, s.Longitude);
                 // on it (allowing for another sim's or scenery's offset), or their wings overhang it
                 if (m <= Math.Max(OccupiedMinMetres, s.RadiusM * 0.75) || m < s.RadiusM + theirHalfSpan - 3)
                     blocked.TryAdd(s, new StandBlock("occupied", p.Callsign));
@@ -105,7 +123,7 @@ public static class StandPicker
             if (u.Free) continue;
             if (ownCallsign != null && string.Equals(u.Callsign, ownCallsign, StringComparison.OrdinalIgnoreCase)) continue;
             foreach (var s in stands)
-                if (Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude) <= Math.Max(10, s.RadiusM * 0.75))
+                if (s.HasPosition && Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude) <= Math.Max(10, s.RadiusM * 0.75))
                     blocked.TryAdd(s, new StandBlock(u.Status.ToLowerInvariant(), u.Callsign));
         }
         return blocked;
@@ -113,7 +131,7 @@ public static class StandPicker
 
     /// <summary>The VATSIM UK stand at the same place as a navdata stand (within 15 m), or null.</summary>
     public static UkStand? UkStandAt(NavStand s, IEnumerable<UkStand>? ukStands) =>
-        ukStands?.Select(u => (u, m: Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude)))
+        !s.HasPosition ? null : ukStands?.Select(u => (u, m: Metres(u.Latitude, u.Longitude, s.Latitude, s.Longitude)))
             .Where(x => x.m <= 15).OrderBy(x => x.m).Select(x => x.u).FirstOrDefault();
 
     /// <summary>The best free stand, or null when none fits. <paramref name="keep"/> is the stand already given to
@@ -123,6 +141,7 @@ public static class StandPicker
     {
         bool Usable(NavStand s)
         {
+            // IsParkable also refuses a stand with no position in the database: it cannot be checked against traffic
             if (!s.IsParkable || !Fits(s, spanM) || blocked.ContainsKey(s)) return false;
             if (UkStandAt(s, ukStands) is { } u && spanM is double span)
             {
@@ -172,8 +191,22 @@ public static class StandPicker
     /// </para>
     /// </summary>
     public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround,
-        double airborneMetres = 1852, double groundSpeedKts = 0, string? destination = null)
+        double airborneMetres = 1852, double groundSpeedKts = 0, string? destination = null) =>
+        OwnCallsign(pilots, lat, lon, altitudeFt, onGround, out _, airborneMetres, groundSpeedKts, destination);
+
+    /// <summary>
+    /// As above; <paramref name="byLag"/> is true when the answer came from the feed-lag rule and not from position.
+    /// That answer is a good guess, not a certainty, so it must never free a stand: the caller does not exclude that
+    /// callsign from <see cref="Blocked"/> and does not take its VATSIM UK assignment for the pilot's own.
+    /// <para>
+    /// The lag rule only ever takes an aircraft that is MOVING, at roughly our own speed: we are moving (that is why
+    /// there is a lag), so a stranger parked on a stand nearby with the same destination filed is never us.
+    /// </para>
+    /// </summary>
+    public static string? OwnCallsign(IEnumerable<VatsimPilot>? pilots, double lat, double lon, double altitudeFt, bool onGround,
+        out bool byLag, double airborneMetres = 1852, double groundSpeedKts = 0, string? destination = null)
     {
+        byLag = false;
         var all = (pilots ?? Enumerable.Empty<VatsimPilot>()).ToList();
         bool AltOk(VatsimPilot p) => onGround || Math.Abs(p.AltitudeFt - altitudeFt) <= 1000;
         double close = onGround ? OwnAircraftGroundMetres : airborneMetres;
@@ -183,9 +216,17 @@ public static class StandPicker
         double lag = LagMetres(groundSpeedKts);
         if (lag <= close) return null;
         var filed = all.Where(p => p.Arrival.Equals(destination, StringComparison.OrdinalIgnoreCase)
+                                   && SpeedLikeOurs(p.GroundSpeedKts, groundSpeedKts)
                                    && Metres(p.Latitude, p.Longitude, lat, lon) <= lag && AltOk(p)).Take(2).ToList();
-        return filed.Count == 1 ? filed[0].Callsign : null;
+        if (filed.Count != 1) return null;
+        byLag = true;
+        return filed[0].Callsign;
     }
+
+    /// <summary>Whether a feed ground speed can be ours a minute ago: above the parked limit (a parked aircraft is
+    /// never taken for a moving one), and within 30 knots or half of our own speed, whichever is more.</summary>
+    internal static bool SpeedLikeOurs(int theirKts, double ourKts) =>
+        theirKts > ParkedMaxGroundSpeedKts && Math.Abs(theirKts - ourKts) <= Math.Max(30, ourKts * 0.5);
 
     /// <summary>How old, in seconds, the VATSIM position can be when it is compared (cache plus feed refresh).</summary>
     public const double FeedLagSeconds = 60;

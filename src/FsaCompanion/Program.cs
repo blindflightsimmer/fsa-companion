@@ -9,6 +9,8 @@ internal static class Program
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? cls, string title);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
 
     [STAThread]
     private static void Main()
@@ -18,7 +20,13 @@ internal static class Program
         {
             // already running: bring that window forward instead of starting a second copy
             IntPtr w = FindWindow(null, "FSA Companion");
-            if (w != IntPtr.Zero) { ShowWindow(w, 9); SetForegroundWindow(w); }
+            if (w != IntPtr.Zero)
+            {
+                ShowWindow(w, 9);
+                // a dialog of the app is open: IT comes forward (the main window takes no keys while it is up)
+                IntPtr popup = GetLastActivePopup(w);
+                SetForegroundWindow(popup != IntPtr.Zero && popup != w && IsWindowVisible(popup) ? popup : w);
+            }
             return;
         }
 
