@@ -852,7 +852,8 @@ public sealed partial class FsAirlinesForm : Form
         else lines.Add($"Aircraft number {b.AircraftId}");
         lines.Add($"Passengers {b.Passengers}" + (b.PaxBusiness + b.PaxFirst > 0
             ? $" (economy {b.PaxEconomy}, business {b.PaxBusiness}, first {b.PaxFirst})" : ""));
-        lines.Add(FormattableString.Invariant($"Cargo {FsaWeight.Text(b.CargoKg)}"));
+        // the booking's cargo already counts the packages loaded on the aircraft (listed next): not to be loaded twice
+        lines.Add(FormattableString.Invariant($"Cargo {FsaWeight.Text(b.CargoKg)}, packages included"));
         if (b.AircraftId > 0)
         {
             // nothing is loaded or delivered in the air: during a flight the line read before it stands
@@ -962,7 +963,7 @@ public sealed partial class FsAirlinesForm : Form
                       + (b.InProgressState != null || IsFlying() ? FsaInFlight.BriefProgress(_svc.InFlight(b, null).Phase) : "");
         if (b.Route is { } rt) text += $" {char.ToUpperInvariant(FlightTime(rt)[0])}{FlightTime(rt)[1..]}.";
         if (b.Aircraft is { } ac) text += $" {_svc.TypeName(ac)} {ac.Registration}.";
-        text += FormattableString.Invariant($" {b.Passengers} passengers, {FsaWeight.Text(b.CargoKg)} of cargo.");
+        text += FormattableString.Invariant($" {b.Passengers} passengers, {FsaWeight.Text(b.CargoKg)} of cargo, packages included.");
         if (!IsFlying() && b.InProgressState == null && _svc.Stands.DepartureLine is { } dep) text += " " + dep;
         else if (IsFlying() && _svc.Stands.ArrivalLine is { } arr) text += " " + arr;
         SayResult(text);
@@ -1009,7 +1010,7 @@ public sealed partial class FsAirlinesForm : Form
         if (b.Route is { } rt)
             facts.Add(char.ToUpperInvariant(FlightTime(rt)[0]) + FlightTime(rt)[1..]);
         if (b.Aircraft is { } ac) facts.Add($"Aircraft {_svc.TypeName(ac)}, {ac.Registration}");
-        facts.Add(FormattableString.Invariant($"Passengers {b.Passengers}, cargo {FsaWeight.Text(b.CargoKg)}"));
+        facts.Add(FormattableString.Invariant($"Passengers {b.Passengers}, cargo {FsaWeight.Text(b.CargoKg)}, packages included"));
         if (_onBoardFor == b.AircraftId && _onBoardLine != null) facts.Add(_onBoardLine);
         if (RouteRecordLine(b) is { } record) facts.Add(record);
         return facts;
@@ -1070,12 +1071,16 @@ public sealed partial class FsAirlinesForm : Form
         url = FsaPlanMatch.WithLoad(url, b.Passengers, b.CargoKg);
         // the pilot's own airframe and units, or SimBrief drops the load (and switches a pounds pilot to kilograms)
         string bookedIcao = b.Aircraft?.Icao ?? "";
-        string? airframe = await SimBriefMyAirframes.ForAsync(bookedIcao, latest);
-        url = FsaPlanMatch.WithPilotSetup(url, airframe, latest?.PlansInPounds ?? SimBriefMyAirframes.Kept.PlansInPounds);
+        string? airframe = await SimBriefMyAirframes.ForAsync(bookedIcao, latest, freight: b.Passengers == 0);
+        url = FsaPlanMatch.WithPilotSetup(url, airframe, FsaPlanMatch.LinkPounds(FsaWeight.Preference, latest?.PlansInPounds ?? SimBriefMyAirframes.Kept.PlansInPounds, FsaWeight.Pounds));
         Log.Info("fsairlines", "Plan in SimBrief link: " + url);
         // a schedule arrival that cannot be right ("steh=50&stem=20") goes to SimBrief as the estimate instead
         if (b.Route is { TimesEstimated: true } est) url = FsaPlanMatch.WithScheduledArrival(url, est.ArrTime);
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        // SimBrief keeps the load only for a saved airframe (2026-12-07): without one, say what to enter, or the
+        // plan comes back on Auto with a load the booking does not have, and nothing says so
+        if (airframe == null && (b.Passengers > 0 || b.CargoKg > 0))
+            SayResult(FormattableString.Invariant($"SimBrief opened. No saved airframe of yours for the {bookedIcao} is known, so SimBrief may leave the load on Auto: choose your airframe, then set {b.Passengers} passengers and {FsaWeight.Text(b.CargoKg)} of freight, packages included."));
     }
 
     /// <summary>
@@ -1982,7 +1987,7 @@ public sealed partial class FsAirlinesForm : Form
         string own = quote.Centres.FirstOrDefault(c => c.IsFsa) is { } fsa && !centre.IsFsa ? $" FS Airlines' own service would cost {N(fsa.Cost)} v$." : "";
         string text = $"{a.Registration} at {a.Location} is at {quote.ConditionPercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} percent. " +
                       $"It needs: {FsaAircraftRepairParser.NeedsSpoken(quote.Needs)}; it cannot be flown meanwhile.\n\n" +
-                      $"Cheapest: {centre.Line}.{own}\nThe airline has {N(quote.Balance)} v$.\n\n" +
+                      $"Cheapest: {centre.Line}.{own}\n" + (quote.Balance < 0 ? $"The airline is {N(-quote.Balance)} v$ in debt." : $"The airline has {N(quote.Balance)} v$.") + "\n\n" +
                       $"Repair {a.Registration} for {N(centre.Cost)} v$?";
         if (MessageBox.Show(this, text, $"Repair {a.Registration}", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
         {

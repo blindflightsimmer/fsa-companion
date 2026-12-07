@@ -59,3 +59,20 @@ public static class FsaWeight
         ? (kg * PoundsPerKg).ToString("N0", CultureInfo.InvariantCulture) + " pounds"
         : kg.ToString("N0", CultureInfo.InvariantCulture) + " kg";
 }
+
+/// <summary>Figures from FS Airlines' aircraft type page.</summary>
+public static class FsaTypeSpecs
+{
+    /// <summary>
+    /// A type page weight in kg, by the unit the page prints ("141,096 lbs" is 64,000 kg, not 141,096). With no unit
+    /// at all it is taken as kilograms only for a pilot set to kilograms; a figure in any other unit (a cargo space in
+    /// cubic metres) or a bare figure for a pilot set to pounds is null: unknown, never read as kilograms.
+    /// </summary>
+    public static double? Kg(string? text, bool pilotPounds)
+    {
+        if (FsaWeight.ParseKg(text) is double kg) return kg;
+        string t = (text ?? "").Trim();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d[\d.,]*$")) return null;
+        return pilotPounds ? null : FsaPackageParser.Kg(t);
+    }
+}

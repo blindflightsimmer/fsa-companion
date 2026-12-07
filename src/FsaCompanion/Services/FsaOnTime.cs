@@ -71,6 +71,19 @@ public sealed class FsaOnTime
     public DateTime? On { get; set; }
     public DateTime? In { get; set; }
     public FsaFlightClock Clock { get; set; } = new();
+
+    /// <summary>
+    /// The planned minutes still to fly from where the aircraft is now (<see cref="FsaEta.MinutesToGo"/>), set by the
+    /// caller before each read-out; not saved. When set, the expected landing is now plus this, instead of the
+    /// straight-line distance at the present ground speed, which read a climbing aircraft 40 minutes late (it ignores
+    /// the winds ahead, the route's length and the slower climb and descent; 2026-12-07).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? MinutesToGo { get; set; }
+
+    /// <summary>The expected landing: <see cref="MinutesToGo"/> when known, else distance at the ground speed.</summary>
+    private DateTime ExpectedLanding(DateTime now, double distanceNm, double groundSpeedKts) =>
+        MinutesToGo is double m ? now.AddMinutes(m) : now.AddHours(distanceNm / groundSpeedKts);
     /// <summary>The delay band last spoken en route: 1 = 15 minutes behind, -1 = 15 ahead, 0 = on schedule.</summary>
     public int SpokenBand { get; set; }
     public int? CandidateBand { get; set; }
@@ -173,7 +186,7 @@ public sealed class FsaOnTime
         string s = "Schedule: " + string.Join(", ", parts) + ".";
         if (distanceNm is double d && groundSpeedKts is double gs && gs >= 100)
         {
-            var expectedOn = now.AddHours(d / gs);
+            var expectedOn = ExpectedLanding(now, d, gs);
             int late = Minutes(expectedOn - Plan.OnUtc);
             SpokenBand = BandOf(late, 0);
             s += $" Expected on blocks {Clock24(expectedOn + (Plan.InUtc - Plan.OnUtc))} UTC, {Standing(late)}" + (Math.Abs(late) > 2 ? " schedule." : ".");
@@ -195,7 +208,7 @@ public sealed class FsaOnTime
     {
         if (Plan == null || Off == null || On != null || distanceNm is not double d || groundSpeedKts is not double gs) return null;
         if (gs < 100 || d < 30) return null;
-        var expectedOn = now.AddHours(d / gs);
+        var expectedOn = ExpectedLanding(now, d, gs);
         int late = Minutes(expectedOn - Plan.OnUtc);
         int band = BandOf(late, SpokenBand);
         if (band == SpokenBand) { CandidateBand = null; return null; }
@@ -236,7 +249,7 @@ public sealed class FsaOnTime
             return $"Schedule: landed {Delay(Minutes(on - Plan.OnUtc))}; planned on blocks {Clock24(Plan.InUtc)} UTC.";
         if (Off != null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100)
         {
-            var expectedOn = now.AddHours(d / gs);
+            var expectedOn = ExpectedLanding(now, d, gs);
             int late = Minutes(expectedOn - Plan.OnUtc);
             return $"Schedule: {Standing(late)}; expected on blocks {Clock24(expectedOn + (Plan.InUtc - Plan.OnUtc))} UTC, planned {Clock24(Plan.InUtc)}.";
         }
@@ -255,7 +268,7 @@ public sealed class FsaOnTime
         if (Plan == null) return null;
         if (In is { } i) return Minutes(i - Plan.InUtc);
         if (On is { } on) return Minutes(on - Plan.OnUtc);
-        if (Off != null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100) return Minutes(now.AddHours(d / gs) - Plan.OnUtc);
+        if (Off != null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100) return Minutes(ExpectedLanding(now, d, gs) - Plan.OnUtc);
         if (Off is { } off) return Minutes(off - Plan.OffUtc);
         if (Out is { } o) return Minutes(o - Plan.OutUtc);
         return null;
@@ -276,7 +289,7 @@ public sealed class FsaOnTime
         if (On is { } on) return $"landed {Delay(Minutes(on - Plan.OnUtc))}";
         if (Off != null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100)
         {
-            int late = Minutes(now.AddHours(d / gs) - Plan.OnUtc);
+            int late = Minutes(ExpectedLanding(now, d, gs) - Plan.OnUtc);
             return Math.Abs(late) <= 2 ? "on schedule" : $"{Span(late)} {(late > 0 ? "behind" : "ahead of")} schedule";
         }
         if (Off is { } off) return $"airborne {Delay(Minutes(off - Plan.OffUtc))}";
@@ -301,7 +314,7 @@ public sealed class FsaOnTime
             return toGo >= 0 ? $", in {Span(toGo)}" : $", {Span(-toGo)} ago";
         }
         DateTime? expectedOn = Off != null && On == null && distanceNm is double d && groundSpeedKts is double gs && gs >= 100
-            ? now.AddHours(d / gs) : null;
+            ? ExpectedLanding(now, d, gs) : null;
         string Expected(DateTime e, DateTime planned) => $", expected {Clock24(e)}, {Delay(Minutes(e - planned))}";
 
         l.Add($"Off blocks: planned {Clock24(p.OutUtc)}" + (Out is { } o ? Actual(o, p.OutUtc) : Off != null ? "" : Due(p.OutUtc)));
@@ -378,6 +391,95 @@ public sealed class FsaOnTime
         new DateTime(t.Ticks + TimeSpan.TicksPerMinute / 2, t.Kind).ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// How long the flight still has to go by its SimBrief plan, from where the aircraft is (pure). The plan's own times
+/// carry its forecast winds, the route's real length and the climb and descent, which a straight-line distance at
+/// the present ground speed does not. Two ways, the first that works:
+/// <list type="bullet">
+/// <item>the navlog: the planned time at the point of the route abeam the aircraft (most plans have one; a pilot can
+/// turn it off in SimBrief, as the one this was written for had);</item>
+/// <item>proportion: the plan's flight time in the share of the route still to fly, the route taken as the straight
+/// line to the destination stretched by the plan's route distance over the straight-line distance.</item>
+/// </list>
+/// Then a pace correction once airborne 30 minutes: how long the part flown has taken against how long the plan gave
+/// it, held between 0.8 and 1.25, so stronger or weaker winds than forecast move the estimate.
+/// </summary>
+public static class FsaEta
+{
+    public const double MaxOffRouteNm = 100;
+
+    public static double? MinutesToGo(IReadOnlyList<FsaNavFix>? navlog, double lat, double lon, double distToDestNm,
+        double straightLineNm, double routeNm, double enrouteMinutes, double? airborneMinutes)
+    {
+        if (enrouteMinutes <= 0) return null;
+        double? elapsedHere = navlog is { Count: >= 2 } ? PlannedElapsedOnNavlog(navlog, lat, lon) : null;
+        double toGo;
+        if (elapsedHere is double e)
+        {
+            double total = navlog![^1].ElapsedMinutes > 0 ? navlog[^1].ElapsedMinutes : enrouteMinutes;
+            toGo = Math.Max(0, total - e);
+            elapsedHere = Math.Min(e, total);
+            enrouteMinutes = total;
+        }
+        else
+        {
+            if (straightLineNm <= 0 || distToDestNm < 0) return null;
+            double stretch = routeNm > straightLineNm ? routeNm / straightLineNm : 1;
+            double routeTotal = straightLineNm * stretch, routeToGo = Math.Min(routeTotal, distToDestNm * stretch);
+            toGo = enrouteMinutes * routeToGo / routeTotal;
+            elapsedHere = enrouteMinutes - toGo;
+        }
+        return toGo * Pace(airborneMinutes, elapsedHere.Value);
+    }
+
+    /// <summary>Actual minutes flown over the plan's minutes for the same part of the route, 0.8 to 1.25; 1 until
+    /// 30 minutes airborne and 20 planned minutes behind (the climb alone would read as slow).</summary>
+    public static double Pace(double? airborneMinutes, double plannedElapsedMinutes) =>
+        airborneMinutes is double a && a >= 30 && plannedElapsedMinutes >= 20 ? Math.Clamp(a / plannedElapsedMinutes, 0.8, 1.25) : 1;
+
+    /// <summary>The navlog's planned elapsed minutes at the point abeam the aircraft, or null when it is more than
+    /// <see cref="MaxOffRouteNm"/> from the route (a diversion or another route).</summary>
+    public static double? PlannedElapsedOnNavlog(IReadOnlyList<FsaNavFix> navlog, double lat, double lon)
+    {
+        double best = double.MaxValue, elapsed = 0;
+        for (int i = 0; i + 1 < navlog.Count; i++)
+        {
+            var a = navlog[i]; var b = navlog[i + 1];
+            double leg = Nm(a.Lat, a.Lon, b.Lat, b.Lon);
+            double fromA = Nm(a.Lat, a.Lon, lat, lon);
+            double f, off;
+            if (leg < 0.5) { f = 0; off = fromA; }
+            else
+            {
+                double brgLeg = Bearing(a.Lat, a.Lon, b.Lat, b.Lon), brgP = Bearing(a.Lat, a.Lon, lat, lon);
+                double angle = (brgP - brgLeg) * Math.PI / 180, d13 = fromA / EarthNm;
+                double xt = Math.Asin(Math.Clamp(Math.Sin(d13) * Math.Sin(angle), -1, 1));
+                double at = Math.Acos(Math.Clamp(Math.Cos(d13) / Math.Cos(xt), -1, 1)) * EarthNm * Math.Sign(Math.Cos(angle));
+                f = Math.Clamp(at / leg, 0, 1);
+                off = f is 0 ? fromA : f is 1 ? Nm(b.Lat, b.Lon, lat, lon) : Math.Abs(xt) * EarthNm;
+            }
+            if (off < best) { best = off; elapsed = a.ElapsedMinutes + f * (b.ElapsedMinutes - a.ElapsedMinutes); }
+        }
+        return best <= MaxOffRouteNm ? elapsed : null;
+    }
+
+    private const double EarthNm = 3440.065;
+
+    private static double Nm(double lat1, double lon1, double lat2, double lon2)
+    {
+        double r = Math.PI / 180, dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+        double h = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(lat1 * r) * Math.Cos(lat2 * r) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return 2 * EarthNm * Math.Asin(Math.Min(1, Math.Sqrt(h)));
+    }
+
+    private static double Bearing(double lat1, double lon1, double lat2, double lon2)
+    {
+        double r = Math.PI / 180, dLon = (lon2 - lon1) * r;
+        double y = Math.Sin(dLon) * Math.Cos(lat2 * r), x = Math.Cos(lat1 * r) * Math.Sin(lat2 * r) - Math.Sin(lat1 * r) * Math.Cos(lat2 * r) * Math.Cos(dLon);
+        return (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
 }
 
 /// <summary>

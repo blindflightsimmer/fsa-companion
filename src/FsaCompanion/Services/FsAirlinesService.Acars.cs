@@ -36,6 +36,8 @@ public sealed partial class FsAirlinesService
     private DateTime? _acarsPivotalSince;
     /// <summary>When the take-off-or-landing state was last worked out (each guard frame of an active flight).</summary>
     private DateTime _acarsPivotalSeenUtc = DateTime.MinValue;
+    /// <summary>When the airborne report was filed, while its announcement waits for 10,000 feet; null otherwise.</summary>
+    private DateTime? _acarsAirborneUnsaid;
 
     /// <summary>Taking off or landing NOW: the latch, but only while the flight is active and frames still come.
     /// An abort on the take-off roll or a simulator lost on the approach leaves the latch set with nothing to clear
@@ -72,7 +74,7 @@ public sealed partial class FsAirlinesService
         _acarsFuel = null;
         _acarsPending.Clear();
         _acarsPivotal = false;
-        _acarsPivotalSince = null;
+        _acarsPivotalSince = null; _acarsAirborneUnsaid = null;
         _acarsOnVatsim = false;
         _acarsVatsimSeenLastLook = false;
         _acarsNetwork = null;
@@ -226,6 +228,15 @@ public sealed partial class FsAirlinesService
         bool was = _acarsPivotal;
         _acarsPivotalSeenUtc = DateTime.UtcNow;
         _acarsPivotal = critical && DateTime.UtcNow - _acarsPivotalSince < TimeSpan.FromMinutes(5);
+        // the airborne report alone waits for 10,000 feet: it is not needed in the climb and distracts there (the
+        // pilot, 2026-12-07). Everything else (stand changes, holding, warnings) keeps the take-off rule above.
+        // Announced at 10,000 feet, at cruise, on the way down or 15 minutes after take-off, whichever comes first
+        if (_acarsAirborneUnsaid is { } since && (f.PressureAltitudeFt >= 10_000 || _cruise.CruiseReached || _cruise.Descending
+            || f.OnGround > 0.5 || DateTime.UtcNow - since >= TimeSpan.FromMinutes(15)))
+        {
+            _acarsAirborneUnsaid = null;
+            AcarsNotify("airborne report");
+        }
         if (was && !_acarsPivotal && _acarsPending.Count > 0)
         {
             var held = _acarsPending.Distinct().ToList();
@@ -936,11 +947,17 @@ public sealed partial class FsAirlinesService
     }
 
     /// <summary>The arrival report's fuel lines (trip and landing fuel against the plan, gate to gate).</summary>
-    private List<string> AcarsArrivalFuel()
+    private List<string> AcarsArrivalFuel() =>
+        FsaAcars.FuelReport(_acars?.FuelOutKg, _acars?.FuelOffKg, _acars?.FuelOnKg, AcarsFuelKg(), AcarsPlanSummary());
+
+    /// <summary>The airborne report's fuel against the plan (take-off, taxi, the landing fuel it gives).</summary>
+    private List<string> AcarsAirborneFuel() => FsaAcars.AirborneFuel(_acars?.FuelOutKg, _acars?.FuelOffKg, AcarsPlanSummary());
+
+    /// <summary>The SimBrief plan's fuel summary when the plan is for the booked flight; null otherwise.</summary>
+    private FsaOfpSummary? AcarsPlanSummary()
     {
         var b = Booked;
-        var plan = _acarsPlan != null && b != null && Same(_acarsPlan.Origin, b.Dep) && Same(_acarsPlan.Destination, b.Arr) ? _acarsPlan.Summary : null;
-        return FsaAcars.FuelReport(_acars?.FuelOutKg, _acars?.FuelOffKg, _acars?.FuelOnKg, AcarsFuelKg(), plan);
+        return _acarsPlan != null && b != null && Same(_acarsPlan.Origin, b.Dep) && Same(_acarsPlan.Destination, b.Arr) ? _acarsPlan.Summary : null;
     }
 
     /// <summary>The fuel on board from the simulator, for the reports; empty without a fresh frame.</summary>

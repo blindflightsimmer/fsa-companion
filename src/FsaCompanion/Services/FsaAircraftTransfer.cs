@@ -121,11 +121,15 @@ public static class FsaAircraftTransferParser
         return $"about {FsaOnTime.Span(minutes)}, around {at.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC {day}";
     }
 
-    /// <summary>"18.816v$" or "1,234,567 v$" as a whole number: the website separates thousands with dots.</summary>
+    /// <summary>"18.816v$" or "1,234,567 v$" as a whole number: the website separates thousands with dots. A minus
+    /// before the number is kept ("-2.000.000v$", an airline in debt; the bank page prints them so): dropped, the
+    /// repair dialog told a pilot an airline in debt had money for the repair.</summary>
     public static long Money(string? text)
     {
-        string digits = Regex.Replace(Regex.Match(text ?? "", @"[\d.,]+").Value, @"[.,]", "");
-        return long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : 0;
+        var m = Regex.Match((text ?? "").Replace('−', '-'), @"(-\s*)?([\d.,]+)");
+        string digits = Regex.Replace(m.Groups[2].Value, @"[.,]", "");
+        if (!long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out long v)) return 0;
+        return m.Groups[1].Success ? -v : v;
     }
 
     /// <summary>The page's own message when it refuses (an error or notice box), or null.</summary>

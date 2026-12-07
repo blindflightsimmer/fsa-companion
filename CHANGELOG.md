@@ -2,6 +2,25 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.30.3 - 7 December 2026
+- Expected landing and on-blocks times (In flight list, Timings, schedule reports) now come from your SimBrief plan's own times for the rest of the route, corrected by how your flight is keeping pace with the plan, instead of the straight-line distance at the present ground speed. That figure ignored the winds ahead and the route's real length, and in the climb it read 40 minutes late on a flight that was early.
+- ACARS airborne report: with a SimBrief plan it now says where the fuel stands against the plan: take-off fuel against the plan's, taxi fuel used against the plan's, and the landing fuel that gives if the trip burns as planned.
+- The ACARS airborne report is now announced from 10,000 feet (or at cruise, or 15 minutes after take-off), not at 2,500 feet: nothing in it is needed in the climb. Other messages are announced as before.
+- Plan in SimBrief now always asks for the detailed navlog: SimBrief's dispatch page had it switched off for links from FS Airlines, and the expected landing time, fuel checks and position reports read it.
+- Add to schedule: the window now has the website's load limits, Limit passengers to and Limit cargo to (kg). FS Airlines then books no more than that on the flight, for every pilot who books it. Unticked, as before, means no limit.
+- The booked flight's cargo is now read "cargo X, packages included": the booking's figure already counts the packages on board, which are listed next, so they could be loaded twice.
+- Flight report window: cargo and package income are no longer read as "Cargo: 1003"; income, costs, ticket prices, passengers by class, packages and the fuel at each stage are read with their units, and raw fields such as "Ts" are left out.
+- Repairs: an airline in debt is now said to be in debt, not to have money.
+- Aircraft type weights from the FS Airlines website are read in the unit the page prints.
+- Add to schedule: a limit of 0 is refused (untick for no limit), and the route is not added if FS Airlines did not take a limit.
+- Charters: a refusal mentioning a booked flight is no longer announced as "Charter booked", and a refused destination is no longer offered as a confirmation.
+- Editing a route keeps its passenger or cargo limit.
+- After booking or cancelling, the Fleet tab no longer shows the aircraft's old booked state.
+- A website outage no longer leaves "your account cannot add routes" or "cannot repair" for the rest of the session.
+- Ready check: the "fly it lighter, FS Airlines pays either way" claim is gone (it was never measured), and "loaded to the maximum" now uses FS Airlines' own maximum zero fuel weight, only when the booking is at it and some load is on board.
+- Plan in SimBrief: your weight unit setting wins over a kilogram plan made from FS Airlines' link; a freighter airframe is never named for a passenger booking; an old plan's North Atlantic or Pacific track route is not copied to a new date; and when no airframe of yours is known, it says what to enter.
+- The in-flight refuelling warning uses your weight unit.
+
 ## 1.30.2 - 7 December 2026
 - ACARS: the message is now a read-only text box, so the screen reader can read it by word and by letter as well as by line. Each new message starts at its top; before, the list stayed on the line you had reached in the previous message.
 

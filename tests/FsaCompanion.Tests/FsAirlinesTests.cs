@@ -459,6 +459,16 @@ public class FsAirlinesCharterParserTests
     }
 
     [Fact]
+    public void A_refusal_naming_a_booked_flight_is_not_a_booking()
+    {
+        Assert.False(FsaCharterParser.Outcome("<div id=\"MainText\"><p>You already have a flight booked. Cancel it first.</p></div>", "u").Booked);
+        // step 2 shown again with double quotes: refused, not a confirmation to press Yes on
+        var again = FsaCharterParser.Outcome("<div id=\"MainText\"><p>Destination not allowed</p><form method=\"post\"><input type=\"text\" name=\"arr\" value=\"XXXX\"><input type=\"submit\" name=\"go\" value=\"Next\"></form></div>", "u");
+        Assert.False(again.Booked);
+        Assert.Null(again.Confirm);
+    }
+
+    [Fact]
     public void Step2_answer_without_a_form_is_the_pages_message()
     {
         var r = FsaCharterParser.Outcome("<div id=\"MainText\"><p>Airport XXXX not found</p></div>", "u");

@@ -104,6 +104,9 @@ public static class FsaPlanMatch
         DateTime? fresh = nowUtc is { } now && plan.Times is { } times && !FsaOnTime.PlanDateFits(times.OutUtc, now)
             ? NewPlanDeparture(now) : null;
         if (fresh != null) hasTime = true;
+        // North Atlantic (and Pacific) tracks are published for one day: an old plan's "NATA" route on another date
+        // names a track that no longer exists or now runs elsewhere, so SimBrief is left to route that plan itself
+        if (fresh != null && hasRoute && HasDailyTrack(plan.Route)) hasRoute = false;
         if (!hasRoute && !hasTime) return dispatchUrl;
 
         int q = dispatchUrl.IndexOf('?');
@@ -205,6 +208,18 @@ public static class FsaPlanMatch
     /// the freight goes in the pilot's units, because the link's "units=" switches the whole plan to it (FS Airlines'
     /// link always says KGS). Null leaves that part of the link as it is.
     /// </summary>
+    /// <summary>
+    /// The unit for the SimBrief link: the pilot's own choice in Settings when they made one ("lbs" or "kg"), since a
+    /// plan made from FS Airlines' link (always KGS) would otherwise teach kilograms and keep every later link in
+    /// kilograms; with "account", the unit of their latest SimBrief plans, else the app's.
+    /// </summary>
+    public static bool LinkPounds(string? preference, bool? plansInPounds, bool appPounds) => preference switch
+    {
+        "lbs" => true,
+        "kg" => false,
+        _ => plansInPounds ?? appPounds,
+    };
+
     public static string WithPilotSetup(string dispatchUrl, string? airframeId, bool? pounds)
     {
         int q = dispatchUrl.IndexOf('?');
@@ -220,6 +235,9 @@ public static class FsaPlanMatch
             if (i < 0) pairs.Add(pair); else pairs[i] = pair;
         }
         if (!string.IsNullOrWhiteSpace(airframeId)) Set("type", airframeId.Trim());
+        // the detailed navlog, always: the dispatch page's defaults turned it off (his plan of 2026-12-07 came back
+        // with navlog=0), and the expected landing, the fuel checks and the position reports all read it
+        Set("navlog", "1");
         // "cargo" is in thousands of the link's units
         if (pounds is { } lbs && Value("cargo") is { } cargoText
             && double.TryParse(cargoText, NumberStyles.Float, CultureInfo.InvariantCulture, out double cargo))
@@ -246,6 +264,12 @@ public static class FsaPlanMatch
         pairs.Add("stem=" + (arrHhmm % 100).ToString(CultureInfo.InvariantCulture));
         return dispatchUrl[..q] + "?" + string.Join("&", pairs);
     }
+
+    /// <summary>A route using an organised track published for one day: a North Atlantic track ("NATA") or a
+    /// Pacific one ("PACOTS"/"PACF").</summary>
+    public static bool HasDailyTrack(string? route) =>
+        System.Text.RegularExpressions.Regex.IsMatch(route ?? "", @"(^|\s)(NAT[A-Z]|PACOTS\w*|PAC[A-Z0-9]{1,2})(\s|$)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>A route with at least one waypoint or airway: empty, "DCT" and "DCT DCT" are not.</summary>
     public static bool IsRealRoute(string? route) =>
@@ -282,6 +306,10 @@ public static class FsaPlanMatch
         if (r.Remarks.Length > MaxRemarks) return $"The remarks are longer than {MaxRemarks} characters.";
         if (r.TechnicalStops.Length > MaxRemarks) return $"The technical stops are longer than {MaxRemarks} characters.";
         if (r.Price is int p && (p < 1 || p > 9999)) return "The ticket price must be between 1 and 9999.";
+        // not 0: how FS Airlines stores a limit of 0 is not known, and it may read it as no limit at all, so a pilot
+        // who ticked the box and left it at 0 would believe the route limited when it is not
+        if (r.PaxLimit is int pax && (pax < 1 || pax > 99999)) return "The passenger limit must be between 1 and 99999. For no limit, untick Limit passengers.";
+        if (r.CargoLimitKg is int cargo && (cargo < 1 || cargo > 999999)) return "The cargo limit must be between 1 and 999999 kilograms. For no limit, untick Limit cargo.";
         return null;
     }
 

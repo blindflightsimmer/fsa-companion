@@ -34,6 +34,21 @@ public sealed class FsaApiClient
     /// <summary>What booking or cancelling changes: the booking, and the pilot's budget (a cancelling fine).</summary>
     public static readonly string[] BookingAndBudget = { "getBookedFlights", "getActiveFlights", "getPilotStatus", "getPilotData" };
 
+    /// <summary>
+    /// A booking was made or cancelled (or may have been: no answer): the booking answers are forgotten, and so is
+    /// the kept fleet list, where the aircraft's "Booked" state changes too. A pilot's own booking never shows on the
+    /// Flight Monitor, so nothing else would tell the Fleet tab. No call is made here; the list is read again only
+    /// when next needed. <see cref="BookingChanged"/> lets the service mark the fleet changed.
+    /// </summary>
+    public void ForgetAfterBooking()
+    {
+        Gate.Forget(BookingAndBudget);
+        Gate.Forget("getAircraftList");
+        BookingChanged?.Invoke();
+    }
+
+    public event Action? BookingChanged;
+
     /// <summary>What loading packages changes: what the aircraft carries, what is left here, the booked load.</summary>
     public static readonly string[] PackageState = { "getAircraftPackages", "getAirportPackageSummary", "getBookedFlights", "getActiveFlights" };
 
@@ -227,8 +242,38 @@ public sealed class FsaApiClient
             "fuel_used", "salary", "profit", "simrate", "vs", "comment", "cheat", "pic", "pid", "va", "va_id", "pilot_id",
             "ac_id", "route_id", "os", "interface", "simversion", "location_lat", "location_lon", "location_heading",
             "location_altitude", "comment64",
+            // read below with their units and meaning, or left out: in getReportDetail "cargo" and "packages" are
+            // INCOME in v$ (report 4729787: cargo 1003 = the reports list's cargo_income), the fuel_* figures are kg
+            // (fuel_dep - fuel_finish = fuel_used), and ts, versions and factors mean nothing read out
+            "cargo", "packages", "packages_kg", "ticket", "ticket_business", "ticket_first", "crew", "landing_fee", "bonus",
+            "fuel_bought", "fuel_start", "fuel_dep", "fuel_takeoff", "fuel_land", "fuel_finish", "fuelprice",
+            "pax_economy", "pax_business", "pax_first", "ts", "version", "multiplier", "ticket_factor", "flightstate",
+            "deptime", "arrtime", "loc_deptime", "loc_arrtime", "flighttype", "ac_type",
         };
         var extra = new List<(string, string)>();
+        bool Has(string k) => r.ValueKind == JsonValueKind.Object && r.TryGetProperty(k, out var x) && x.ValueKind is JsonValueKind.Number or JsonValueKind.String && x.ToString().Length > 0;
+        string Money(string k) => D(r, k).ToString("N0", CultureInfo.InvariantCulture) + " v$";
+        if (Has("ac_type")) extra.Add(("Aircraft type", S(r, "ac_type")));
+        if (Has("pax_economy") && I(r, "pax_business") + I(r, "pax_first") > 0)
+            extra.Add(("Passengers by class", $"economy {I(r, "pax_economy")}, business {I(r, "pax_business")}, first {I(r, "pax_first")}"));
+        if (D(r, "packages_kg") > 0) extra.Add(("Packages", FsaWeight.Text(D(r, "packages_kg"))));
+        var income = new List<string>();
+        if (D(r, "cargo") > 0) income.Add("cargo " + Money("cargo"));
+        if (D(r, "packages") > 0) income.Add("packages " + Money("packages"));
+        if (D(r, "bonus") > 0) income.Add("bonus " + Money("bonus"));
+        if (income.Count > 0) extra.Add(("Income", string.Join(", ", income)));
+        if (Has("ticket"))
+            extra.Add(("Ticket prices", "economy " + Money("ticket") + (D(r, "ticket_business") > 0 ? ", business " + Money("ticket_business") : "")
+                + (D(r, "ticket_first") > 0 ? ", first " + Money("ticket_first") : "")));
+        var costs = new List<string>();
+        if (D(r, "crew") > 0) costs.Add("crew " + Money("crew"));
+        if (D(r, "landing_fee") > 0) costs.Add("landing fee " + Money("landing_fee"));
+        if (costs.Count > 0) extra.Add(("Costs", string.Join(", ", costs)));
+        var fuel = new List<string>();
+        foreach (var (k, w) in new[] { ("fuel_start", "at the start"), ("fuel_dep", "off blocks"), ("fuel_takeoff", "take-off"), ("fuel_land", "landing"), ("fuel_finish", "on blocks") })
+            if (Has(k)) fuel.Add($"{w} {FsaWeight.Text(D(r, k))}");
+        if (fuel.Count > 0) extra.Add(("Fuel on board", string.Join(", ", fuel)));
+        if (D(r, "fuel_bought") > 0) extra.Add(("Fuel bought", FsaWeight.Text(D(r, "fuel_bought"))));
         if (r.ValueKind == JsonValueKind.Object)
             foreach (var p in r.EnumerateObject())
                 if (!known.Contains(p.Name) && p.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number && p.Value.ToString().Length > 0)
@@ -448,7 +493,7 @@ public sealed class FsaApiClient
         args["ac_id"] = Num(aircraftId);
         var (st, data, err) = await CallAsync("bookFlight", args, ct: ct);
         // (no answer at all — a timeout — may still have booked: what is kept is not trusted either way)
-        if (st == "SUCCESS" || err != null) Gate.Forget(BookingAndBudget);
+        if (st == "SUCCESS" || err != null) ForgetAfterBooking();
         var row = Rows(data).FirstOrDefault();
         string msg = row.ValueKind == JsonValueKind.Object ? S(row, "message") : "";
         return new(st, msg, err);
@@ -457,7 +502,7 @@ public sealed class FsaApiClient
     public async Task<FsaResult<double>> CancelFlightAsync(FsaPilot p, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("cancelFlight", PilotArgs(p), ct: ct);
-        if (st == "SUCCESS" || err != null) Gate.Forget(BookingAndBudget);
+        if (st == "SUCCESS" || err != null) ForgetAfterBooking();
         var row = Rows(data).FirstOrDefault();
         return new(st, row.ValueKind == JsonValueKind.Object ? D(row, "loss") : 0, err);
     }

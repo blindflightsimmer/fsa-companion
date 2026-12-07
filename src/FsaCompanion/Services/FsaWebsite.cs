@@ -22,6 +22,14 @@ public sealed record FsaBriefing(IReadOnlyList<FsaBriefingSection> Sections, str
 public sealed partial class FsaWebsite
 {
     private const string Base = "https://www.fsairlines.net";
+
+    /// <summary>What a page that is not the signed-in crew centre is reported as. It contains "could not be reached"
+    /// on purpose: no caller takes that for a refusal (no permission, no repair) that is kept for the session.</summary>
+    public const string NotCrewCentre = "The FS Airlines website could not be reached properly: it did not show its crew centre. Try again later";
+
+    /// <summary>A signed-in crew centre page: every one carries the Logout link (all captured pages do); a
+    /// maintenance or error page, or a login page, does not.</summary>
+    public static bool IsCrewCentrePage(string html) => html.Contains("logout", StringComparison.OrdinalIgnoreCase);
     private readonly CookieContainer _cookies = new();
     private readonly HttpClient _http;
     private bool _signedIn;
@@ -466,14 +474,17 @@ public static class FsaCharterParser
         if (html.Contains("class='preflight'", StringComparison.Ordinal) || html.Contains("class=\"preflight\"", StringComparison.Ordinal))
             return new FsaCharterResult(true, "Charter booked", null);
         string text = MainText(html);
-        // measured 2026-11-27 (a live charter EIDW-EGKK): the wizard answers "Book Charter Flight / Flight booked /
-        // continue" — a short page, not the briefing
-        if (Regex.IsMatch(text, @"\bFlight booked\b", RegexOptions.IgnoreCase))
-            return new FsaCharterResult(true, "Charter booked", null);
         var form = Regex.Match(MainArea(html), @"<form[^>]*>(.*?)</form>", RegexOptions.Singleline);
         // step 2 shown AGAIN (a refused destination) has the destination as a visible TEXT box; a confirmation
         // step may carry it hidden — only the first is "not booked, here is why"
-        bool step2Again = Regex.IsMatch(form.Groups[1].Value, @"<input[^>]*type='text'[^>]*name='arr'|<input[^>]*name='arr'[^>]*type='text'", RegexOptions.IgnoreCase);
+        // (either quote style)
+        bool step2Again = Regex.IsMatch(form.Groups[1].Value, @"<input[^>]*type=['""]text['""][^>]*name=['""]arr['""]|<input[^>]*name=['""]arr['""][^>]*type=['""]text['""]", RegexOptions.IgnoreCase);
+        // measured 2026-11-27 (a live charter EIDW-EGKK): the wizard answers "Book Charter Flight / Flight booked /
+        // continue". The phrase counts only on such a page: inside a refusal ("You already have a flight booked")
+        // or on a page that shows the form again, it is not a booking
+        if (!step2Again && Regex.IsMatch(text, @"\bFlight booked\b", RegexOptions.IgnoreCase)
+            && !Regex.IsMatch(text, @"\b(already|cannot|can't|not|no)\b[^.]{0,40}\bflight booked\b", RegexOptions.IgnoreCase))
+            return new FsaCharterResult(true, "Charter booked", null);
         if (form.Success && !step2Again)
         {
             var fields = new Dictionary<string, string>();

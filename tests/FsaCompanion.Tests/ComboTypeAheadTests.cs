@@ -55,15 +55,23 @@ public class LighterAircraftAndNoRoomTests
         Assert.Single(w);
         Assert.Contains("lighter", w[0]);
         Assert.Contains("FS Airlines loaded this booking to the aircraft's maximum zero fuel weight (58,500 kg)", w[0]);
-        Assert.EndsWith("You can fly it lighter: FS Airlines pays for the booked load either way.", w[0]);
+        // the "paid in full" claim was never measured and sat in a box headed "FS Airlines may not accept this"
+        Assert.DoesNotContain("pays for the booked load", w[0]);
     }
 
     [Fact]
-    public void A_lighter_aircraft_on_a_booking_well_under_the_maximum_only_gets_the_pay_note()
+    public void A_lighter_aircraft_on_a_booking_well_under_the_maximum_gets_no_maximum_note()
     {
         var w = FsaCompanion.Services.FsaReadyCheck.Evaluate(Charter(53400) with { MaxZeroFuelKg = 62500 });
         Assert.DoesNotContain("loaded this booking to", w[0]);
-        Assert.EndsWith("FS Airlines pays for the booked load either way.", w[0]);
+        Assert.DoesNotContain("pays for the booked load", w[0]);
+    }
+
+    [Fact]
+    public void An_aircraft_not_loaded_yet_or_a_booking_over_the_maximum_gets_no_maximum_note()
+    {
+        Assert.DoesNotContain("loaded this booking to", FsaCompanion.Services.FsaReadyCheck.Evaluate(Charter(41721))[0]);   // nothing on board
+        Assert.DoesNotContain("loaded this booking to", FsaCompanion.Services.FsaReadyCheck.Evaluate(Charter(53400) with { MaxZeroFuelKg = 55000 })[0]);
     }
 
     [Fact]

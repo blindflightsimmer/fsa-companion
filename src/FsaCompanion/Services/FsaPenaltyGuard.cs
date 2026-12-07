@@ -199,7 +199,7 @@ public sealed class FsaPenaltyGuard
         if (!_fuelWarned && s.FuelKg - _minFuelKg.Value > 100)
         {
             _fuelWarned = true;
-            said.Add(FormattableString.Invariant($"Fuel went up by {s.FuelKg - _minFuelKg.Value:0} kilograms during the FS Airlines flight. The client treats that as refuelling in flight."));
+            said.Add($"Fuel went up by {FsaWeight.Text(Math.Round(s.FuelKg - _minFuelKg.Value))} during the FS Airlines flight. The client treats that as refuelling in flight.");
         }
     }
 

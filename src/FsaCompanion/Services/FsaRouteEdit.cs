@@ -238,9 +238,27 @@ public static class FsaRouteEditParser
             var locked = new Dictionary<string, string>();
             foreach (Match c in Regex.Matches(body, @"<(input|select|textarea)\b([^>]*)>", RegexOptions.IgnoreCase))
                 AddControl(fields, locked, c.Groups[1].Value, c.Groups[2].Value, body, c.Index + c.Length);
+            EnableSetLimits(fields, locked);
             return fields.Any(f => f.Key == "route") ? new FsaRouteEditForm(fields, locked) : null;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The page's script enables a limit's value box when its "no limit" box is unticked; the markup has the box
+    /// disabled (the Insert Route page does: limit_pax and limit_cargo disabled='true'). Read as plain markup, a route
+    /// WITH a limit would post neither the box nor the value, and the site could clear the limit on any edit. So a
+    /// set limit is posted as the browser would: its value, when the "no limit" box is not ticked.
+    /// </summary>
+    internal static void EnableSetLimits(List<KeyValuePair<string, string>> fields, Dictionary<string, string> locked)
+    {
+        foreach (string limit in new[] { "limit_pax", "limit_cargo" })
+            if (!fields.Any(f => f.Key == limit + "_ch") && !fields.Any(f => f.Key == limit)
+                && locked.TryGetValue(limit, out var v) && v.Trim().Length > 0)
+            {
+                fields.Add(new(limit, v.Trim()));
+                locked.Remove(limit);
+            }
     }
 
     private static void AddControl(List<KeyValuePair<string, string>> fields, Dictionary<string, string> locked, string tag, string attrs, string body, int at)

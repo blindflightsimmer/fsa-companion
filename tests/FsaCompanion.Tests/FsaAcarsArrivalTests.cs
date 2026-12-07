@@ -54,4 +54,21 @@ public class FsaAcarsArrivalTests
         Assert.Equal(new[] { "Trip fuel, take-off to landing: 12,000 kg." }, noPlan);
         Assert.Contains("on plan", FsaAcars.FuelReport(null, 23000, 23000 - 11990, null, Plan())[0]);
     }
+
+    [Fact]
+    public void The_airborne_report_says_where_the_fuel_stands_against_the_plan()
+    {
+        // plan: taxi 700, trip 11,985, take-off 23,682, landing 5,306 (kg)
+        var l = FsaAcars.AirborneFuel(24500, 23300, Plan());
+        Assert.Equal(new[]
+        {
+            "Take-off fuel: 23,300 kg, plan 23,682 kg: 380 kg less than planned.",
+            "Taxi fuel used: 1,200 kg, plan 700 kg: 500 kg more than planned.",
+            "Landing fuel if the trip burns as planned: about 11,300 kg, plan 5,306 kg.",
+        }, l);
+        Assert.Contains("on plan", FsaAcars.AirborneFuel(null, 23700, Plan())[0]);
+        Assert.Single(FsaAcars.AirborneFuel(null, 23700, Plan()).Where(x => x.StartsWith("Taxi")).DefaultIfEmpty("none"), "none");
+        Assert.Empty(FsaAcars.AirborneFuel(24500, 23300, null));   // no plan for this flight: only the fuel on board line stays
+        Assert.Empty(FsaAcars.AirborneFuel(24500, null, Plan()));
+    }
 }

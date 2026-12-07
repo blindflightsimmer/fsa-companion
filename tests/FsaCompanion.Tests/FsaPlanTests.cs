@@ -128,10 +128,45 @@ public class FsaPlanMatchTests
     {
         // 2026-12-07: "type=A35K" left passengers and freight on Auto; the pilot's airframe id filled both in,
         // and the pilot plans in pounds, which FS Airlines' "units=KGS" had switched off
-        Assert.Equal("http://www.simbrief.com/system/dispatch.php?airline=BVI&fltnum=3485&orig=EGLL&dest=KLAX&type=347385_1734345584724&pax=367&cargo=65.887&units=LBS",
+        Assert.Equal("http://www.simbrief.com/system/dispatch.php?airline=BVI&fltnum=3485&orig=EGLL&dest=KLAX&type=347385_1734345584724&pax=367&cargo=65.887&units=LBS&navlog=1",
             FsaPlanMatch.WithPilotSetup(FsaA35kLink, "347385_1734345584724", true));
-        Assert.Equal(FsaA35kLink.Replace("type=A35K", "type=347385_1734345584724"), FsaPlanMatch.WithPilotSetup(FsaA35kLink, "347385_1734345584724", false));
-        Assert.Equal(FsaA35kLink, FsaPlanMatch.WithPilotSetup(FsaA35kLink, null, null));
+        Assert.Equal(FsaA35kLink.Replace("type=A35K", "type=347385_1734345584724") + "&navlog=1", FsaPlanMatch.WithPilotSetup(FsaA35kLink, "347385_1734345584724", false));
+        // the navlog is asked for whatever else is known (the dispatch page's defaults turned it off)
+        Assert.Equal(FsaA35kLink + "&navlog=1", FsaPlanMatch.WithPilotSetup(FsaA35kLink, null, null));
+        Assert.Equal(FsaA35kLink + "&navlog=1", FsaPlanMatch.WithPilotSetup(FsaA35kLink + "&navlog=0", null, null));
+    }
+
+    [Theory]
+    [InlineData("DOGAL NATB MALOT", true)]
+    [InlineData("CPT L9 KENET UN14 PACOTS KATCH", true)]
+    [InlineData("CPT L9 KENET UL9 STU", false)]
+    [InlineData("NATAL1A DCT XYZ", false)]
+    public void Routes_on_daily_tracks_are_found(string route, bool daily) => Assert.Equal(daily, FsaPlanMatch.HasDailyTrack(route));
+
+    [Fact]
+    public void A_freighter_airframe_is_never_named_for_a_passenger_booking()
+    {
+        var mine = new SimBriefMyAirframes();
+        mine.Learn(Plan("EGLL", "EDDF", icao: "A333") with { AirframeId = "347385_9", AirframePassengers = 0 });   // the A330-300F
+        Assert.Null(SimBriefMyAirframes.Pick("A333", mine, Array.Empty<SimBriefAirframeRef>()));
+        Assert.Equal("347385_9", SimBriefMyAirframes.Pick("A333", mine, Array.Empty<SimBriefAirframeRef>(), freight: true));
+        mine.Learn(Plan("EGLL", "EDDF", icao: "A333") with { AirframeId = "347385_5", AirframePassengers = 277 });
+        Assert.Equal("347385_5", SimBriefMyAirframes.Pick("A333", mine, Array.Empty<SimBriefAirframeRef>()));
+        Assert.Equal("347385_9", SimBriefMyAirframes.Pick("A333", mine, Array.Empty<SimBriefAirframeRef>(), freight: true));
+        // the public list: iniBuilds' passenger and freighter A333s; a passenger booking gets the one with seats
+        var none = new SimBriefMyAirframes { Accounts = { "347385" } };
+        var listed = new[] { new SimBriefAirframeRef("347385_1", "A333", DateTime.MinValue, 277), new SimBriefAirframeRef("347385_2", "A333", DateTime.MinValue, 0) };
+        Assert.Equal("347385_1", SimBriefMyAirframes.Pick("A333", none, listed));
+        Assert.Equal("347385_2", SimBriefMyAirframes.Pick("A333", none, listed, freight: true));
+    }
+
+    [Fact]
+    public void The_link_unit_follows_the_pilots_setting_over_a_kilogram_plan()
+    {
+        Assert.True(FsaPlanMatch.LinkPounds("lbs", false, false));    // a plan made from FS Airlines' KGS link does not win
+        Assert.False(FsaPlanMatch.LinkPounds("kg", true, true));
+        Assert.True(FsaPlanMatch.LinkPounds("account", true, false));
+        Assert.False(FsaPlanMatch.LinkPounds("account", null, false));
     }
 
     [Fact]
@@ -267,6 +302,33 @@ public class FsaRouteInsertParserTests
         Assert.Equal("-1", Get("aircraft[]"));
         Assert.Equal("-1", Get("fleets[]"));
         Assert.Equal("Insert Route", Get("valider"));
+    }
+
+    [Fact]
+    public void No_limits_send_the_ticked_no_limit_boxes_and_limits_send_the_values()
+    {
+        var none = FsaRouteInsertParser.Step1Fields(new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", null, 16, null));
+        Assert.Contains(none, x => x.Key == "limit_pax_ch" && x.Value == "on");
+        Assert.Contains(none, x => x.Key == "limit_cargo_ch" && x.Value == "on");
+        Assert.DoesNotContain(none, x => x.Key is "limit_pax" or "limit_cargo");
+        var limited = FsaRouteInsertParser.Step1Fields(new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", null, 16, null, 300, 8000));
+        Assert.Equal("300", limited.Single(x => x.Key == "limit_pax").Value);
+        Assert.Equal("8000", limited.Single(x => x.Key == "limit_cargo").Value);
+        Assert.DoesNotContain(limited, x => x.Key is "limit_pax_ch" or "limit_cargo_ch");
+        Assert.Null(FsaPlanMatch.Validate(new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", null, 16, null, 300, 8000)));
+        Assert.NotNull(FsaPlanMatch.Validate(new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", null, 16, null, -1)));
+        Assert.NotNull(FsaPlanMatch.Validate(new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", null, 16, null, 0)));   // 0 may read as no limit
+    }
+
+    [Fact]
+    public void A_limit_step_2_did_not_carry_back_stops_the_insert()
+    {
+        var r = new FsaNewRoute("X1", "KBOS", "CYHZ", 900, 1010, "1", "", "", "", null, 16, null, 300, 8000);
+        Assert.Null(FsaRouteInsertParser.EchoMismatch(r, new Dictionary<string, string> { ["dep"] = "KBOS", ["limit_pax"] = "300", ["limit_cargo"] = "8000" }));
+        Assert.Equal("passenger limit", FsaRouteInsertParser.EchoMismatch(r, new Dictionary<string, string> { ["limit_pax"] = "0", ["limit_cargo"] = "8000" }));
+        Assert.Equal("passenger limit and cargo limit", FsaRouteInsertParser.EchoMismatch(r, new Dictionary<string, string> { ["dep"] = "KBOS" }));
+        var none = r with { PaxLimit = null, CargoLimitKg = null };
+        Assert.Null(FsaRouteInsertParser.EchoMismatch(none, new Dictionary<string, string> { ["dep"] = "KBOS" }));
     }
 
     [Fact]

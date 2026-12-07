@@ -353,9 +353,6 @@ public static class FsaAcars
     public static List<string> FuelReport(double? outKg, double? offKg, double? onKg, double? inKg, FsaOfpSummary? plan)
     {
         var l = new List<string>();
-        string Diff(double actual, double planned) =>
-            Math.Abs(actual - planned) < Math.Max(50, planned * 0.01) ? "on plan"
-                : $"{FsaWeight.Text(Math.Round(Math.Abs(actual - planned) / 10) * 10)} {(actual > planned ? "more" : "less")} than planned";
         if (offKg is double off && onKg is double on && off > on)
         {
             double trip = off - on;
@@ -367,6 +364,30 @@ public static class FsaAcars
             l.Add($"Landing fuel: {FsaWeight.Text(Math.Round(landed / 10) * 10)}, plan {FsaWeight.Text(pl.LandingKg)}: {Diff(landed, pl.LandingKg)}.");
         if (outKg is double o && inKg is double i && o > i)
             l.Add($"Fuel used gate to gate: {FsaWeight.Text(Math.Round((o - i) / 10) * 10)}.");
+        return l;
+    }
+
+    /// <summary>"on plan" within 1 % (at least 50 kg), else "1,200 kg more than planned" / "less".</summary>
+    private static string Diff(double actual, double planned) =>
+        Math.Abs(actual - planned) < Math.Max(50, planned * 0.01) ? "on plan"
+            : $"{FsaWeight.Text(Math.Round(Math.Abs(actual - planned) / 10) * 10)} {(actual > planned ? "more" : "less")} than planned";
+
+    /// <summary>
+    /// The fuel lines of the airborne report, where the flight stands against the plan as it leaves the ground: the
+    /// take-off fuel against the plan's, the taxi fuel used against the plan's, and the landing fuel that take-off
+    /// fuel gives if the trip burns as planned. Lines it cannot make (no plan for this flight, a figure missing) are
+    /// left out, so without a plan the report keeps only its fuel on board line.
+    /// </summary>
+    public static List<string> AirborneFuel(double? outKg, double? offKg, FsaOfpSummary? plan)
+    {
+        var l = new List<string>();
+        if (offKg is not double off || plan == null) return l;
+        if (plan.TakeoffKg > 0)
+            l.Add($"Take-off fuel: {FsaWeight.Text(Math.Round(off / 10) * 10)}, plan {FsaWeight.Text(plan.TakeoffKg)}: {Diff(off, plan.TakeoffKg)}.");
+        if (outKg is double o && o > off && plan.TaxiKg > 0)
+            l.Add($"Taxi fuel used: {FsaWeight.Text(Math.Round((o - off) / 10) * 10)}, plan {FsaWeight.Text(plan.TaxiKg)}: {Diff(o - off, plan.TaxiKg)}.");
+        if (plan.TripKg > 0 && plan.LandingKg > 0 && off > plan.TripKg)
+            l.Add($"Landing fuel if the trip burns as planned: about {FsaWeight.Text(Math.Round((off - plan.TripKg) / 100) * 100)}, plan {FsaWeight.Text(plan.LandingKg)}.");
         return l;
     }
 

@@ -5,7 +5,8 @@ using FsaCompanion.Infrastructure;
 namespace FsaCompanion.Services;
 
 /// <summary>One of the pilot's saved SimBrief airframes: its id ("347385_1734345584724"), type and last change.</summary>
-public sealed record SimBriefAirframeRef(string Id, string Icao, DateTime ModifiedUtc);
+/// <summary>A saved airframe in SimBrief's public list; <see cref="Passengers"/> 0 is a freighter, -1 not given.</summary>
+public sealed record SimBriefAirframeRef(string Id, string Icao, DateTime ModifiedUtc, int Passengers = -1);
 
 /// <summary>
 /// The pilot's own SimBrief airframes, so Plan in SimBrief can name the right one for any booked type. SimBrief keeps
@@ -72,7 +73,9 @@ public sealed class SimBriefMyAirframes
         if (prefix.Length > 0 && plan.AircraftIcao.Length > 0)
         {
             if (!Accounts.Contains(prefix)) { Accounts.Add(prefix); changed = true; }
-            string icao = plan.AircraftIcao.Trim().ToUpperInvariant();
+            // a freighter is kept apart from the type's passenger airframe: SimBrief files the A330-300F under A333,
+            // and a passenger booking must never be planned on it (no seats: SimBrief would drop the passengers)
+            string icao = Key(plan.AircraftIcao, freighter: plan.AirframePassengers == 0);
             if (!ByType.TryGetValue(icao, out var had) || had != plan.AirframeId) { ByType[icao] = plan.AirframeId; changed = true; }
         }
         return changed;
@@ -98,23 +101,31 @@ public sealed class SimBriefMyAirframes
     /// The airframe to name for a booked type (pure): the one remembered for it, else the ONE listed airframe of that
     /// type from an account the pilot has planned with, else null (none, or several to choose between).
     /// </summary>
-    public static string? Pick(string icao, SimBriefMyAirframes mine, IEnumerable<SimBriefAirframeRef> listed)
+    public static string? Pick(string icao, SimBriefMyAirframes mine, IEnumerable<SimBriefAirframeRef> listed, bool freight = false)
     {
         if (string.IsNullOrWhiteSpace(icao)) return null;
-        if (mine.ByType.TryGetValue(icao.Trim(), out var id) && id.Length > 0) return id;
-        var candidates = listed.Where(a => mine.Accounts.Contains(PrefixOf(a.Id)) && a.Icao.Equals(icao.Trim(), StringComparison.OrdinalIgnoreCase))
+        // a freight booking takes a remembered freighter first, then the passenger airframe (it carries cargo too);
+        // a passenger booking only ever the passenger one
+        if (freight && mine.ByType.TryGetValue(Key(icao, true), out var f) && f.Length > 0) return f;
+        if (mine.ByType.TryGetValue(Key(icao, false), out var id) && id.Length > 0) return id;
+        var candidates = listed.Where(a => mine.Accounts.Contains(PrefixOf(a.Id)) && a.Icao.Equals(icao.Trim(), StringComparison.OrdinalIgnoreCase)
+                                           && (freight ? a.Passengers <= 0 : a.Passengers != 0))
                                .Select(a => a.Id).Distinct().ToList();
         return candidates.Count == 1 ? candidates[0] : null;
     }
 
+    /// <summary>The memory's key for a type: "A333", or "A333/F" for its freighter.</summary>
+    public static string Key(string icao, bool freighter) => icao.Trim().ToUpperInvariant() + (freighter ? "/F" : "");
+
     /// <summary>The airframe to name for a booked type, learning from <paramref name="latest"/> first.</summary>
-    public static async Task<string?> ForAsync(string icao, SimBriefPlan? latest)
+    public static async Task<string?> ForAsync(string icao, SimBriefPlan? latest, bool freight = false)
     {
         if (latest != null) Remember(latest);
         var mine = Kept;
         if (string.IsNullOrWhiteSpace(icao)) return null;
-        if (mine.ByType.ContainsKey(icao.Trim()) || mine.Accounts.Count == 0) return Pick(icao, mine, Array.Empty<SimBriefAirframeRef>());
-        return Pick(icao, mine, await SimBriefAirframes.PilotAirframesAsync(mine.Accounts));
+        string? known = Pick(icao, mine, Array.Empty<SimBriefAirframeRef>(), freight);
+        if (known != null || mine.Accounts.Count == 0) return known;
+        return Pick(icao, mine, await SimBriefAirframes.PilotAirframesAsync(mine.Accounts), freight);
     }
 
     /// <summary>Every saved airframe in SimBrief's public aircraft list made by one of these accounts (pure).</summary>
@@ -132,7 +143,8 @@ public sealed class SimBriefMyAirframes
                 string icao = a.TryGetProperty("airframe_icao", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? "" : "";
                 DateTime modified = a.TryGetProperty("modified_time", out var m) && m.ValueKind == JsonValueKind.String
                     && DateTime.TryParse(m.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : DateTime.MinValue;
-                if (icao.Length > 0) found.Add(new SimBriefAirframeRef(id, icao.Trim().ToUpperInvariant(), modified));
+                int seats = a.TryGetProperty("airframe_passengers", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out int n) ? n : -1;
+                if (icao.Length > 0) found.Add(new SimBriefAirframeRef(id, icao.Trim().ToUpperInvariant(), modified, seats));
             }
         }
         return found;

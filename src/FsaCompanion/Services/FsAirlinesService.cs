@@ -111,6 +111,7 @@ public sealed partial class FsAirlinesService : IDisposable
         _sim = sim;
         _airports = airports;
         Api = new FsaApiClient(Credentials, Path.Combine(AppPaths.DataFolder, "apicache"));
+        Api.BookingChanged += () => _lastFleetChangeUtc = DateTime.UtcNow;
         Api.Gate.Forgotten += OnGateForgotten;
         // what the gate forgets (the pilot booked, flew, filed a report), the parsed copies here forget too
         Api.Gate.Forgotten += functions =>
@@ -1870,7 +1871,7 @@ public sealed partial class FsAirlinesService : IDisposable
         try { File.Delete(KeptLoginFile); } catch { }
         Pilot = null; _signedInUtc = null; Booked = null; Web.SignOut(); _refused = null; _briefingRead = null;
         Api.Gate.ForgetAll();
-        _routes = null; _aircraft = null; _fleets = null; _mtowByType.Clear();
+        _routes = null; _aircraft = null; _fleets = null; _specsByType.Clear();
     }
 
     /// <summary>The server's words for a refused or expired pilot token.</summary>
@@ -2252,14 +2253,14 @@ public sealed partial class FsAirlinesService : IDisposable
         var (va, _) = Credentials();
         var r = await Web.BookCharterAsync(va, Pilot!.PilotId, aircraftId, arrival, paxLimit, cargoLimit, WebSignIn);
         Log.Info("fsairlines", $"charter {arrival}: booked={r.Booked} confirm={(r.Confirm != null)}");
-        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.BookingAndBudget); }
+        if (r.Booked) { Booked = null; Api.ForgetAfterBooking(); }
         return r;
     }
 
     public async Task<FsaCharterResult> ConfirmCharterAsync(FsaPendingForm pending)
     {
         var r = await Web.ConfirmCharterAsync(pending);
-        if (r.Booked) { Booked = null; Api.Gate.Forget(FsaApiClient.BookingAndBudget); }
+        if (r.Booked) { Booked = null; Api.ForgetAfterBooking(); }
         return r;
     }
 
@@ -2476,7 +2477,6 @@ public sealed partial class FsAirlinesService : IDisposable
 
     // ---------------- ready-to-fly check ----------------
 
-    private readonly Dictionary<int, double?> _mtowByType = new();
 
     private readonly Dictionary<int, List<string>?> _specsByType = new();
     private readonly Dictionary<int, DateTime> _specsFailedUtc = new();
@@ -2497,7 +2497,7 @@ public sealed partial class FsAirlinesService : IDisposable
             else _specsFailedUtc[typeId] = DateTime.UtcNow;
         }
         var line = specs?.FirstOrDefault(l => l.StartsWith(label + ":", StringComparison.OrdinalIgnoreCase));
-        double? kg = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
+        double? kg = line != null ? FsaTypeSpecs.Kg(line[(line.IndexOf(':') + 1)..], FsaWeight.Pounds) : null;
         return kg is > 0 ? kg : null;
     }
 
@@ -2548,18 +2548,9 @@ public sealed partial class FsAirlinesService : IDisposable
     /// the session with the type's other figures), or null. The most cargo FS Airlines can put on a charter of that type.</summary>
     public Task<double?> TypeCargoSpaceAsync(int typeId) => TypeSpecKgAsync(typeId, "Cargo Space");
 
-    private async Task<double?> TypeMtowAsync(int typeId)
-    {
-        if (typeId <= 0) return null;
-        if (_mtowByType.TryGetValue(typeId, out var known)) return known;
-        var login = await EnsureLoginAsync();
-        if (!login.Ok) return null;
-        var (va, _) = Credentials();
-        var (specs, _) = await Web.GetTypeSpecsAsync(va, Pilot!.PilotId, typeId, WebSignIn);
-        var line = specs?.FirstOrDefault(l => l.StartsWith("Max Take Off Weight:", StringComparison.OrdinalIgnoreCase));
-        double? mtow = line != null ? FsaPackageParser.Kg(line.Split(':')[1]) : null;
-        return _mtowByType[typeId] = mtow is > 0 ? mtow : null;
-    }
+    /// <summary>The type's maximum take-off weight from its FS Airlines page, through the same reader as its other
+    /// figures (units read, a page that could not be read retried after a minute, never remembered as missing).</summary>
+    private Task<double?> TypeMtowAsync(int typeId) => TypeSpecKgAsync(typeId, "Max Take Off Weight");
 
     /// <summary>
     /// The silent check before Fly!: the booking against the simulator now. Null when there is nothing to compare
@@ -2596,7 +2587,10 @@ public sealed partial class FsAirlinesService : IDisposable
         {
             SimEmptyKg = f.EmptyWeightLbs > 0 ? f.EmptyWeightLbs * 0.45359237 : null,
             ExpectedDowKg = FsaReadyCheck.BriefingKg(briefing, "DOW"),
-            MaxZeroFuelKg = (await SimBriefAirframes.GetAsync(b.Aircraft?.Icao ?? ""))?.MzfwKg,
+            // FS Airlines' own maximum for the type, the figure it loads bookings to; SimBrief's list only without it
+            // (its first airframe for a type is just a default, 220,000 kg for an A35K against FS Airlines' 223,000)
+            MaxZeroFuelKg = await TypeSpecKgAsync(b.Aircraft?.TypeId ?? 0, "Max Zero Fuel Weight")
+                ?? (await SimBriefAirframes.GetAsync(b.Aircraft?.Icao ?? ""))?.MzfwKg,
         };
         var warnings = FsaReadyCheck.Evaluate(inputs);
         // the words, not only the count, so a pilot's log says what the check found; once per change (it runs often)

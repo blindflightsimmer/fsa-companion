@@ -39,6 +39,8 @@ public sealed partial class FsaWebsite
         var (page, error) = await GetPageAsync(vaId, pilotId, "status=aircraft_maintenance&id=" + aircraftId.ToString(CultureInfo.InvariantCulture), signIn).ConfigureAwait(false);
         if (page == null) return (null, error);
         if (FsaAircraftRepairParser.Quote(page, aircraftId) is { } q) return (q, null);
+        // not the crew centre at all: "could not be reached", which the service never takes for a refusal
+        if (!FsaWebsite.IsCrewCentrePage(page)) return (null, FsaWebsite.NotCrewCentre);
         // the page without its tables: what it says instead (an aircraft already in maintenance, or no right to repair)
         string words = FsaAircraftTransferParser.MainText(page);
         return (null, FsaAircraftTransferParser.Problem(page)

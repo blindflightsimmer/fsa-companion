@@ -11,9 +11,12 @@ namespace FsaCompanion.Services;
 public sealed record FsaRouteForm(string SuggestedNumber, IReadOnlyList<(int id, string label)> AircraftTypes);
 
 /// <summary>A route to add to the airline's schedule. Times are UTC HHMM. <see cref="AircraftTypeId"/> null means
-/// all aircraft (how nearly every BVI route is set up); <see cref="Price"/> null takes the website's standard price.</summary>
+/// all aircraft (how nearly every BVI route is set up); <see cref="Price"/> null takes the website's standard price.
+/// <see cref="PaxLimit"/> and <see cref="CargoLimitKg"/> are the form's Limit passengers and Limit cargo (kg): FS Airlines
+/// books no more than that on the route, for every pilot; null is the form's "No limit".</summary>
 public sealed record FsaNewRoute(string Number, string Dep, string Arr, int DepTime, int ArrTime, string Days,
-    string Route, string Remarks, string TechnicalStops, int? AircraftTypeId, int SimRate, int? Price);
+    string Route, string Remarks, string TechnicalStops, int? AircraftTypeId, int SimRate, int? Price,
+    int? PaxLimit = null, int? CargoLimitKg = null);
 
 /// <summary>
 /// Adding a route to the schedule: the crew centre's Insert Route form (status=route_insert), an airline admin page,
@@ -27,13 +30,18 @@ public sealed partial class FsaWebsite
     public async Task<(FsaRouteForm? form, string? error)> GetRouteFormAsync(int vaId, int pilotId, Func<Task<bool>> signIn)
     {
         var (html, error) = await GetPageAsync(vaId, pilotId, "status=route_insert", signIn).ConfigureAwait(false);
-        return html == null ? (null, error) : (FsaRouteInsertParser.ParseForm(html), null);
+        if (html == null) return (null, error);
+        // a page that is not the signed-in crew centre (a maintenance page, a login page quoted another way) says
+        // nothing about permission: an error, not "cannot add routes", which the service keeps for the session
+        if (!FsaWebsite.IsCrewCentrePage(html)) return (null, FsaWebsite.NotCrewCentre);
+        return (FsaRouteInsertParser.ParseForm(html), null);
     }
 
     public async Task<(bool added, string message)> InsertRouteAsync(int vaId, int pilotId, FsaNewRoute r, Func<Task<bool>> signIn)
     {
         var (html, error) = await GetPageAsync(vaId, pilotId, "status=route_insert", signIn).ConfigureAwait(false);
         if (html == null) return (false, error ?? "The FS Airlines website could not be reached");
+        if (!FsaWebsite.IsCrewCentrePage(html)) return (false, FsaWebsite.NotCrewCentre);
         if (FsaRouteInsertParser.ParseForm(html) == null) return (false, FsaRouteInsertParser.NoPermission);
         string url = CrewUrl(vaId, pilotId, "status=route_insert");
         try
@@ -48,6 +56,13 @@ public sealed partial class FsaWebsite
                 return (false, why.Length > 0 ? why : "FS Airlines did not add the route");
             }
             var fields = price.Value.fields;
+            // step 2 carries every step-1 value back in hidden fields: a figure that did not come back as sent was not
+            // taken, and the route would be added without it (measured 2026-12-07: the limits come back as sent)
+            if (FsaRouteInsertParser.EchoMismatch(r, fields) is { } lost)
+            {
+                Log.Warn("fsairlines", $"route insert stopped before step 2: {lost} not taken");
+                return (false, $"FS Airlines did not take the {lost}, so the route was not added.");
+            }
             fields["price"] = (r.Price ?? price.Value.standardPrice).ToString(CultureInfo.InvariantCulture);
             fields["valider"] = "Insert";
             string step2 = await PostPairsAsync(url, fields.ToList()).ConfigureAwait(false);
@@ -95,7 +110,9 @@ public static class FsaRouteInsertParser
         return new FsaRouteForm(WebUtility.HtmlDecode(suggested).Trim(), types);
     }
 
-    /// <summary>Step 1, as the website's own form sends it (all fleets, no passenger, cargo or flight-count limits).</summary>
+    /// <summary>Step 1, as the website's own form sends it (all fleets, no flight-count limit). A passenger or cargo
+    /// limit is sent as the form does with its "No limit" box unticked: the value alone, without "limit_pax_ch"
+    /// ("limit_cargo_ch"); no limit is the ticked box (read off the live form 2026-12-07).</summary>
     public static List<KeyValuePair<string, string>> Step1Fields(FsaNewRoute r)
     {
         string Hhmm(int t) => t.ToString("0000", CultureInfo.InvariantCulture);
@@ -119,8 +136,8 @@ public static class FsaRouteInsertParser
         f.Add(new("simrate", r.SimRate.ToString(CultureInfo.InvariantCulture)));
         f.Add(new("flighttype", "0"));
         f.Add(new("limit_flights", "0"));
-        f.Add(new("limit_pax_ch", "on"));
-        f.Add(new("limit_cargo_ch", "on"));
+        if (r.PaxLimit is int pax) f.Add(new("limit_pax", pax.ToString(CultureInfo.InvariantCulture))); else f.Add(new("limit_pax_ch", "on"));
+        if (r.CargoLimitKg is int cargo) f.Add(new("limit_cargo", cargo.ToString(CultureInfo.InvariantCulture))); else f.Add(new("limit_cargo_ch", "on"));
         f.Add(new("valider", "Insert Route"));
         return f;
     }
@@ -138,6 +155,17 @@ public static class FsaRouteInsertParser
             if (name.Length > 0) fields[name] = WebUtility.HtmlDecode(Regex.Match(m.Value, @"value=""([^""]*)""").Groups[1].Value);
         }
         return fields.ContainsKey("dep") ? (fields, standard) : null;
+    }
+
+    /// <summary>What step 2's hidden fields did not carry back as sent ("passenger limit"), or null. Only figures
+    /// that were sent are checked: an absent field says nothing (a page that does not echo it).</summary>
+    public static string? EchoMismatch(FsaNewRoute r, IReadOnlyDictionary<string, string> echoed)
+    {
+        bool Lost(string key, int sent) => echoed.TryGetValue(key, out var v) && v.Trim() != sent.ToString(CultureInfo.InvariantCulture);
+        var lost = new List<string>();
+        if (r.PaxLimit is int pax && (Lost("limit_pax", pax) || !echoed.ContainsKey("limit_pax"))) lost.Add("passenger limit");
+        if (r.CargoLimitKg is int cargo && (Lost("limit_cargo", cargo) || !echoed.ContainsKey("limit_cargo"))) lost.Add("cargo limit");
+        return lost.Count == 0 ? null : string.Join(" and ", lost);
     }
 
     public static bool Added(string html) =>

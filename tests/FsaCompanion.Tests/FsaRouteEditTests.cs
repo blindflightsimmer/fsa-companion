@@ -182,4 +182,16 @@ public class FsaRouteEditTests
         Assert.DoesNotContain(form.Fields, f => f.Key is "dep" or "arr");
         Assert.False(form.IsRoute(Bvi3479 with { Dep = "KJFK" }));
     }
+
+    [Fact]
+    public void A_set_limit_is_posted_even_when_the_markup_disables_its_box()
+    {
+        const string html = "<form method='post'><input type='text' name='route' value='DCT'>"
+            + "<input type='checkbox' name='limit_pax_ch'><input type='text' name='limit_pax' value='180' disabled='true'>"
+            + "<input type='checkbox' name='limit_cargo_ch' checked><input type='text' name='limit_cargo' value='' disabled='true'>"
+            + "<input type='submit' name='valider' value='Edit'></form>";
+        var form = FsaRouteEditParser.Parse(html)!;
+        Assert.Equal("180", form.Value("limit_pax"));                  // the limit is kept, not cleared by the edit
+        Assert.DoesNotContain(form.Fields, f => f.Key == "limit_cargo");   // no limit: the ticked box says so
+    }
 }

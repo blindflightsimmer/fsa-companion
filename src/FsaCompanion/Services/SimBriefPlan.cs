@@ -59,6 +59,9 @@ public sealed record SimBriefPlan(
     /// pilot's own A35K airframe selected; "type=347385_1734345584724" filled them in).</summary>
     public string AirframeId { get; init; } = "";
 
+    /// <summary>The plan's airframe's seats (aircraft.max_passengers); 0 is a freighter, -1 not given.</summary>
+    public int AirframePassengers { get; init; } = -1;
+
     /// <summary>The plan was made in pounds (SimBrief's units setting).</summary>
     public bool PlansInPounds { get; init; }
 
@@ -198,7 +201,7 @@ public static class SimBriefPlans
             var alternates = Airports(root, "alternate");
             double Kg(double v) => Math.Round(lbs ? v * 0.45359237 : v);
             double paxEach = Num(weights, "pax_weight") + Num(weights, "bag_weight");
-            return (plan with { AirframeId = Str(aircraft, "internal_id"), PlansInPounds = lbs, Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
+            return (plan with { AirframeId = Str(aircraft, "internal_id"), AirframePassengers = int.TryParse(Str(aircraft, "max_passengers"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int seats) ? seats : -1, PlansInPounds = lbs, Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
                                 OewKg = Kg(Num(weights, "oew")), MzfwKg = Kg(maxZfw), PaxKg = Kg(paxEach),
                                 EstLandingKg = Kg(Num(weights, "est_ldw")), MaxLandingKg = Kg(Num(weights, "max_ldw")),
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,

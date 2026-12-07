@@ -22,6 +22,11 @@ internal sealed class FsaAddRouteDialog : Form
     private readonly ComboBox _aircraft = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 420, AccessibleName = "Aircraft" };
     private readonly ComboBox _simRate = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80, AccessibleName = "Maximum sim rate" };
     private readonly TextBox _price = Box("Ticket price in v$ (blank for the standard price)", 80, 4);
+    // the website's Limit passengers and Limit cargo (kg), as the charter booking shows them: a box to tick, then the number
+    private readonly CheckBox _limitPax = new() { Text = "Limit passengers to", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly NumericUpDown _limitPaxValue = new() { Minimum = 1, Maximum = 99999, Width = 90, Enabled = false, AccessibleName = "Passenger limit" };
+    private readonly CheckBox _limitCargo = new() { Text = "Limit cargo to (kg)", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly NumericUpDown _limitCargoValue = new() { Minimum = 1, Maximum = 999999, Increment = 500, Width = 100, Enabled = false, AccessibleName = "Cargo limit in kilograms" };
     private readonly CheckBox _bookNow = new() { Text = "&Book it now", Checked = true, AutoSize = true, FlatStyle = FlatStyle.System };
     private readonly List<int?> _aircraftIds = new();
 
@@ -63,6 +68,19 @@ internal sealed class FsaAddRouteDialog : Form
         Field("Aircraft", _aircraft);
         Field("Maximum sim rate", _simRate);
         Field("Ticket price in v$ (blank for the standard price)", _price);
+        col.Controls.Add(new Label { Text = "Load limits, for every pilot who books this flight (unticked: no limit):", AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
+        foreach (var (box, value) in new (CheckBox, NumericUpDown)[] { (_limitPax, _limitPaxValue), (_limitCargo, _limitCargoValue) })
+        {
+            var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            row.Controls.Add(box);
+            row.Controls.Add(value);
+            col.Controls.Add(row);
+            box.CheckedChanged += (_, _) => value.Enabled = box.Checked;
+        }
+        _limitPax.Checked = initial.PaxLimit is int;
+        if (initial.PaxLimit is int pl) _limitPaxValue.Value = Math.Clamp(pl, (int)_limitPaxValue.Minimum, (int)_limitPaxValue.Maximum);
+        _limitCargo.Checked = initial.CargoLimitKg is int;
+        if (initial.CargoLimitKg is int cl) _limitCargoValue.Value = Math.Clamp(cl, (int)_limitCargoValue.Minimum, (int)_limitCargoValue.Maximum);
         col.Controls.Add(_bookNow);
 
         var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(3, 12, 3, 3) };
@@ -126,13 +144,15 @@ internal sealed class FsaAddRouteDialog : Form
             string.Concat(Enumerable.Range(0, 7).Where(i => _days[i].Checked).Select(i => (char)('1' + i))),
             _route.Text.Trim(), _remarks.Text.Trim(), _stops.Text.Trim(),
             _aircraftIds[Math.Max(0, _aircraft.SelectedIndex)],
-            int.Parse((string)_simRate.SelectedItem!, CultureInfo.InvariantCulture), price);
+            int.Parse((string)_simRate.SelectedItem!, CultureInfo.InvariantCulture), price,
+            _limitPax.Checked ? (int)_limitPaxValue.Value : null, _limitCargo.Checked ? (int)_limitCargoValue.Value : null);
         if (FsaPlanMatch.Validate(route) is { } error)
         {
             Control focus = error.Contains("flight number") ? _number : error.Contains("departure airport") ? _dep
                 : error.Contains("destination") || error.Contains("same airport") ? _arr : error.Contains("departure time") ? _depTime
                 : error.Contains("arrival time") ? _arrTime : error.Contains("day") ? _days[0] : error.Contains("route") ? _route
-                : error.Contains("remarks") ? _remarks : error.Contains("technical") ? _stops : _price;
+                : error.Contains("remarks") ? _remarks : error.Contains("technical") ? _stops
+                : error.Contains("passenger limit") ? _limitPaxValue : error.Contains("cargo limit") ? _limitCargoValue : _price;
             Refuse(error, focus);
             return;
         }

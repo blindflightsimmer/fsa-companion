@@ -78,7 +78,9 @@ public sealed partial class FsAirlinesService
             case "Take-off" when t.Off == null:
                 t.Airborne(now);
                 AcarsKeepFuel("off");
-                Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()), DateTime.UtcNow), "airborne report");
+                // filed now, announced from 10,000 feet (see StepAcars)
+                if (Acars(FsaAcars.Report("off", "Airborne report", Oooi(t, "Airborne", t.Off, null).Append(AcarsFuelLine()).Concat(AcarsAirborneFuel()), DateTime.UtcNow), null))
+                    _acarsAirborneUnsaid = DateTime.UtcNow;
                 break;
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
             case "On blocks" when t.In == null:
@@ -268,7 +270,21 @@ public sealed partial class FsAirlinesService
         if (LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10 || (f.Latitude == 0 && f.Longitude == 0)) return (null, null);
         if (Booked is { } b && !string.Equals(CurrentDestination(b), t.Arr, StringComparison.OrdinalIgnoreCase)) return (null, null);
         if (DestPosition(t.Arr) is not { } apt) return (null, null);   // cached: this runs on every poll in the air
-        return (FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.lat, apt.lon), f.GroundSpeedKts);
+        double dist = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, apt.lat, apt.lon);
+        t.MinutesToGo = PlanMinutesToGo(t, f.Latitude, f.Longitude, dist);
+        return (dist, f.GroundSpeedKts);
+    }
+
+    /// <summary>The plan's minutes still to fly from here (<see cref="FsaEta"/>), or null without a plan for this
+    /// flight, its times, or the departure's position; the read-outs then fall back to distance at ground speed.</summary>
+    private double? PlanMinutesToGo(FsaOnTime t, double lat, double lon, double distToDestNm)
+    {
+        if (t.Plan is not { } times || t.Off is not { } off) return null;
+        if (_acarsPlan is not { } plan || !Same(plan.Origin, t.Dep) || !Same(plan.Destination, t.Arr)) return null;
+        if (_airports()?.GetAirport(t.Dep) is not { } dep || DestPosition(t.Arr) is not { } arr) return null;
+        double straight = FsaPenaltyGuard.DistanceNm(dep.Latitude, dep.Longitude, arr.lat, arr.lon);
+        double? airborne = ((t.Clock.Now ?? DateTime.UtcNow) - off).TotalMinutes;
+        return FsaEta.MinutesToGo(plan.Navlog, lat, lon, distToDestNm, straight, plan.DistanceNm, (times.OnUtc - times.OffUtc).TotalMinutes, airborne);
     }
 
     /// <summary>The In flight list's schedule line, or null.</summary>

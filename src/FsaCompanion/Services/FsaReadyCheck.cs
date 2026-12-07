@@ -80,18 +80,20 @@ public static class FsaReadyCheck
     public const double AtMaximumKg = 500;
 
     /// <summary>
-    /// What a pilot whose simulator aircraft is LIGHTER than the booking needs to hear after the advice: that flying
-    /// it lighter is allowed and paid in full, and, when FS Airlines loaded the booking to the type's maximum, that
-    /// this is why a plan with less room had to leave load behind. A pilot who had taken cargo off because his plan
-    /// would not carry it was only told to put it back (2026-12-05). Nothing for a heavier aircraft.
+    /// What a pilot whose simulator aircraft is LIGHTER than the booking needs to hear after the advice: when FS
+    /// Airlines loaded the booking to the type's maximum, that this is why a plan with less room had to leave load
+    /// behind (a pilot who had taken cargo off because his plan would not carry it was only told to put it back,
+    /// 2026-12-05). Only with some load on board (an empty aircraft is simply not loaded yet) and only when the
+    /// booking is AT the maximum, not over it. It no longer says flying lighter is paid in full: that was never
+    /// measured, and it sat inside a box headed "FS Airlines may not accept this". Nothing for a heavier aircraft.
     /// </summary>
     internal static string LighterNote(FsaReadyInputs i, double diff)
     {
         if (diff >= 0 || i.ExpectedZfwKg is not double zfw) return "";
-        string atMax = i.MaxZeroFuelKg is double mzfw && mzfw > 0 && zfw >= mzfw - AtMaximumKg
+        bool loaded = i.SimEmptyKg is not double empty || i.SimZfwKg - empty > AtMaximumKg;
+        return loaded && i.MaxZeroFuelKg is double mzfw && mzfw > 0 && Math.Abs(zfw - mzfw) <= AtMaximumKg
             ? FormattableString.Invariant($" FS Airlines loaded this booking to the aircraft's maximum zero fuel weight ({FsaWeight.Text(mzfw)}), so a plan with less room has to leave some of the load behind.")
             : "";
-        return atMax + " You can fly it lighter: FS Airlines pays for the booked load either way.";
     }
 
     /// <summary>A briefing line's value ("Flightnr.: BVI0090" gives "BVI0090"), or null.</summary>
