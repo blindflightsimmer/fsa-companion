@@ -10,12 +10,13 @@ namespace FsaCompanion.Services;
 /// <list type="bullet">
 /// <item>Only from 10,000 feet above the ground, airborne: no approach, take-off or deliberate low flying is touched.</item>
 /// <item>Upset: bank beyond 40 degrees, pitch beyond 25 nose up or 15 nose down, each for 2 seconds; descending
-/// faster than 6,000 feet a minute for 3 seconds; or the stall warning.</item>
+/// faster than 8,000 feet a minute for 3 seconds (a practice emergency descent stays under it); or the stall warning.</item>
 /// <item>The upset BUILDING: the wings rocking (the bank swinging past 15 degrees each way, three reversals in 20
-/// seconds) while the speed falls 12 knots (the last 10 seconds' average against that of a minute ago); or the speed
-/// falling 35 knots in 90 seconds with the altitude held within 1,000 feet. The A350 of 2026-12-07 never held 40
-/// degrees of bank before it stalled: it rocked side to side every second while the autopilot held the altitude and the
-/// speed bled from 297 to 205 knots in two minutes. These catch it at about 280 knots, 80 seconds before the stall.</item>
+/// seconds) while the speed falls 12 knots (the last 10 seconds' average against that of a minute ago). The A350 of
+/// 2026-12-07 never held 40 degrees of bank before it stalled: it rocked side to side every second while the autopilot
+/// held the altitude and the speed bled from 297 to 205 knots in two minutes. This catches it at about 280 knots, 80
+/// seconds before the stall. A speed loss ALONE is never an upset: a pilot slowing for a hold or a speed restriction at
+/// a held level looks exactly the same (a 35-knot rule was built and removed for that).</item>
 /// <item>One pause an episode. Once the pilot unpauses, nothing pauses again until the aircraft has flown inside calm
 /// limits (bank under 25, pitch inside 15 up and 10 down, under 3,000 feet a minute, no stall warning) for a minute:
 /// a pilot recovering an upset must never be paused in the middle of it.</item>
@@ -23,7 +24,7 @@ namespace FsaCompanion.Services;
 /// </summary>
 public sealed class FsaUpsetGuard
 {
-    public const double MinAglFt = 10000, BankDeg = 40, PitchUpDeg = 25, PitchDownDeg = 15, SinkFpm = 6000;
+    public const double MinAglFt = 10000, BankDeg = 40, PitchUpDeg = 25, PitchDownDeg = 15, SinkFpm = 8000;
     public const int CalmSeconds = 60;
 
     private enum State { Armed, Paused, Recovering }
@@ -106,10 +107,6 @@ public sealed class FsaUpsetGuard
         bool rocking = reversals >= 3 && recent.Max(h => h.Bank) >= 15 && recent.Min(h => h.Bank) <= -15;
         if (rocking && Avg(40, 60, h => h.Ias) is double before && before - now >= 12)
             return $"the wings rocking and the speed falling, {before - now:0} knots in a minute";
-        // the speed falling a long way with the altitude held
-        if (Avg(70, 90, h => h.Ias) is double long_ && long_ - now >= 35
-            && Avg(70, 90, h => h.Alt) is double altThen && Avg(0, 10, h => h.Alt) is double altNow && Math.Abs(altNow - altThen) < 1000)
-            return $"the speed falling, {long_ - now:0} knots in 90 seconds";
         return null;
     }
 

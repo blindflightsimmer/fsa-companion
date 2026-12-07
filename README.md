@@ -731,9 +731,9 @@ If the aircraft upsets while you are 10,000 feet or more above the ground, FSA C
 It pauses for:
 
 - bank beyond 40 degrees, or pitch beyond 25 degrees nose up or 15 nose down, for 2 seconds;
-- descending faster than 6,000 feet a minute for 3 seconds;
+- descending faster than 8,000 feet a minute for 3 seconds (faster than an emergency descent);
 - the stall warning;
-- the upset building: the wings rocking side to side (past 15 degrees each way, three times in 20 seconds) while the speed falls 12 knots in a minute, or the speed falling 35 knots in 90 seconds while the altitude stays within 1,000 feet. An aircraft can lose its speed this way with the autopilot still holding the altitude and the bank never staying past 40 degrees, until it stalls. On a real flight that ended in a stall, this would have paused it at 281 knots, about 80 seconds before the stall.
+- the upset building: the wings rocking side to side (past 15 degrees each way, three times in 20 seconds) while the speed falls 12 knots in a minute. Slowing down on its own never counts, so slowing for a hold or a speed restriction is never paused. An aircraft can lose its speed this way with the autopilot still holding the altitude and the bank never staying past 40 degrees, until it stalls. On a real flight that ended in a stall, this would have paused it at 281 knots, about 80 seconds before the stall.
 
 It pauses once. After you unpause, it does not pause again until the aircraft has flown calmly for a minute (bank under 25 degrees, no steep pitch, under 3,000 feet a minute, no stall warning), so it never interrupts your recovery. Nothing below 10,000 feet above the ground is checked, so approaches, take-offs and low flying are never paused. Turn it off on the FS Airlines tab of Settings: **Pause the simulator if the aircraft upsets from 10,000 feet up**.
 

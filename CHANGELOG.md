@@ -3,7 +3,7 @@
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
 ## 1.32.0 - 7 December 2026
-- Upset pause: if the aircraft upsets 10,000 feet or more above the ground, FSA Companion pauses the simulator and says why, so if you have stepped away you come back to an aircraft you can still recover. It pauses for a steep bank or pitch, a fast dive, the stall warning, or the wings rocking while the speed bleeds away. It pauses once; after you unpause it waits for a calm minute before it can pause again. On by default; turn it off on the FS Airlines tab of Settings.
+- Upset pause: if the aircraft upsets 10,000 feet or more above the ground, FSA Companion pauses the simulator and says why, so if you have stepped away you come back to an aircraft you can still recover. It pauses for a steep bank or pitch held for 2 seconds, a dive faster than 8,000 feet a minute, the stall warning, or the wings rocking while the speed bleeds away; turns, turbulence bumps, emergency descents and slowing down are never paused. It pauses once; after you unpause it waits for a calm minute before it can pause again. On by default; turn it off on the FS Airlines tab of Settings.
 - The landing data suggests an autobrake setting: the lowest that stops with a 15 percent margin, with its estimated landing distance and how much runway it leaves. SimBrief's plan only gives the distance with maximum manual braking, so this is an estimate worked out from it.
 - A pause in the air no longer counts against your schedule, even when the simulator's own clock keeps running through it (it could make a flight hours "late").
 

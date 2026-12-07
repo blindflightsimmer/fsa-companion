@@ -17,7 +17,7 @@ public class FsaUpsetGuardTests
     {
         var g = new FsaUpsetGuard();
         for (int i = 0; i < 600; i++)
-            Assert.Null(Frame(g, i, bank: i % 60 == 0 ? 45 : 5, vs: i % 90 == 0 ? -7000 : 0));   // one-second spikes
+            Assert.Null(Frame(g, i, bank: i % 60 == 0 ? 45 : 5, vs: i % 90 == 0 ? -9000 : 0));   // one-second spikes
     }
 
     [Fact]
@@ -44,9 +44,10 @@ public class FsaUpsetGuardTests
     public void A_dive_and_the_stall_warning_pause()
     {
         var g = new FsaUpsetGuard();
-        Frame(g, 0, vs: -8000);
-        Frame(g, 1, vs: -8000);
-        Assert.Equal("descending 8,000 feet a minute", Frame(g, 2, vs: -8000));
+        for (int i = 0; i < 30; i++) Assert.Null(Frame(new FsaUpsetGuard(), i, vs: -7000));   // an emergency descent
+        Frame(g, 0, vs: -9000);
+        Frame(g, 1, vs: -9000);
+        Assert.Equal("descending 9,000 feet a minute", Frame(g, 2, vs: -9000));
         Assert.Equal("stall warning", Frame(new FsaUpsetGuard(), 0, stall: true));
     }
 
@@ -104,13 +105,11 @@ public class FsaUpsetGuardTests
     }
 
     [Fact]
-    public void A_long_speed_loss_at_a_held_level_pauses_but_a_descent_does_not()
+    public void Slowing_down_at_a_held_level_or_in_a_descent_never_pauses()
     {
         var g = new FsaUpsetGuard();
-        string? why = null;
-        for (int i = 0; i < 120 && why == null; i++)
-            why = g.Step(T0.AddSeconds(i), false, 34000, 0, -3, 0, false, true, 300 - i * 0.5, 34000);
-        Assert.StartsWith("the speed falling", why);
+        for (int i = 0; i < 180; i++)   // 300 down to 210 knots at FL120 for a hold
+            Assert.Null(g.Step(T0.AddSeconds(i), false, 12000, i % 40 < 20 ? 25 : 0, -3, 0, false, true, Math.Max(210, 300 - i), 12000));
         var d = new FsaUpsetGuard();
         for (int i = 0; i < 120; i++)
             Assert.Null(d.Step(T0.AddSeconds(i), false, 34000 - i * 30, 0, -3, -1800, false, true, 300 - i * 0.5, 34000 - i * 30));
