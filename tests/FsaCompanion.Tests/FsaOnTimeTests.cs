@@ -77,6 +77,35 @@ public class FsaOnTimeTests
     }
 
     [Fact]
+    public void A_pause_in_the_air_is_not_counted_and_is_said_beside_the_verdict()
+    {
+        var t = Flight();
+        t.OffBlocks(U(29, 16, 41));
+        t.Airborne(U(29, 17, 1));
+        // two hours five minutes paused in the air: the flight's clock stands still and the time is kept
+        var c = new FsaFlightClock();
+        c.Step(U(29, 17, 30), 1000, 1);
+        var stood = c.Step(U(29, 18, 0), 1000, 1, frozen: true);
+        c.Step(U(29, 19, 35), 1000, 1, frozen: true);
+        Assert.Equal(U(29, 17, 30), stood);
+        Assert.Equal(125 * 60.0, c.PausedSeconds);
+        t.Clock = c;
+        // the verdict is still against the SimBrief plan (on blocks planned 18:54), by the flight's own clock
+        Assert.Equal("On blocks 31 minutes late, not counting 2 hours 5 minutes paused. A late arrival.", t.OnBlocks(U(29, 19, 25)));
+        Assert.Contains(t.Report(), l => l.StartsWith("On blocks 19:25, planned 18:54: 31 minutes late, not counting 2 hours 5 minutes paused.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Without_a_pause_the_verdict_says_nothing_about_one()
+    {
+        var t = Flight();
+        t.Clock.PausedSeconds = 4 * 60;   // under five minutes: not worth a mention
+        t.OffBlocks(U(29, 16, 41));
+        t.Airborne(U(29, 17, 1));
+        Assert.Equal("On blocks 31 minutes late. A late arrival.", t.OnBlocks(U(29, 19, 25)));
+    }
+
+    [Fact]
     public void A_late_arrival_is_late_and_a_close_one_is_right_on_time()
     {
         var t = Flight();

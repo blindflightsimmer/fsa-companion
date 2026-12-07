@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.33.1 - 7 December 2026
+- Your time in the air on the Airline tab, in the standings and in the start-up message now comes from FSA Companion's own flight clock, from off blocks to on blocks, for your own flights. FS Airlines works its time out from the simulator's clock, which can jump during a long pause: a 10 hour 43 minute flight was filed as 16 hours 6. The FS Airlines website and other pilots' times are unchanged.
+- Early or late is still judged against your SimBrief plan. A pause in the air is not counted, and when it lasted 5 minutes or more the arrival says so: "On blocks 10 minutes late, not counting 2 hours 5 minutes paused." If you do not pause, the schedule checks work exactly as before.
+
 ## 1.33.0 - 7 December 2026
 - The delay reason you give in ACARS is now written into your FS Airlines report comment ("Delay (FSA Companion): about 25 minutes late. Reason: Weather."), so the airline sees it with the report. The question now also comes at touchdown when you land more than 15 minutes late, so the answer still reaches the report; it is asked only past 15 minutes, and not when the SimBrief plan was plainly made for another time of day.
 - Quiet on the approach: below 5,000 feet above the ground on the way down, news that can wait (other pilots' flights and reports, airline and competition news, schedule updates) is held and said in one go after the landing roll or a go-around. Penalty warnings, stands, the client's questions and the touchdown are spoken as always. Settings, FS Airlines tab: off, 3,000, 5,000 or 10,000 feet.

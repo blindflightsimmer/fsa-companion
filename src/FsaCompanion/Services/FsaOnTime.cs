@@ -23,14 +23,18 @@ public sealed class FsaFlightClock
     public DateTime? LastReal { get; set; }
     public double? LastSim { get; set; }
     public DateTime? Now { get; set; }
+    /// <summary>Real seconds the clock stood still because the simulator was paused in the air: not counted, and
+    /// said beside the arrival verdict so the times and the verdict make sense together.</summary>
+    public double PausedSeconds { get; set; }
 
     /// <param name="frozen">The simulator is paused in the air (the aircraft not moving): the flight's clock stands
     /// still. A paused simulator's own clock does not always stop (live 2026-12-07: five paused hours over the Atlantic
     /// were all counted, and the flight was "five hours late").</param>
     public DateTime Step(DateTime realUtc, double? simSeconds, double simRate, bool frozen = false)
     {
-        if (frozen && LastReal != null && Now is { } stood)
+        if (frozen && LastReal is { } frozenSince && Now is { } stood)
         {
+            PausedSeconds += Math.Max(0, (realUtc - frozenSince).TotalSeconds);
             LastReal = realUtc;
             if (simSeconds != null) LastSim = simSeconds;
             return stood;
@@ -190,7 +194,7 @@ public sealed class FsaOnTime
         In = parkedSince is { } p && p <= now && (On == null || p >= On) ? p : now;
         if (Plan == null) return null;
         int late = Minutes(In.Value - Plan.InUtc);
-        string s = $"On blocks {Delay(late)}. {ArrivalVerdict(late)}";
+        string s = $"On blocks {Delay(late)}{NotCountingPause()}. {ArrivalVerdict(late)}";
         if (Out is { } o && Minutes(o - Plan.OutUtc) - late >= 5)
             s += $" You made up {Span(Minutes(o - Plan.OutUtc) - late)} after a late start.";
         return s;
@@ -345,7 +349,7 @@ public sealed class FsaOnTime
         l.Add($"Airborne: planned {Clock24(p.OffUtc)}" + (Off is { } off ? Actual(off, p.OffUtc) : Out != null ? Due(p.OffUtc) : ""));
         l.Add($"Landed: planned {Clock24(p.OnUtc)}" + (On is { } on ? Actual(on, p.OnUtc) : expectedOn is { } e1 ? Expected(e1, p.OnUtc) : ""));
         var expectedIn = expectedOn is { } e2 ? e2 + (p.InUtc - p.OnUtc) : (DateTime?)null;
-        l.Add($"On blocks: planned {Clock24(p.InUtc)}" + (In is { } i ? Actual(i, p.InUtc) + ". " + ArrivalVerdict(Minutes(i - p.InUtc))
+        l.Add($"On blocks: planned {Clock24(p.InUtc)}" + (In is { } i ? Actual(i, p.InUtc) + NotCountingPause() + ". " + ArrivalVerdict(Minutes(i - p.InUtc))
             : expectedIn is { } e3 ? Expected(e3, p.InUtc) : ""));
         if (Out is { } o2 && Off is { } off2) l.Add($"Taxi out: {Span(Minutes(off2 - o2))}, planned {Span(Minutes(p.OffUtc - p.OutUtc))}");
         if (Off is { } off3 && On is { } on3) l.Add($"Flight time: {Span(Minutes(on3 - off3))}, planned {Span(Minutes(p.OnUtc - p.OffUtc))}");
@@ -379,7 +383,7 @@ public sealed class FsaOnTime
         if (In is { } in2)
         {
             string block = Out is { } o3 ? $" Block time {Span(Minutes(in2 - o3))}, planned {Span(Minutes(p.InUtc - p.OutUtc))}." : "";
-            l.Add($"On blocks {Clock24(in2)}, planned {Clock24(p.InUtc)}: {Delay(Minutes(in2 - p.InUtc))}.{block}");
+            l.Add($"On blocks {Clock24(in2)}, planned {Clock24(p.InUtc)}: {Delay(Minutes(in2 - p.InUtc))}{NotCountingPause()}.{block}");
             if (Out is { } o4 && Minutes(o4 - p.OutUtc) - Minutes(in2 - p.InUtc) >= 5)
                 l.Add($"You made up {Span(Minutes(o4 - p.OutUtc) - Minutes(in2 - p.InUtc))} between pushback and the gate.");
         }
@@ -399,6 +403,17 @@ public sealed class FsaOnTime
 
     private static string Standing(int lateMinutes) => Math.Abs(lateMinutes) <= 2 ? "on schedule"
         : $"about {Span(Math.Abs(lateMinutes))} {(lateMinutes > 0 ? "behind" : "ahead")}";
+
+    /// <summary>Pauses shorter than this are not mentioned.</summary>
+    public const int PauseMentionMinutes = 5;
+
+    /// <summary>", not counting 2 hours 5 minutes paused" once the simulator stood paused in the air for
+    /// <see cref="PauseMentionMinutes"/> or more (the flight's clock stood still meanwhile); otherwise "".</summary>
+    public string NotCountingPause()
+    {
+        int m = (int)Math.Round(Clock.PausedSeconds / 60.0, MidpointRounding.AwayFromZero);
+        return m >= PauseMentionMinutes ? $", not counting {Span(m)} paused" : "";
+    }
 
     public static string Span(int minutes)
     {
