@@ -548,6 +548,12 @@ public sealed class FsaApiClient
     /// source (the airline's page on the website) shows no flight filed since. Null: no such check.</summary>
     public Func<string, Task<bool>>? AirlineLogStillCurrent { get; set; }
 
+    /// <summary>Applied to every list of flights read (airline and pilot): the pilot's own block times in place of
+    /// FS Airlines' hours (<see cref="FsaFlightTimes"/>). Null: the flights as FS Airlines gave them.</summary>
+    public Func<List<FsaAirlineFlight>, List<FsaAirlineFlight>>? AdjustFlights { get; set; }
+
+    private List<FsaAirlineFlight> Adjusted(List<FsaAirlineFlight> flights) => AdjustFlights?.Invoke(flights) ?? flights;
+
     /// <summary>The whole airline's latest flights, every pilot's (getFlightReports without a pilot id).</summary>
     public async Task<FsaResult<List<FsaAirlineFlight>>> GetAirlineFlightsAsync(int count, CancellationToken ct = default)
     {
@@ -564,7 +570,7 @@ public sealed class FsaApiClient
             Log.Info("fsairlines", $"airline log check on the website: {(current ? "nothing new, kept list used" : "reading FS Airlines")}");
         }
         var (st, data, err) = await CallAsync("getFlightReports", args, ct: ct);
-        return new(st, err == null && st == "SUCCESS" ? Rows(data).Take(count).Select(AirlineFlight).ToList() : null, err);
+        return new(st, err == null && st == "SUCCESS" ? Adjusted(Rows(data).Take(count).Select(AirlineFlight).ToList()) : null, err);
     }
 
     /// <summary>
@@ -575,7 +581,7 @@ public sealed class FsaApiClient
     public async Task<FsaResult<List<FsaAirlineFlight>>> GetPilotFlightsAsync(int pilotId, int count, CancellationToken ct = default)
     {
         var (st, data, err) = await CallAsync("getFlightReports", new Dictionary<string, string> { ["pilot_id"] = Num(pilotId), ["count"] = Num(Math.Max(count, PilotHistoryCount)) }, ct: ct);
-        return new(st, err == null && st == "SUCCESS" ? Rows(data).Take(count).Select(AirlineFlight).ToList() : null, err);
+        return new(st, err == null && st == "SUCCESS" ? Adjusted(Rows(data).Take(count).Select(AirlineFlight).ToList()) : null, err);
     }
 
     internal static FsaAirlineFlight ParseAirlineFlight(JsonElement r) => AirlineFlight(r);

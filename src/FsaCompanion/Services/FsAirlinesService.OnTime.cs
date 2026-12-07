@@ -346,6 +346,7 @@ public sealed partial class FsAirlinesService
     }
 
     private static string RecordFile => Path.Combine(AppPaths.DataFolder, "ontime-record.json");
+    private static string FlightTimesFile => Path.Combine(AppPaths.DataFolder, "flight-times.json");
 
     /// <summary>The pilot's own on-time record, newest first (FsaOnTimeRecord; kept on this computer).</summary>
     public List<FsaOnTimeEntry> OnTimeRecord() => FsaOnTimeRecord.Load(RecordFile);
@@ -364,6 +365,15 @@ public sealed partial class FsAirlinesService
             var record = FsaOnTimeRecord.Add(FsaOnTimeRecord.Load(RecordFile), new FsaOnTimeEntry(DateTime.UtcNow, t.Flight, t.Dep, t.Arr, late) { Reason = _acars?.DelayReason });
             FsaOnTimeRecord.Save(RecordFile, record);
             if (FsaOnTimeRecord.AfterFlight(record) is { } said) FiledOnTime = FiledOnTime.Append(said).ToList();
+        }
+        // the block time by the flight's own clock, which a paused or jumping simulator clock does not stretch: shown
+        // in place of FS Airlines' hours for this flight (FsaFlightTimes), with or without a SimBrief plan
+        if (_onTime is { Out: { } bOut, In: { } bIn } bt && bIn > bOut)
+        {
+            int block = (int)Math.Round((bIn - bOut).TotalMinutes, MidpointRounding.AwayFromZero);
+            FsaFlightTimes.Save(FlightTimesFile, FsaFlightTimes.Add(FsaFlightTimes.Load(FlightTimesFile),
+                new FsaFlightTimeEntry(DateTime.UtcNow, bt.Flight, bt.Dep, bt.Arr, block)));
+            Log.Info("ontime", $"block time {block} min by the flight clock recorded for {bt.Flight} {bt.Dep}-{bt.Arr}");
         }
         _onTime = null;
         try { File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }
