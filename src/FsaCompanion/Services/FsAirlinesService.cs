@@ -648,7 +648,9 @@ public sealed partial class FsAirlinesService : IDisposable
         if (ids.Contains(22) && !_lastControlIds.Contains(22)) Say("The FS Airlines report was not uploaded. Upload Report is available in the FS Airlines window.");
         if (ids.Contains(31) && !_lastControlIds.Contains(31)) Say("FS Airlines has a saved flight to continue.");
         if (ids.Contains(19) && !_lastControlIds.Contains(19)) Say("An FS Airlines client update is available.");
+        bool commentBoxNew = ids.Contains(FsaClientCommentId) && !_lastControlIds.Contains(FsaClientCommentId);
         _lastControlIds = ids;
+        if (commentBoxNew) WriteFlightDataComment();
         WantPageRead();   // another page
         if (S.FsAirlinesFixClientLabels) _ = Task.Run(RelabelStatic);
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -958,6 +960,7 @@ public sealed partial class FsAirlinesService : IDisposable
         {
             Stands.OnFrame(d, booked, CurrentDestination(booked));
             StepAcars(d, booked, CurrentDestination(booked));
+            StepFlightData(d, booked);
             WatchDestinationWeather(d, booked);
         }
         if (!Enabled || !S.FsAirlinesPenaltyGuard) return;
@@ -1130,6 +1133,7 @@ public sealed partial class FsAirlinesService : IDisposable
     /// last flight's penalties never show before the client's page is read again).</summary>
     private void ResetFlightRecord()
     {
+        _flightData.Reset();
         PolicyExit.Reset();
         PolicyExitNote = null;
         _overweightLanding = false;

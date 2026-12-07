@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.31.0 - 7 December 2026
+- Flight data monitoring, as real airlines do it: an ACARS message when your flying goes past a limit an airline would flag (bank over 35 degrees, or less near the ground; pitch over 20 degrees up or 10 down; over 1.8 g or under 0.5 g; descending faster than 1,000 feet per minute below 1,000 feet; the gear up below 500 feet on the way down; taxiing faster than 30 knots, or faster than 15 knots in a sharp turn). Each has to last a few seconds, so a bump never counts. The flight's events are written automatically into the client's report comment, after your own words, so the airline sees them with the report.
+
 ## 1.30.3 - 7 December 2026
 - Expected landing and on-blocks times (In flight list, Timings, schedule reports) now come from your SimBrief plan's own times for the rest of the route, corrected by how your flight is keeping pace with the plan, instead of the straight-line distance at the present ground speed. That figure ignored the winds ahead and the route's real length, and in the climb it read 40 minutes late on a flight that was early.
 - ACARS airborne report: with a SimBrief plan it now says where the fuel stands against the plan: take-off fuel against the plan's, taxi fuel used against the plan's, and the landing fuel that gives if the trip burns as planned.

@@ -1,0 +1,89 @@
+using FsaCompanion.Infrastructure;
+using FsaCompanion.Sim;
+
+namespace FsaCompanion.Services;
+
+/// <summary>
+/// The app's flight data monitoring during an FS Airlines flight: what a real airline's FDM / FOQA programme flags
+/// (<see cref="FsaFlightDataWatch"/>). Each exceedance is an ACARS message telling the pilot what was seen and that
+/// it goes to the airline with the report, and the flight's events are written AUTOMATICALLY into the client's
+/// "Comment for the report" box (after the pilot's own words), so they are filed with the report on FS Airlines
+/// where the airline's managers see them (the pilot, 2026-12-07: "put it in client comments, automatically").
+/// </summary>
+public sealed partial class FsAirlinesService
+{
+    /// <summary>The client's "Comment for the report" edit box.</summary>
+    private const int FsaClientCommentId = 116;
+
+    private readonly FsaFlightDataWatch _flightData = new();
+    private DateTime _flightDataCheckedUtc = DateTime.MinValue;
+
+    private void StepFlightData(SimConnectManager.FsaGuardData d, FsaBookedFlight b)
+    {
+        var started = _flightData.Step(DateTime.UtcNow, d.OnGround > 0.5, d.AglFt, d.BankDeg, d.PitchDeg, d.GForce,
+            d.VerticalSpeedFpm, d.GearHandle > 0.5, d.GroundSpeedKts, d.HeadingTrueDeg);
+        // stopped on the ground: whatever was still running is final
+        var ended = _flightData.TakeEnded(all: d.OnGround > 0.5 && d.GroundSpeedKts < 1);
+        if (started.Count == 0 && ended.Count == 0)
+        {
+            // the box is checked again every 30 seconds while there is something to file: the pilot typing their own
+            // comment (here or in the client) can write over the block, and it must still be there at End flight
+            if ((DateTime.UtcNow - _flightDataCheckedUtc).TotalSeconds >= 30) WriteFlightDataComment();
+            return;
+        }
+        if (EnsureAcars() is not { } log) return;
+        string hq = HeadquartersName(b);
+        foreach (var e in started)
+        {
+            log.FlightData.Add(e);
+            Log.Info("fdm", $"{e.Kind}: {e.Words}");
+            Acars(FsaAcars.Report($"fdm-{e.Kind}-{e.Utc.Ticks}", "Flight data exceedance", new[]
+            {
+                $"Flight data: {e.Words}.",
+                $"Please watch {e.WatchWhat}. This has been recorded and will be reported to {hq} with your flight report.",
+            }, DateTime.UtcNow), "flight data exceedance", repeat: true);
+        }
+        // an episode's worst value replaces what was recorded when it began
+        foreach (var e in ended)
+        {
+            int i = log.FlightData.FindIndex(x => x.Kind == e.Kind && x.Utc == e.Utc);
+            if (i >= 0) log.FlightData[i] = e; else log.FlightData.Add(e);
+            Log.Info("fdm", $"{e.Kind} ended: worst {e.Words}");
+        }
+        SaveAcars();
+        WriteFlightDataComment();
+    }
+
+    /// <summary>"BVI HQ" from the flight number's airline letters; "the airline" for a charter or without them.</summary>
+    private static string HeadquartersName(FsaBookedFlight b)
+    {
+        string code = new string((b.Number ?? "").TakeWhile(char.IsLetter).ToArray());
+        return !b.IsCharter && code.Length is >= 2 and <= 4 ? $"{code.ToUpperInvariant()} HQ" : "the airline";
+    }
+
+    /// <summary>
+    /// Puts the flight's events into the client's report comment, after the pilot's own text, when the client shows
+    /// the box. Read first, so what the pilot typed is kept; written only when it changes. Off the UI thread: both
+    /// are messages to another program's window, which can be slow to answer.
+    /// </summary>
+    private void WriteFlightDataComment()
+    {
+        var events = _acars?.FlightData;
+        IntPtr w = _client;
+        if (events is not { Count: > 0 } || w == IntPtr.Zero || !_lastControlIds.Contains(FsaClientCommentId)) return;
+        var list = events.ToList();
+        _flightDataCheckedUtc = DateTime.UtcNow;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                string now = FsaClientWindow.GetText(w, FsaClientCommentId);
+                string want = FsaFlightDataWatch.Comment(now, list);
+                if (want == now) return;
+                if (FsaClientWindow.SetText(w, FsaClientCommentId, want))
+                    Log.Info("fdm", $"report comment: {want.Replace(Environment.NewLine, " | ")}");
+            }
+            catch (Exception ex) { Log.Warn("fdm", $"report comment: {ex.Message}"); }
+        });
+    }
+}

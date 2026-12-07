@@ -46,6 +46,10 @@ public sealed class FsaAcarsLog
     public double? FuelOnKg { get; set; }
     /// <summary>The SIGMETs already sent as en-route weather warnings.</summary>
     public List<string> SigmetKeys { get; set; } = new();
+
+    /// <summary>The flight's flight data exceedances (<see cref="FsaFlightDataWatch"/>), worst values, for the report
+    /// comment; kept with the log so a restart mid-flight does not lose them.</summary>
+    public List<FsaFlightDataEvent> FlightData { get; set; } = new();
     /// <summary>What was warned about, as <see cref="FsaSigmets.Warned"/> gives it: a reissue of one still in force is
     /// not a new warning.</summary>
     public List<string> SigmetWarned { get; set; } = new();
