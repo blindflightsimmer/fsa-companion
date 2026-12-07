@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.30.0 - 7 December 2026
+- Airline schedule and My SimBrief plan: a new button, Add a new flight to the schedule (for airline managers who may add routes). It adds a flight before you have a SimBrief plan for it. Type the two airports; if the airline already flies them you get those flights to book instead. Otherwise the Add to schedule window opens, filled in, and the flight is booked and offered to SimBrief. Once your plan for it is read, the plan's route and times go into the schedule.
+- Booked flight: a new button, Read SimBrief plan again. A plan you generated again after booking can now be read straight away; you hear what was read and whether it matches the booking.
+
 ## 1.29.1 - 6 December 2026
 - In flight list: a new landing weight line, until you land: the maximum landing weight (FS Airlines' own for the aircraft type once its client has shown it, else the SimBrief airframe's), what the aircraft weighs now and how far over or under the maximum that is, and your SimBrief plan's landing weight. Before, the maximum was only mentioned when something was already wrong.
 - Start-up: the welcome says again who leads the airline's standings this week, whoever it is. 1.29.0 had cut it down to congratulating only you.

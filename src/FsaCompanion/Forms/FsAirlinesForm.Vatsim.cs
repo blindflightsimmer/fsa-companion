@@ -416,6 +416,7 @@ public sealed partial class FsAirlinesForm
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result is not { } nr) return;
         var (added, message) = await _svc.InsertRouteAsync(nr);
         if (!added) { SayResult(message + "."); return; }
+        _addedWithoutPlan.Add(nr.Number.ToUpperInvariant());   // its route and times come from the SimBrief plan, once read
         string lead = $"Added {nr.Number}, {nr.Dep} to {nr.Arr}, to the schedule. ";
         var fresh = await _svc.RoutesAsync(refresh: true);
         var route = fresh?.FirstOrDefault(r => r.Number == nr.Number.ToUpperInvariant() && Same(r.Dep, nr.Dep) && Same(r.Arr, nr.Arr));

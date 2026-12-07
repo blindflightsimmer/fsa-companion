@@ -724,6 +724,7 @@ public sealed partial class FsAirlinesForm : Form
         buttons.Controls.Add(B("Say flight su&mmary", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
         buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
+        buttons.Controls.Add(_readPlanAgainButton = B("Read SimBrief plan a&gain", ReadPlanAgainAsync));
         buttons.Controls.Add(B("Suggest land&ing runway", SuggestRunwayAsync));
         buttons.Controls.Add(_loadPackagesButton = B("Load &packages for this flight", async () =>
         {
@@ -1223,7 +1224,7 @@ public sealed partial class FsAirlinesForm : Form
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadRoutesAsync(refresh: true); };
         var earnings = new Button { Text = "&Estimate earnings", AutoSize = true };
         earnings.Click += async (_, _) => await SafelyAsync(EstimateSelectedRouteAsync);
-        buttons.Controls.Add(book); buttons.Controls.Add(earnings); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
+        buttons.Controls.Add(book); buttons.Controls.Add(_addFlightSchedule); buttons.Controls.Add(earnings); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
         AddRosterScheduleButtons(buttons);
         col.Controls.Add(buttons);
 
@@ -1267,6 +1268,7 @@ public sealed partial class FsAirlinesForm : Form
         BuildChallengePanel();
         tabCol.Controls.Add(_challengePanel);
         BuildRosterBookPanel(tabCol);
+        WireAddFlightButtons();
         ApplyBookKind();
 
         _length.Items.AddRange(new object[] { "Any length", "Under 1 hour", "1 to 3 hours", "3 to 6 hours", "Over 6 hours" });
@@ -1325,6 +1327,7 @@ public sealed partial class FsAirlinesForm : Form
         if (_routes == null && _bookable == null) { _bookStatus.Text = "Could not load the routes from FS Airlines."; return; }
         FillFrom();
         ApplyRouteFilter();
+        UpdateAddFlightButtons();
     }
 
     private IEnumerable<FsaRoute> RouteSource() => _bookableOnly.Checked && _bookable != null ? _bookable : _routes ?? new List<FsaRoute>();

@@ -199,6 +199,7 @@ public sealed partial class FsAirlinesForm
         // abort (IsFlying goes false) and when the client closes mid-flight
         bool underWay = flying && _svc.ClientRunning;
         if (_simBriefButton != null) _simBriefButton.Visible = !underWay;
+        if (_readPlanAgainButton != null) _readPlanAgainButton.Visible = !underWay;
         // the package buttons only when there may be something to do: from what was already read, never a new read
         if (_loadPackagesButton != null) _loadPackagesButton.Visible = !underWay && PackagesMayBeWaiting();
         if (_unloadPackagesButton != null) _unloadPackagesButton.Visible = !underWay && PackagesMayBeAboard();
@@ -349,6 +350,7 @@ public sealed partial class FsAirlinesForm
         {
             await LatestPlanAsync();
             if (IsDisposed || _svc.Booked != b) return;
+            FillAddedRouteFromPlan(b, _readyPlan);
             try { overMzfw = await _svc.OverMzfwLineAsync(b, _briefing, _readyPlan); }
             catch (Exception ex) { Log.Warn("fsairlines", $"ready list MZFW: {ex.Message}"); }
             if (IsDisposed || _svc.Booked != b) return;
@@ -578,6 +580,7 @@ public sealed partial class FsAirlinesForm
         row.Controls.Add(_planActions.Book);
         row.Controls.Add(_planActions.Charter);
         row.Controls.Add(_planActions.Add);
+        row.Controls.Add(_addFlightSimBrief);
         var reload = new Button { Text = "Read plan a&gain", AutoSize = true };
         reload.Click += async (_, _) => await LoadSimBriefAsync(speak: true);
         row.Controls.Add(reload);
@@ -629,6 +632,7 @@ public sealed partial class FsAirlinesForm
         _sbList.AccessibleName = $"SimBrief plan, {plan.Origin} to {plan.Destination}";
         if (_svc.HasLogin && _svc.Pilot == null) await _svc.EnsureLoginAsync();
         _sbStatus.Text = await UpdateTripActionsAsync(_planActions, plan);
+        UpdateAddFlightButtons();
         if (focused is { Visible: false } && _tabs.SelectedIndex == FlightTab) _sbStatus.Focus();
     }
 
