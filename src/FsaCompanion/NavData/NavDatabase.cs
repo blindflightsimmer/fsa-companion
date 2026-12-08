@@ -67,6 +67,16 @@ public sealed class NavDatabase : IAirportDataProvider
         return new NavDatabase(pick.FullName);
     }
 
+    /// <summary>
+    /// Airports whose ICAO code changed: FS Airlines' schedule still has the old one, a current navigation database
+    /// only the new one. Without this the airport has no name and no position, so a route to it has no distance and
+    /// its placeholder times stand (BVI0463, Los Angeles to Kuwait, read "flight time 50 minutes", 2026-12-08).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> FormerCodes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["OKBK"] = "OKKK",   // Kuwait International
+    };
+
     private Dictionary<string, (double lat, double lon)>? _positions;
 
     public IReadOnlyDictionary<string, (double lat, double lon)>? AllPositions()
@@ -87,6 +97,8 @@ public sealed class NavDatabase : IAirportDataProvider
                 if (r["icao"] is string icao && icao.Length > 0) d.TryAdd(icao, pos);
                 if (r["ident"] is string ident && ident.Length > 0) d.TryAdd(ident, pos);
             }
+            foreach (var (old, now) in FormerCodes)
+                if (!d.ContainsKey(old) && d.TryGetValue(now, out var same)) d[old] = same;
             return _positions = d;
         }
         catch (Exception ex)
@@ -141,7 +153,7 @@ public sealed class NavDatabase : IAirportDataProvider
                                 WHERE icao = @i OR ident = @i ORDER BY (ident = @i) DESC LIMIT 1";   // the same airport GetStands picks
             cmd.Parameters.AddWithValue("@i", icao.Trim().ToUpperInvariant());   // idents are stored in capitals, so a plain compare uses the index
             using var r = cmd.ExecuteReader();
-            if (!r.Read()) return null;
+            if (!r.Read()) return FormerCodes.TryGetValue(icao.Trim(), out var now) ? GetAirport(now) : null;
             string code = r["icao"] is string s && s.Length > 0 ? s : r["ident"]?.ToString() ?? icao;
             return new Airport(code, r["name"]?.ToString() ?? "", r["city"]?.ToString() ?? "", r["country"]?.ToString() ?? "",
                 D(r["laty"]), D(r["lonx"]), D(r["altitude"]), D(r["mag_var"]));

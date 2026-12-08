@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.36.1 - 8 December 2026
+- Airline schedule: with From on Any airport (or an airport you are not at), the whole schedule is now listed, so To has every destination. It used to list only the flights from your own airport while Only flights I can book now was ticked.
+- Kuwait International is known under its old code OKBK, which FS Airlines' schedule still uses, so flights there have a name, a distance and a believable flight time (Los Angeles to Kuwait read "flight time 50 minutes").
+
 ## 1.36.0 - 8 December 2026
 - The check at Fly! now compares the simulator's zero fuel weight with your SimBrief plan for the booking, not with FS Airlines' figure for its generic aircraft. Loaded to the plan, nothing is said.
 - The maximum landing weight is now always on the Ready list before Fly!, with what your SimBrief plan lands at, and FS Airlines' maximum is known from the first flight in a type (from its aircraft page).

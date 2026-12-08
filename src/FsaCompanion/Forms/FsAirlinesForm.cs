@@ -1396,7 +1396,12 @@ public sealed partial class FsAirlinesForm : Form
         UpdateAddFlightButtons();
     }
 
-    private IEnumerable<FsaRoute> RouteSource() => _bookableOnly.Checked && _bookable != null ? _bookable : _routes ?? new List<FsaRoute>();
+    /// <summary>The routes the lists are filled from. "Only flights I can book now" narrows the pilot's OWN airport
+    /// to what FS Airlines will book there now; FS Airlines only ever offers flights from where the pilot is, so for
+    /// "Any airport" or another airport the whole schedule is shown (it used to show the pilot's airport's flights
+    /// alone, so Any airport listed only its destinations).</summary>
+    private IEnumerable<FsaRoute> RouteSource(string? from) =>
+        FsaScheduleFilter.Source(_bookableOnly.Checked, _bookable, _routes, from, _svc.Pilot?.Location);
 
     private void FillFrom()
     {
@@ -1406,7 +1411,7 @@ public sealed partial class FsAirlinesForm : Form
         string? mine = _svc.Pilot?.Location;
         _from.Items.Add("Any airport");
         if (!string.IsNullOrEmpty(mine)) _from.Items.Add($"My airport ({mine})");
-        foreach (var d in RouteSource().Select(r => r.Dep).Distinct().OrderBy(x => x)) _from.Items.Add(d);
+        foreach (var d in RouteSource(null).Select(r => r.Dep).Distinct().OrderBy(x => x)) _from.Items.Add(d);
         int idx = keep != null ? _from.Items.IndexOf(keep) : -1;
         _from.SelectedIndex = idx >= 0 ? idx : (!string.IsNullOrEmpty(mine) ? 1 : 0);
         _fillingBook = false;
@@ -1425,7 +1430,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         _fillingBook = true;
         string? from = FromIcao();
-        var pool = RouteSource().Where(r => from == null || r.Dep == from).ToList();
+        var pool = RouteSource(from).Where(r => from == null || r.Dep == from).ToList();
         _to.Items.Clear();
         _to.Items.Add("Any destination");
         foreach (var a in pool.Select(r => r.Arr).Distinct().OrderBy(x => x)) _to.Items.Add(a);
@@ -1444,7 +1449,7 @@ public sealed partial class FsAirlinesForm : Form
         string? country = _country.SelectedIndex > 0 ? _country.SelectedItem as string : null;
         int len = _length.SelectedIndex;
         string today = ((int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek).ToString(CultureInfo.InvariantCulture);
-        _shownRoutes = RouteSource()
+        _shownRoutes = RouteSource(from)
             .Where(r => from == null || r.Dep == from)
             .Where(r => to == null || r.Arr == to)
             .Where(r => country == null || r.ArrCountry == country)
@@ -1465,7 +1470,7 @@ public sealed partial class FsAirlinesForm : Form
             $"{FlightTime(r)}, {DaysText(r.Days)}").ToList());
         _routeList.AccessibleName = $"Routes, {_shownRoutes.Count} found";
         UpdateMoveButtons();
-        if (_bookStatus.Text.StartsWith("Loading")) _bookStatus.Text = _bookableOnly.Checked && _bookable != null
+        if (_bookStatus.Text.StartsWith("Loading")) _bookStatus.Text = _bookableOnly.Checked && _bookable != null && from != null && Same(from, _svc.Pilot?.Location ?? "")
             ? $"{_shownRoutes.Count} flights you can book." : $"{_shownRoutes.Count} routes.";
     }
 
