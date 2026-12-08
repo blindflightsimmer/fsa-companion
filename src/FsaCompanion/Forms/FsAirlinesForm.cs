@@ -724,9 +724,24 @@ public sealed partial class FsAirlinesForm : Form
             var (link, problem) = await _svc.StartSharingAsync();
             if (IsDisposed) return;
             if (link == null) { SayResult(problem ?? "The flight could not be shared."); return; }
-            CopyShareLink(link);
+            bool copied = CopyShareLink(link);
             if (_shareButton != null) _shareButton.Text = "Sharing this flight";
-            SayResult("This flight is now shared, and the link is copied: paste it into a message to a friend. The page shows where you are in text and on a map, until the flight ends. Press the button again to copy the link or to stop.");
+            // a window, not only speech: the copy is invisible, and the pilot must know the link is ready to paste
+            var openNow = new TaskDialogButton("Open the page");
+            var started = new TaskDialogPage
+            {
+                Caption = "Share flight",
+                Heading = copied ? "Link copied to the clipboard" : "This flight is now shared",
+                Text = (copied ? "Your link is on the clipboard: paste it into a message to a friend with Control+V." : "The link could not be copied to the clipboard. It is below: select and copy it from here.") +
+                       $"
+
+{link}
+
+The page shows where you are in text and on a map, until the flight ends. Press Share flight again to copy the link again or to stop sharing.",
+                Buttons = { TaskDialogButton.OK, openNow }, DefaultButton = TaskDialogButton.OK, AllowCancel = true,
+            };
+            if (TaskDialog.ShowDialog(this, started) == openNow)
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true }); } catch (Exception ex) { Log.Info("share", ex.Message); }
             return;
         }
         var copy = new TaskDialogButton("Copy the link again");
@@ -740,7 +755,7 @@ public sealed partial class FsAirlinesForm : Form
         };
         var chosen = TaskDialog.ShowDialog(this, page);
         if (IsDisposed) return;
-        if (chosen == copy && _svc.ShareLink is { } l) { CopyShareLink(l); SayResult("Link copied."); }
+        if (chosen == copy && _svc.ShareLink is { } l) SayResult(CopyShareLink(l) ? "Link copied to the clipboard." : "The link could not be copied to the clipboard.");
         else if (chosen == open && _svc.ShareLink is { } u)
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u) { UseShellExecute = true }); } catch (Exception ex) { Log.Info("share", ex.Message); }
         else if (chosen == stop)
@@ -752,9 +767,9 @@ public sealed partial class FsAirlinesForm : Form
         }
     }
 
-    private static void CopyShareLink(string link)
+    private static bool CopyShareLink(string link)
     {
-        try { Clipboard.SetText(link); } catch (System.Runtime.InteropServices.ExternalException) { }
+        try { Clipboard.SetText(link); return true; } catch (System.Runtime.InteropServices.ExternalException) { return false; }
     }
 
     /// <summary>The booked (or flying) flight: its details, the ready list, the briefing and its buttons.</summary>

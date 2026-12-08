@@ -81,7 +81,7 @@ export default {
         return json({ state, track, age: row.updated ? Math.round((Date.now() - row.updated) / 1000) : null });
       }
       if (req.method === "GET" && /^\/f\/[a-z0-9]{10}$/.test(p))
-        return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" } });
+        return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" } });
       if (req.method === "GET" && p === "/")
         return new Response("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>FSA Companion shared flights</title><body style='font:1.1rem system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem'><h1>FSA Companion shared flights</h1><p>A pilot flying a flight simulator flight with FSA Companion can share a link to it. Open the link they gave you to follow their flight.</p>", { headers: { "content-type": "text/html; charset=utf-8" } });
       return new Response("Not found", { status: 404 });
@@ -133,6 +133,9 @@ button[aria-pressed="false"] { background:transparent; color:var(--text); outlin
 button:focus-visible, a:focus-visible { outline:3px solid #fff; outline-offset:2px; }
 .plane { filter:drop-shadow(0 1px 3px #000); transition:transform .9s linear; }
 .lbl { background:#0b1522; color:#fff; border:1px solid var(--accent); border-radius:.3rem; padding:0 .3rem; font-weight:700; font-size:.8rem; white-space:nowrap; }
+figure { margin:0 0 .8rem; }
+figure img { display:block; width:100%; max-height:14rem; object-fit:cover; border-radius:.5rem; border:1px solid var(--line); }
+figcaption { color:var(--soft); font-size:.8rem; margin-top:.3rem; }
 footer { max-width:72rem; margin:0 auto; padding:0 1.2rem 2rem; color:var(--soft); font-size:.85rem; }
 @media (prefers-reduced-motion:reduce) { .bar i, .bar b, .plane { transition:none; } }
 </style>
@@ -155,6 +158,7 @@ footer { max-width:72rem; margin:0 auto; padding:0 1.2rem 2rem; color:var(--soft
   </section>
   <section id="details" aria-labelledby="h-details" tabindex="-1">
     <h2 id="h-details">Flight details</h2>
+    <figure id="photo" hidden><img id="photo-img" alt="" loading="lazy"><figcaption id="photo-cap"></figcaption></figure>
     <dl>
       <dt>Flight</dt><dd id="d-flight">-</dd>
       <dt>From</dt><dd id="d-from">-</dd>
@@ -199,6 +203,30 @@ footer { max-width:72rem; margin:0 auto; padding:0 1.2rem 2rem; color:var(--soft
   function place(code, name) { return name ? name + " (" + code + ")" : code; }
   function ago(s) { return s < 10 ? "just now" : s < 90 ? Math.round(s / 5) * 5 + " seconds ago" : hm(s / 60) + " ago"; }
 
+  // a photo of the aircraft type, from Wikipedia (looked up once per type; nothing is shown when none is found)
+  var photoFor = null;
+  function photo(type) {
+    type = (type || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+    if (type === photoFor) return;
+    photoFor = type;
+    $("photo").hidden = true;
+    if (!type) return;
+    var u = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=1&prop=pageimages|info&inprop=url&piprop=thumbnail&pithumbsize=640&format=json&origin=*&gsrsearch=" + encodeURIComponent(type + " aircraft");
+    fetch(u).then(function (r) { return r.json(); }).then(function (d) {
+      var pages = d && d.query && d.query.pages, pg = pages && pages[Object.keys(pages)[0]];
+      if (!pg || !pg.thumbnail || photoFor !== type) return;
+      var img = $("photo-img");
+      img.src = pg.thumbnail.source;
+      img.alt = "Photo of a real " + pg.title + ", the type of aircraft on this flight.";
+      $("photo-cap").innerHTML = "";
+      $("photo-cap").appendChild(document.createTextNode("A real " + pg.title + ". Photo from "));
+      var a = document.createElement("a"); a.href = pg.fullurl || "https://en.wikipedia.org/"; a.textContent = "Wikipedia"; a.rel = "noopener"; a.target = "_blank";
+      $("photo-cap").appendChild(a);
+      $("photo-cap").appendChild(document.createTextNode("; the flight itself is in a simulator."));
+      $("photo").hidden = false;
+    }).catch(function () { });
+  }
+
   function statusOf(s) {
     var arr = place(s.arr, s.arrName), dep = place(s.dep, s.depName);
     if (s.stopped) return "The pilot has stopped sharing this flight.";
@@ -228,6 +256,7 @@ footer { max-width:72rem; margin:0 auto; padding:0 1.2rem 2rem; color:var(--soft
     set("where", w ? w + "." : "Not known yet.");
     set("d-flight", s.flight && s.flight !== "CHARTER" ? s.flight + (s.airline ? ", " + s.airline : "") : "Charter" + (s.airline ? ", " + s.airline : ""));
     set("d-from", dep); set("d-to", arr); set("d-type", s.type || "-");
+    photo(s.type);
     set("d-alt", s.ground ? "On the ground" : cap(ft(s.alt)) + (s.vs > 300 ? ", climbing" : s.vs < -300 ? ", descending" : ", level"));
     set("d-gs", nf.format(Math.round(s.gs)) + " knots (" + nf.format(Math.round(s.gs * 1.852)) + " km/h)");
     set("d-hdg", s.gs > 2 ? Math.round(s.hdg) + " degrees, " + compass(s.hdg) : "-");
@@ -263,6 +292,8 @@ footer { max-width:72rem; margin:0 auto; padding:0 1.2rem 2rem; color:var(--soft
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }).addTo(map);
     map.on("dragstart zoomstart", function (e) { if (e.originalEvent || e.type === "dragstart") setFollow(false); });
     map.getContainer().addEventListener("wheel", function () { setFollow(false); }, { passive: true });
+    // the page's layout settles after the map is made (the photo loads, the window is resized): the map is told
+    if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe(map.getContainer());
   }
   function setFollow(on) { follow = on; $("follow").setAttribute("aria-pressed", on ? "true" : "false"); if (on && last) view(last, true); }
   $("follow").addEventListener("click", function () { setFollow(!follow); });
@@ -301,15 +332,17 @@ footer { max-width:72rem; margin:0 auto; padding:0 1.2rem 2rem; color:var(--soft
       routeKey = key;
       [routeLine, depM, arrM].forEach(function (x) { if (x) x.remove(); });
       var pts = gc([s.depLat, s.depLon], [s.arrLat, s.arrLon], 64);
-      routeLine = L.polyline(pts, { color: "#ffc857", weight: 2, dashArray: "6 8", opacity: 0.9, interactive: false }).addTo(map);
+      // the planned route: a dark dashed line on a white casing, so it shows on any part of the map
+      routeLine = L.layerGroup([L.polyline(pts, { color: "#ffffff", weight: 6, opacity: 0.75, interactive: false }),
+        L.polyline(pts, { color: "#8a1c7c", weight: 3, dashArray: "8 8", opacity: 1, interactive: false })]).addTo(map);
       var mk = function (p, code) { return L.marker(p, { keyboard: false, interactive: false, icon: L.divIcon({ className: "", html: '<span class="lbl">' + code + "</span>", iconSize: null }) }).addTo(map); };
       depM = mk(pts[0], s.dep); arrM = mk(pts[pts.length - 1], s.arr);
     }
     var t = unwrap(track.concat([[s.lat, s.lon]]));
-    if (!trackLine) trackLine = L.polyline(t, { color: "#4ea1ff", weight: 4, opacity: 0.95, interactive: false }).addTo(map); else trackLine.setLatLngs(t);
+    if (!trackLine) trackLine = L.polyline(t, { color: "#0b63ce", weight: 5, opacity: 0.95, interactive: false }).addTo(map); else trackLine.setLatLngs(t);
     shown = t[t.length - 1];
-    var icon = '<svg class="plane" width="40" height="40" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(s.hdg || 0) + 'deg)"><path fill="#fff" stroke="#0b1522" stroke-width=".8" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.8v2l-8-2.5v4.9l2.3 1.7V21.5L12 20.5l-3.8 1V19.9l2.3-1.7v-4.9l-8 2.5v-2l8-4.8V3.8c0-1.3.6-2.3 1.5-2.3z"/></svg>';
-    if (!plane) plane = L.marker(shown, { keyboard: false, interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: "", html: icon, iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(map);
+    var icon = '<svg class="plane" width="46" height="46" viewBox="0 0 24 24" style="transform:rotate(' + Math.round(s.hdg || 0) + 'deg)"><path fill="#fff" stroke="#0b1522" stroke-width="1.2" stroke-linejoin="round" d="M12 1.5c.9 0 1.5 1 1.5 2.3V9l8 4.8v2l-8-2.5v4.9l2.3 1.7V21.5L12 20.5l-3.8 1V19.9l2.3-1.7v-4.9l-8 2.5v-2l8-4.8V3.8c0-1.3.6-2.3 1.5-2.3z"/></svg>';
+    if (!plane) plane = L.marker(shown, { keyboard: false, interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: "", html: icon, iconSize: [46, 46], iconAnchor: [23, 23] }) }).addTo(map);
     else { plane.setLatLng(shown); var svg = plane.getElement() && plane.getElement().querySelector("svg"); if (svg) svg.style.transform = "rotate(" + Math.round(s.hdg || 0) + "deg)"; }
     if (follow) view(s, false);
   }

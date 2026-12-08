@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.3 - 8 December 2026
+- Share flight now opens a window saying the link is copied to the clipboard, with the link and a button to open the page.
+- The shared flight page shows a photo of the aircraft type, and its route line is easier to see.
+
 ## 1.39.2 - 8 December 2026
 - Light aircraft are no longer offered for flights they could not sensibly make: a Mooney, a Baron or a TBM was listed for a flight of 1,150 nautical miles. Their ranges are now what they fly with people aboard and reserves.
 - A charter booked after choosing an aircraft in Aircraft that can fly there (or for a mission) now starts on an aircraft of that type, not on the one you chartered last time.
