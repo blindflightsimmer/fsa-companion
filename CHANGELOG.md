@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.6 - 8 December 2026
+- Upset pause: a steep bank or pitch must now be held for 5 seconds, not 2, before the simulator is paused, after a pilot in a steady cruise was paused on two readings of 50 degrees of bank that he never saw. The log now keeps the last 30 seconds of bank, speed and altitude before a pause.
+- Upset pause: when FSA Companion pauses the simulator, a Simulator paused window now opens with a Resume simulator button, and the same button is on the Flight tab. The Escape key in the simulator does not release this pause, and a pilot was left not knowing how to carry on. The spoken message now says where the button is.
+
 ## 1.39.5 - 8 December 2026
 - Standings: a flight that FS Airlines filed with far too many hours after a long pause (10 hours 43 minutes filed as 16 hours) is now corrected for every pilot, not only on the computer of the pilot who flew it. The corrections are a short list the airline keeps; this week's long flight is on it.
 

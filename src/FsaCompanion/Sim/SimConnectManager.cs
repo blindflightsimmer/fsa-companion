@@ -199,12 +199,17 @@ public sealed class SimConnectManager : IDisposable
     }
 
     /// <summary>Pauses the simulator (PAUSE_SET 1); false when not connected or the call failed.</summary>
-    public bool PauseSimulator()
+    public bool PauseSimulator() => SetPause(true);
+
+    /// <summary>Releases the simulator's pause (PAUSE_SET 0); false when not connected or the call failed.</summary>
+    public bool ResumeSimulator() => SetPause(false);
+
+    private bool SetPause(bool on)
     {
         if (!IsConnected || _sc == null) return false;
         try
         {
-            _sc.TransmitClientEvent(SIMCONNECT_OBJECT_ID_USER, Events.PauseSet, 1, SimConnectGroup.Default,
+            _sc.TransmitClientEvent(SIMCONNECT_OBJECT_ID_USER, Events.PauseSet, on ? 1u : 0u, SimConnectGroup.Default,
                 SIMCONNECT_EVENT_FLAG.GROUPID_IS_PRIORITY);
             return true;
         }

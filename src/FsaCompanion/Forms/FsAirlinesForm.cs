@@ -43,6 +43,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         _svc = svc;
         _announcer = announcer;
+        _svc.SimulatorPausedForUpset += said => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => ShowUpsetPaused(said)); };
         _previous = IntPtr.Zero;
         Text = "FSA Companion";
         StartPosition = FormStartPosition.CenterScreen;
@@ -205,6 +206,39 @@ public sealed partial class FsAirlinesForm : Form
     });
 
     private void SayResult(string text) => _announcer.AnnounceImmediate(text);
+
+    private Form? _upsetWindow;
+
+    /// <summary>
+    /// The window that releases the upset guard's pause. The guard uses the simulator's plain pause, which Escape does
+    /// not release and whose key many pilots have never bound (a pilot, 2026-12-08: "didn't know how to unpause"), so
+    /// FSA Companion releases it itself. The window closes by itself once the simulator is running again.
+    /// </summary>
+    private void ShowUpsetPaused(string said)
+    {
+        if (_upsetWindow is { IsDisposed: false }) { _upsetWindow.Activate(); return; }
+        var w = new Form { Text = "Simulator paused", StartPosition = FormStartPosition.CenterScreen, Size = new Size(560, 260), TopMost = true, KeyPreview = true };
+        var text = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, AccessibleName = "Why the simulator is paused",
+            Text = said + "\r\n\r\nThe Escape key in the simulator does not release this pause. Press Resume simulator here when you are ready to fly." };
+        var row = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        var resume = new Button { Text = "&Resume simulator", AutoSize = true };
+        var keep = new Button { Text = "&Leave it paused", AutoSize = true };
+        row.Controls.Add(resume); row.Controls.Add(keep);
+        w.Controls.Add(text); w.Controls.Add(row);
+        var watch = new System.Windows.Forms.Timer { Interval = 1000 };
+        watch.Tick += (_, _) => { if (!_svc.UpsetPaused) w.Close(); };
+        resume.Click += (_, _) =>
+        {
+            if (_svc.ResumeSimulator()) w.Close();
+            else SayResult("The simulator could not be resumed. Use the simulator's own pause key.");
+        };
+        keep.Click += (_, _) => w.Close();
+        w.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) w.Close(); };
+        w.FormClosed += (_, _) => { watch.Dispose(); _upsetWindow = null; };
+        w.Shown += (_, _) => { resume.Focus(); watch.Start(); };
+        _upsetWindow = w;
+        w.Show(this);
+    }
 
     /// <summary>Focus moved first, then the text queued behind what the screen reader says for the new control: speech
     /// followed by a focus move is cut off by the reader's own focus read.</summary>
@@ -711,7 +745,7 @@ public sealed partial class FsAirlinesForm : Form
         AccessibleDescription = "Opens the FS Airlines briefing in a window: fuel, passengers, weights, and the destination's frequencies and runways.",
     };
     private FsaBriefing? _briefing;
-    private Button? _shareButton;
+    private Button? _shareButton, _resumeSimButton;
 
     /// <summary>
     /// Share flight (while flying): the first press starts sharing and copies the pilot's link; later presses offer
@@ -783,6 +817,9 @@ public sealed partial class FsAirlinesForm : Form
         _detailsButton.Click += (_, _) => ShowDetails();
         buttons.Controls.Add(_shareButton = B("Share flight", ShareFlightAsync));
         _shareButton.Visible = false;
+        buttons.Controls.Add(_resumeSimButton = B("Resume simulator", () => { if (!_svc.ResumeSimulator()) SayResult("The simulator could not be resumed. Use the simulator's own pause key."); return Task.CompletedTask; }));
+        _resumeSimButton.Visible = false;
+        _resumeSimButton.AccessibleDescription = "FSA Companion paused the simulator because the aircraft upset. This starts it again.";
         _shareButton.AccessibleDescription = "Gives you a link to a web page that shows this flight live, in text and on a map, to whoever you send it to. It shows only this flight, until it ends.";
         buttons.Controls.Add(B("Say flight su&mmary", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));

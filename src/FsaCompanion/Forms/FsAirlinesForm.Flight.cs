@@ -206,6 +206,7 @@ public sealed partial class FsAirlinesForm
         // in the air the In flight list leads and carries the booking's facts; the briefing folds into a button
         _bookedHeading.Visible = _flightList.Visible = _briefingHeading.Visible = _briefingList.Visible = !underWay;
         _detailsButton.Visible = underWay;
+        if (_resumeSimButton != null) _resumeSimButton.Visible = _svc.UpsetPaused;
         if (_shareButton != null)
         {
             _shareButton.Visible = underWay;

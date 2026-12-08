@@ -62,6 +62,20 @@ public sealed partial class FsAirlinesService
     /// so a pilot who stepped away comes back to an aircraft that can still be recovered. Every frame, flight booked or
     /// not; the setting turns it off.
     /// </summary>
+    /// <summary>Raised when the upset guard has paused the simulator, with what was said.</summary>
+    public event Action<string>? SimulatorPausedForUpset;
+
+    /// <summary>True while the simulator is still held by the upset guard's pause.</summary>
+    public bool UpsetPaused => _upset.Paused;
+
+    /// <summary>Releases the simulator's pause; false when the simulator could not be told.</summary>
+    public bool ResumeSimulator()
+    {
+        bool ok = _sim.ResumeSimulator();
+        Log.Info("upset", ok ? "simulator resumed from FSA Companion" : "resume failed");
+        return ok;
+    }
+
     private void StepUpsetGuard(SimConnectManager.FsaGuardData d, bool moved)
     {
         if (!S.PauseOnUpset) { _upset.Reset(); return; }
@@ -69,20 +83,22 @@ public sealed partial class FsAirlinesService
             d.IasKts, d.PressureAltitudeFt) is not { } why)
             return;
         string level = d.PressureAltitudeFt >= 10000 ? $"flight level {Math.Round(d.PressureAltitudeFt / 100):0}" : $"{d.PressureAltitudeFt:N0} feet";
+        Log.Warn("upset", "before the pause: " + _upset.Trace(DateTime.UtcNow));
         bool paused = _sim.PauseSimulator();
         string said = paused
-            ? $"Aircraft upset: {why} at {level}, {d.IasKts:0} knots. Simulator paused. Recover the aircraft, then unpause."
+            ? $"Aircraft upset: {why} at {level}, {d.IasKts:0} knots. Simulator paused. To carry on, press Resume simulator in the FSA Companion window, then recover the aircraft."
             : $"Aircraft upset: {why} at {level}, {d.IasKts:0} knots. The simulator could not be paused.";
         Log.Warn("upset", said);
         _warnings.Add((DateTime.UtcNow, said));
         _announcer.Announce(said);
+        if (paused) SimulatorPausedForUpset?.Invoke(said);
         if (Guard.FlightActive && EnsureAcars() is { } log)
         {
             Acars(FsaAcars.Report($"upset-{DateTime.UtcNow.Ticks}", "Aircraft upset", new[]
             {
                 $"{why} at {level}, {d.IasKts:0} knots indicated, bank {Math.Abs(d.BankDeg):0} degrees, " +
                 $"pitch {Math.Abs(d.PitchDeg):0} degrees {(d.PitchDeg <= 0 ? "nose up" : "nose down")}.",
-                paused ? "FSA Companion paused the simulator so the aircraft can be recovered. To recover: autopilot off; if stalled, push forward to unload; roll the wings level; then recover the speed and the altitude."
+                paused ? "FSA Companion paused the simulator so the aircraft can be recovered. Press Resume simulator in the FSA Companion window to carry on. To recover: autopilot off; if stalled, push forward to unload; roll the wings level; then recover the speed and the altitude."
                        : "FSA Companion could not pause the simulator.",
             }, DateTime.UtcNow), "aircraft upset", repeat: true);
             SaveAcars();

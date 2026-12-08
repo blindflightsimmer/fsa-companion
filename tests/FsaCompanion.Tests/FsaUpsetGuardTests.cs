@@ -24,10 +24,10 @@ public class FsaUpsetGuardTests
     public void A_held_bank_pauses_once()
     {
         var g = new FsaUpsetGuard();
-        Assert.Null(Frame(g, 0, bank: 47));
-        Assert.Equal("bank 47 degrees", Frame(g, 1, bank: -47));
+        for (int i = 0; i < FsaUpsetGuard.HeldSeconds - 1; i++) Assert.Null(Frame(g, i, bank: 47));   // a few samples are not an upset
+        Assert.Equal("bank 47 degrees", Frame(g, FsaUpsetGuard.HeldSeconds - 1, bank: -47));
         Assert.True(g.Paused);
-        Assert.Null(Frame(g, 2, bank: 60));
+        Assert.Null(Frame(g, FsaUpsetGuard.HeldSeconds, bank: 60));
     }
 
     [Theory]
@@ -36,8 +36,8 @@ public class FsaUpsetGuardTests
     public void A_held_steep_pitch_pauses(double pitch, string why)
     {
         var g = new FsaUpsetGuard();
-        Frame(g, 0, pitch: pitch);
-        Assert.Equal(why, Frame(g, 1, pitch: pitch));
+        for (int i = 0; i < FsaUpsetGuard.HeldSeconds - 1; i++) Assert.Null(Frame(g, i, pitch: pitch));
+        Assert.Equal(why, Frame(g, FsaUpsetGuard.HeldSeconds - 1, pitch: pitch));
     }
 
     [Fact]
@@ -72,9 +72,9 @@ public class FsaUpsetGuardTests
     public void After_the_pilot_unpauses_a_recovery_is_never_paused_until_a_calm_minute()
     {
         var g = new FsaUpsetGuard();
-        Frame(g, 0, bank: 50);
-        Assert.NotNull(Frame(g, 1, bank: 50));
-        for (int i = 2; i < 300; i++) Assert.Null(Frame(g, i, bank: 50, moved: false));   // paused for minutes
+        for (int i = 0; i < FsaUpsetGuard.HeldSeconds - 1; i++) Frame(g, i, bank: 50);
+        Assert.NotNull(Frame(g, FsaUpsetGuard.HeldSeconds - 1, bank: 50));
+        for (int i = FsaUpsetGuard.HeldSeconds; i < 300; i++) Assert.Null(Frame(g, i, bank: 50, moved: false));   // paused for minutes
         Assert.True(g.Paused);
         // unpaused: still banked and diving through the recovery
         for (int i = 300; i < 330; i++) Assert.Null(Frame(g, i, bank: 60, vs: -9000, stall: true));
@@ -82,8 +82,8 @@ public class FsaUpsetGuardTests
         for (int i = 330; i < 330 + FsaUpsetGuard.CalmSeconds - 1; i++) Assert.Null(Frame(g, i));
         Assert.Null(Frame(g, 400, bank: 45));        // not yet a calm minute: still recovering
         for (int i = 401; i < 401 + FsaUpsetGuard.CalmSeconds; i++) Assert.Null(Frame(g, i));
-        Frame(g, 500, bank: 45);
-        Assert.NotNull(Frame(g, 501, bank: 45));   // armed again
+        for (int i = 0; i < FsaUpsetGuard.HeldSeconds - 1; i++) Frame(g, 500 + i, bank: 45);
+        Assert.NotNull(Frame(g, 500 + FsaUpsetGuard.HeldSeconds - 1, bank: 45));   // armed again
     }
 
     [Fact]

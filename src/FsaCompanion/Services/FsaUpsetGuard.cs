@@ -9,7 +9,8 @@ namespace FsaCompanion.Services;
 /// limits, pause the sim until you get back"). Pure apart from its own state, one call a frame (once a second).
 /// <list type="bullet">
 /// <item>Only from 10,000 feet above the ground, airborne: no approach, take-off or deliberate low flying is touched.</item>
-/// <item>Upset: bank beyond 40 degrees, pitch beyond 25 nose up or 15 nose down, each for 2 seconds; descending
+/// <item>Upset: bank beyond 40 degrees, pitch beyond 25 nose up or 15 nose down, each for 5 seconds (2 until 2026-12-08, when a pilot at FL370 was paused on two
+/// samples of 50 degrees he never saw; a real upset holds far longer than 5); descending
 /// faster than 8,000 feet a minute for 3 seconds (a practice emergency descent stays under it); or the stall warning.</item>
 /// <item>The upset BUILDING: the wings rocking (the bank swinging past 15 degrees each way, three reversals in 20
 /// seconds) while the speed falls 12 knots (the last 10 seconds' average against that of a minute ago). The A350 of
@@ -25,7 +26,7 @@ namespace FsaCompanion.Services;
 public sealed class FsaUpsetGuard
 {
     public const double MinAglFt = 10000, BankDeg = 40, PitchUpDeg = 25, PitchDownDeg = 15, SinkFpm = 8000;
-    public const int CalmSeconds = 60;
+    public const int CalmSeconds = 60, HeldSeconds = 5;
 
     private enum State { Armed, Paused, Recovering }
 
@@ -78,8 +79,8 @@ public sealed class FsaUpsetGuard
         // must not pause the simulator, and with it the client's tracking, while the pilot is away
         _stall = stallWarning ? _stall + 1 : 0;
         string? why = _stall >= 2 ? "stall warning"
-            : _bank >= 2 ? $"bank {bank:0} degrees"
-            : _pitch >= 2 ? (up > 0 ? $"pitch {up:0} degrees nose up" : $"pitch {-up:0} degrees nose down")
+            : _bank >= HeldSeconds ? $"bank {bank:0} degrees"
+            : _pitch >= HeldSeconds ? (up > 0 ? $"pitch {up:0} degrees nose up" : $"pitch {-up:0} degrees nose down")
             : _sink >= 3 ? $"descending {Math.Abs(vsFpm).ToString("N0", CultureInfo.InvariantCulture)} feet a minute"
             : Building(utc);
         if (why == null) return null;
@@ -112,6 +113,10 @@ public sealed class FsaUpsetGuard
             return $"the wings rocking and the speed falling, {before - now:0} knots in a minute";
         return null;
     }
+
+    /// <summary>The last 30 seconds the guard saw, for the log: "-3s bank 50 ias 245 alt 37000; ...".</summary>
+    public string Trace(DateTime utc) => string.Join("; ", _history.Where(h => (utc - h.Utc).TotalSeconds <= 30)
+        .Select(h => string.Create(CultureInfo.InvariantCulture, $"-{(utc - h.Utc).TotalSeconds:0}s bank {h.Bank:0} ias {h.Ias:0} alt {h.Alt:0}")));
 
     public void Reset()
     {

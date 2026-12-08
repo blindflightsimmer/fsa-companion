@@ -795,11 +795,13 @@ The messages are kept on this computer for the whole flight, so if you restart F
 
 ## Upset pause
 
-If the aircraft upsets while you are 10,000 feet or more above the ground, FSA Companion pauses the simulator and says why, so if you have stepped away you come back to an aircraft you can still recover, not a crash. For example *"Aircraft upset: the wings rocking and the speed falling, 13 knots in a minute at flight level 340, 281 knots. Simulator paused. Recover the aircraft, then unpause."* During an FS Airlines flight an **Aircraft upset** ACARS message keeps the figures and the recovery steps.
+If the aircraft upsets while you are 10,000 feet or more above the ground, FSA Companion pauses the simulator and says why, so if you have stepped away you come back to an aircraft you can still recover, not a crash. For example *"Aircraft upset: the wings rocking and the speed falling, 13 knots in a minute at flight level 340, 281 knots. Simulator paused. To carry on, press Resume simulator in the FSA Companion window, then recover the aircraft."*
+
+A **Simulator paused** window opens in FSA Companion with a **Resume simulator** button; the same button is on the Flight tab while the pause lasts. Use it to start the simulator again: this is the simulator's plain pause, which the Escape key does not release. The simulator's own pause key works too, if you have one set. The window closes by itself once the simulator is running. During an FS Airlines flight an **Aircraft upset** ACARS message keeps the figures and the recovery steps.
 
 It pauses for:
 
-- bank beyond 40 degrees, or pitch beyond 25 degrees nose up or 15 nose down, for 2 seconds;
+- bank beyond 40 degrees, or pitch beyond 25 degrees nose up or 15 nose down, held for 5 seconds;
 - descending faster than 8,000 feet a minute for 3 seconds (faster than an emergency descent);
 - the stall warning;
 - the upset building: the wings rocking side to side (past 15 degrees each way, three times in 20 seconds) while the speed falls 12 knots in a minute. Slowing down on its own never counts, so slowing for a hold or a speed restriction is never paused. An aircraft can lose its speed this way with the autopilot still holding the altitude and the bank never staying past 40 degrees, until it stalls. On a real flight that ended in a stall, this would have paused it at 281 knots, about 80 seconds before the stall.
