@@ -1046,6 +1046,44 @@ public sealed partial class FsAirlinesForm : Form
         dlg.ShowDialog(this);
     }
 
+    /// <summary>
+    /// The booking step "SimBrief airframe": every airframe SimBrief lists for the booked type, starting on the one
+    /// last used for this aircraft, else for the type, else a guess from the FS Airlines aircraft
+    /// (<see cref="SimBriefAirframeGuess"/>). The choice names the airframe in the SimBrief link and gives the
+    /// maximum zero fuel weight the load is kept under. Only for pilots with a SimBrief username; skipped when
+    /// SimBrief lists nothing to choose between. Cancel keeps what was kept before. Returns the weights now kept.
+    /// </summary>
+    private async Task<FsaAirframeWeights?> ChooseSimBriefAirframeAsync(int aircraftId, int typeId, string icao, string typeName, bool freight)
+    {
+        var mine = SimBriefMyAirframes.Kept;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Settings.SimBriefUsername) || icao.Length == 0) return mine.WeightsFor(icao, freight);
+            var choices = (await SimBriefAirframes.ChoicesAsync(icao)).Where(c => freight || c.Seats != 0).ToList();
+            if (IsDisposed || choices.Count < 2) return mine.WeightsFor(icao, freight);
+            mine.ByAircraft.TryGetValue(aircraftId.ToString(System.Globalization.CultureInfo.InvariantCulture), out var last);
+            string? kept = SimBriefMyAirframes.Pick(icao, mine, Array.Empty<SimBriefAirframeRef>(), freight);
+            // an airframe of the pilot's own (from a plan read) is not in SimBrief's public list: offered first
+            if (kept != null && choices.All(c => c.Id != kept))
+                choices.Insert(0, new SimBriefAirframeChoice(kept, icao.ToUpperInvariant(), "Your own airframe, from your last plan with this type", -1, mine.WeightsFor(icao, freight)));
+            int start = SimBriefAirframeGuess.Index(choices, last, kept, typeName, await _svc.TypeMzfwAsync(typeId), last == null && kept == null ? await _svc.AircraftSeatsAsync(aircraftId, icao) : null, freight);
+            if (IsDisposed) return mine.WeightsFor(icao, freight);
+            string Line(SimBriefAirframeChoice c) =>
+                c.Label + (c.Name.Length > 0 && !c.Label.Contains(c.Name, StringComparison.OrdinalIgnoreCase) ? ", " + c.Name : "") +
+                (c.Seats > 0 ? $", {c.Seats} seats" : c.Seats == 0 ? ", freighter" : "") +
+                (c.Weights is { } w ? FormattableString.Invariant($", maximum zero fuel weight {FsaWeight.Text(w.MzfwKg)}, empty {FsaWeight.Text(w.OewKg)}") : "") +
+                (c.IsDefault ? ". SimBrief does not keep the booked load with its default: choose your add-on's airframe if it is listed" : "");
+            using var pick = new FsaPickDialog(Step($"SimBrief airframe for the {typeName}"), "SimBrief airframe", choices.Select(Line).ToList(), "&Use this airframe", Math.Max(0, start),
+                note: "The airframe you fly this aircraft with. Its maximum zero fuel weight is the limit for the load, and Plan in SimBrief uses it.");
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return mine.WeightsFor(icao, freight);
+            var chosen = choices[pick.ChosenIndex];
+            SimBriefMyAirframes.Choose(icao, freight, aircraftId, chosen, DateTime.UtcNow);
+            Log.Info("simbrief", $"airframe for {icao} (aircraft {aircraftId}): {chosen.Id}, {chosen.Label}, MZFW {chosen.Weights?.MzfwKg}");
+        }
+        catch (Exception ex) { Log.Warn("simbrief", $"airframe choice: {ex.Message}"); }   // never in the way of the booking
+        return mine.WeightsFor(icao, freight);
+    }
+
     private async Task PlanInSimBriefAsync()
     {
         if (_svc.Booked == null) await RefreshFlightAsync();
@@ -1075,6 +1113,11 @@ public sealed partial class FsAirlinesForm : Form
         }
         // our own link (no briefing link) gets the booking's load; FS Airlines' link already has it and is left alone
         url = FsaPlanMatch.WithLoad(url, b.Passengers, b.CargoKg);
+        // freight the pilot's airframe cannot carry is left off the plan, so SimBrief's weights and fuel are for the
+        // aircraft as it can be loaded (FS Airlines books to its own generic figures for the type)
+        string? trimmed = FsaPayloadRoom.TrimmedCargoWords(SimBriefMyAirframes.Kept.WeightsFor(b.Aircraft?.Icao ?? "", b.Passengers == 0),
+            b.Passengers, FsaPlanMatch.LinkCargoKg(url) ?? b.CargoKg, out double sendKg);
+        if (trimmed != null) url = FsaPlanMatch.WithCargo(url, sendKg);
         // the pilot's own airframe and units, or SimBrief drops the load (and switches a pounds pilot to kilograms)
         string bookedIcao = b.Aircraft?.Icao ?? "";
         string? airframe = await SimBriefMyAirframes.ForAsync(bookedIcao, latest, freight: b.Passengers == 0);
@@ -1085,7 +1128,8 @@ public sealed partial class FsAirlinesForm : Form
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         // SimBrief keeps the load only for a saved airframe (2026-12-07): without one, say what to enter, or the
         // plan comes back on Auto with a load the booking does not have, and nothing says so
-        if (airframe == null && (b.Passengers > 0 || b.CargoKg > 0))
+        if (trimmed != null) SayResult("SimBrief opened. " + char.ToUpperInvariant(trimmed[0]) + trimmed[1..]);
+        else if ((airframe == null || SimBriefMyAirframes.PrefixOf(airframe).Length == 0) && (b.Passengers > 0 || b.CargoKg > 0))
             SayResult(FormattableString.Invariant($"SimBrief opened. No saved airframe of yours for the {bookedIcao} is known, so SimBrief may leave the load on Auto: choose your airframe, then set {b.Passengers} passengers and {FsaWeight.Text(b.CargoKg)} of freight, packages included."));
     }
 
@@ -1258,7 +1302,9 @@ public sealed partial class FsAirlinesForm : Form
         loadAc.Click += async (_, _) => await LoadCharterAircraftAsync(speak: true);
         c1.Controls.Add(loadAc);
         var c2 = Row();
-        c2.Controls.Add(new Label { Text = "Destination ICAO:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); c2.Controls.Add(_charterDest); c2.Controls.Add(_charterDestName);
+        c2.Controls.Add(new Label { Text = "Destination ICAO:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); c2.Controls.Add(_charterDest);
+        // the airport's name is no longer a box of its own on the page (a read-only stop after every destination):
+        // it is still worked out, and the booking question names the airport
         var c3 = Row();
         c3.Controls.Add(_limitPax); c3.Controls.Add(_limitPaxValue); c3.Controls.Add(_limitCargo); c3.Controls.Add(_limitCargoValue);
         var bookCharter = new Button { Text = "Book &charter", AutoSize = true };
@@ -1527,6 +1573,9 @@ public sealed partial class FsAirlinesForm : Form
             preferAircraftId = arrived.Id;
         }
         // packages first: once booked, FS Airlines' own cargo has taken the room (not for training flights)
+        var airframe = await ChooseSimBriefAirframeAsync(ac.Id, ac.TypeId, ac.Icao, _svc.TypeName(ac), freight: false);
+        // a scheduled flight's load cannot be limited: the pilot is told when it will be more than the airframe carries
+        if (!trainingAircraftOnly && await _svc.ScheduledOverWordsAsync(airframe, ac.Id, ac.TypeId, ac.Icao) is { } overWords) lead += overWords;
         double packedKg = trainingAircraftOnly ? 0 : await OfferPackagesBeforeBookingAsync(ac.Id, ac.TypeId, ac.Icao, route.Dep, route.Arr);
         if (packedKg > 0) lead += FormattableString.Invariant($"Loaded {FsaWeight.Text(packedKg)} of packages. ");
         var r = await _svc.PilotCallAsync(p => _svc.Api.BookFlightAsync(p, route.Id, ac.Id));
@@ -1725,11 +1774,32 @@ public sealed partial class FsAirlinesForm : Form
             FocusThenSay(_charterAircraft, "Not booked. Choose another aircraft for the charter.");
             return;
         }
+        // the SimBrief airframe first: its maximum zero fuel weight caps the cargo, so the booking is one the
+        // simulator aircraft can be loaded to and the SimBrief plan can carry in full
+        var fullAc = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == ac.Id);
+        string capWords = "";
+        if (await ChooseSimBriefAirframeAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, acType, freight: pax == 0) is { } airframeWeights
+            && (pax ?? await _svc.AircraftSeatsAsync(ac.Id, ac.Icao)) is int seated
+            && FsaPayloadRoom.AirframeCargoRoom(airframeWeights, seated) is double cargoRoom)
+        {
+            // the passengers alone over the airframe: they are limited too (never raised above the pilot's own limit)
+            if (cargoRoom - FsaPayloadRoom.CrewKg(seated) < 0 && FsaPayloadRoom.AirframeMaxPassengers(airframeWeights, seated) is int most && most < seated)
+            {
+                pax = seated = most;
+                cargoRoom = FsaPayloadRoom.AirframeCargoRoom(airframeWeights, seated) ?? 0;
+                capWords = $" Passengers are limited to {most}: more would pass the airframe's maximum zero fuel weight.";
+            }
+            int cap = (int)Math.Max(0, cargoRoom - FsaPayloadRoom.CrewKg(seated));
+            if (cargo is not int asked || asked > cap)
+            {
+                cargo = cap;
+                capWords += FormattableString.Invariant($" The cargo limit is set from {airframeWeights.Source}: its maximum zero fuel weight of {FsaWeight.Text(airframeWeights.MzfwKg)} leaves {FsaWeight.Text(cap)} for cargo beside {seated} passengers.");
+            }
+        }
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
-                         + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?";
+                         + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?" + capWords;
         if (MessageBox.Show(this, summary, Step("Book the charter?", "FS Airlines charter"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         // packages first; a cargo limit (the SimBrief plan's cargo) then covers both, so the packages come off it
-        var fullAc = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == ac.Id);
         double packedKg = await OfferPackagesBeforeBookingAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, _svc.Pilot?.Location ?? "", dest);
         // said with the result: the limit asked for covers the packages too, so FS Airlines' own cargo gets what is left
         string cargoLeft = "";

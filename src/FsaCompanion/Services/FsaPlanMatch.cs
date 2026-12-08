@@ -39,7 +39,10 @@ public static class FsaPlanMatch
         }
         if (bookedIcao.Length > 0 && plan.AircraftIcao.Length > 0 && !Same(bookedIcao, plan.AircraftIcao))
             d.Add($"The SimBrief plan is for a {plan.AircraftIcao}; the booked aircraft is a {bookedIcao}.");
-        if (Math.Abs(plan.Passengers - b.Passengers) > 5)
+        // SimBrief never plans more passengers than the airframe seats (FS Airlines' A320neo has 195, an add-on's
+        // airframe 174): a plan at its airframe's seats is as close as it can be
+        bool atSeats = plan.AirframePassengers > 0 && plan.Passengers < b.Passengers && plan.Passengers >= plan.AirframePassengers;
+        if (Math.Abs(plan.Passengers - b.Passengers) > 5 && !atSeats)
             d.Add($"The SimBrief plan has {plan.Passengers} passengers; the booking has {b.Passengers}. In SimBrief, set {b.Passengers} passengers.");
         // the plan's freight against the booking's cargo, which already holds the packages loaded on the aircraft
         // (measured 2026-12-01, BVI0090: booking cargo 5,475 = the briefing's cargo 75 + packages 5,400)
@@ -67,7 +70,15 @@ public static class FsaPlanMatch
         return FormattableString.Invariant($"{planPart} {bookingPart}");
     }
 
-    private static bool TrimmedToMzfw(SimBriefPlan plan, FsaBookedFlight b) => plan.LimitedByMzfw && plan.CargoKg < b.CargoKg;
+    /// <summary>The plan carries less freight than booked because the airframe can carry no more: SimBrief trimmed
+    /// it, or Plan in SimBrief left the excess off the link (the plan's freight is then all its airframe has room
+    /// for beside its passengers, within 500 kg).</summary>
+    private static bool TrimmedToMzfw(SimBriefPlan plan, FsaBookedFlight b) =>
+        plan.CargoKg < b.CargoKg && (plan.LimitedByMzfw || AtAirframeLimit(plan));
+
+    private static bool AtAirframeLimit(SimBriefPlan plan) =>
+        FsaPayloadRoom.AirframeCargoRoom(new FsaAirframeWeights(plan.AircraftIcao, plan.OewKg, plan.MzfwKg, plan.PaxKg, ""), plan.Passengers) is double room
+        && plan.CargoKg >= room - 500;
 
     /// <summary>
     /// What the Ready list adds under a matching plan: SimBrief carries less freight than booked because it kept the
@@ -219,6 +230,31 @@ public static class FsaPlanMatch
         "kg" => false,
         _ => plansInPounds ?? appPounds,
     };
+
+    /// <summary>The freight a dispatch link carries, kg ("cargo" is in thousands of the link's units); null when it has none.</summary>
+    public static double? LinkCargoKg(string dispatchUrl)
+    {
+        int q = dispatchUrl.IndexOf('?');
+        if (q < 0) return null;
+        string? Value(string k) => dispatchUrl[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase)) is { } p ? Uri.UnescapeDataString(p[(p.IndexOf('=') + 1)..]) : null;
+        if (Value("cargo") is not { } text || !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double cargo)) return null;
+        bool pounds = (Value("units") ?? "").StartsWith("LB", StringComparison.OrdinalIgnoreCase);
+        return cargo * 1000 * (pounds ? 0.45359237 : 1);
+    }
+
+    /// <summary>The link with its freight replaced by this many kg (in kilograms; <see cref="WithPilotSetup"/> turns
+    /// it into the pilot's unit): for a booking whose freight does not fit the pilot's airframe.</summary>
+    public static string WithCargo(string dispatchUrl, double cargoKg)
+    {
+        int q = dispatchUrl.IndexOf('?');
+        string head = q < 0 ? dispatchUrl : dispatchUrl[..q];
+        var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => !p.Split('=')[0].Equals("cargo", StringComparison.OrdinalIgnoreCase) && !p.Split('=')[0].Equals("units", StringComparison.OrdinalIgnoreCase)).ToList();
+        pairs.Add("cargo=" + (Math.Max(0, cargoKg) / 1000).ToString("0.###", CultureInfo.InvariantCulture));
+        pairs.Add("units=KGS");
+        return head + "?" + string.Join("&", pairs);
+    }
 
     public static string WithPilotSetup(string dispatchUrl, string? airframeId, bool? pounds)
     {

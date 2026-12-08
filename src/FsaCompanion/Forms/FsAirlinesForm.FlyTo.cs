@@ -22,6 +22,7 @@ public sealed partial class FsAirlinesForm
     private readonly TextBox _flyToFrom = new() { Width = 90, CharacterCasing = CharacterCasing.Upper, MaxLength = 4, AccessibleName = "From, ICAO code" };
     private readonly TextBox _flyToDest = new() { Width = 90, CharacterCasing = CharacterCasing.Upper, MaxLength = 4, AccessibleName = "To, ICAO code" };
     private readonly Button _flyToFind = new() { Text = "Fi&nd flights", AutoSize = true };
+    private readonly Button _flyToAircraft = new() { Text = "Aircraft that can fl&y there", AutoSize = true };
 
     /// <summary>What the app itself last put in the two boxes: text the pilot typed is never replaced.</summary>
     private string _flyToAutoFrom = "", _flyToAutoDest = "";
@@ -37,7 +38,9 @@ public sealed partial class FsAirlinesForm
         row.Controls.Add(new Label { Text = "From:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); row.Controls.Add(_flyToFrom);
         row.Controls.Add(new Label { Text = "To:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); row.Controls.Add(_flyToDest);
         row.Controls.Add(_flyToFind);
+        row.Controls.Add(_flyToAircraft);
         col.Controls.Add(row);
+        _flyToAircraft.Click += async (_, _) => await SafelyAsync(() => AircraftThatCanFlyThereAsync());
         _flyToFind.Click += async (_, _) => await SafelyAsync(FindFlightsAsync);
         KeyEventHandler enter = async (_, e) =>
         {
@@ -98,6 +101,8 @@ public sealed partial class FsAirlinesForm
     {
         if (!BookingOpen()) return;
         if (!_flyToLoaded) await LoadFlyToAsync();
+        // From left empty asks "how do I get there?": the aircraft that can fly it, and where each is
+        if (_flyToFrom.Text.Trim().Length == 0 && _flyToDest.Text.Trim().Length > 0) { await AircraftThatCanFlyThereAsync(); return; }
         if (TypedAirport(_flyToFrom, "from") is not { } dep) return;
         if (TypedAirport(_flyToDest, "to") is not { } arr) return;
         if (Same(dep, arr)) { FocusThenSay(_flyToDest, $"That is {dep} itself. Choose another destination."); return; }
@@ -117,6 +122,40 @@ public sealed partial class FsAirlinesForm
         if (IsDisposed) return;
         if (_svc.Booked is { IsCharter: false } b && Same(b.Dep, dep) && Same(b.Arr, arr))
             _addedWithoutPlan.Add(b.Number);   // the schedule's route and times from the plan, once one is read for it
+        UpdateAddFlightButtons();
+    }
+
+    /// <summary>
+    /// "How do I get to this airport?": the airline's free aircraft with the range to fly to the airport in To from
+    /// where they are parked (<see cref="FsaWaysThere"/>), the pilot's own airport first. Choosing one puts its
+    /// airport in From and goes on as Find flights does, starting the aircraft choice on that type.
+    /// </summary>
+    private async Task AircraftThatCanFlyThereAsync()
+    {
+        if (!BookingOpen()) return;
+        if (!_flyToLoaded) await LoadFlyToAsync();
+        if (TypedAirport(_flyToDest, "to") is not { } arr) return;
+        var db = _svc.Airports;
+        if (db == null) { SayResult("This needs a navigation database, to know how far each aircraft is from the airport."); return; }
+        var fleet = await _svc.FleetListAsync();
+        if (IsDisposed) return;
+        if (fleet == null) { SayResult("The airline's aircraft list could not be read. Try again in a moment."); return; }
+        var positions = await Task.Run(() => db.AllPositions());
+        if (IsDisposed) return;
+        string here = _svc.Pilot?.Location ?? "";
+        var options = FsaWaysThere.Aircraft(fleet, icao => positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null, arr, here);
+        if (options.Count == 0) { SayResult($"No free aircraft of the airline has the range to fly to {AirportLabel(arr)} from where it is parked."); return; }
+        FsaWaysThere.Option chosen;
+        using (var pick = new FsaPickDialog($"Aircraft that can fly to {arr}", "Aircraft, nearest to you first",
+                   options.Select(o => FsaWaysThere.Line(o, _svc.TypeName(o.Sample), AirportLabel(o.Airport), arr)).ToList(), "&Fly from there"))
+        {
+            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
+            chosen = options[pick.ChosenIndex];
+        }
+        _flyToFrom.Text = chosen.Airport;
+        using var chain = BeginChain();
+        await FlyBetweenAsync(chosen.Airport, arr, "Fly to an airport", preferIcao: chosen.Sample.Icao);
+        if (IsDisposed) return;
         UpdateAddFlightButtons();
     }
 

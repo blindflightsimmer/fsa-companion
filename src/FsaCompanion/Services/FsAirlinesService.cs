@@ -1651,6 +1651,30 @@ public sealed partial class FsAirlinesService : IDisposable
             LandingWeight: LandingWeightLine(b, fresh ? f.TotalWeightLbs * 0.45359237 : null));
     }
 
+    private readonly Dictionary<string, double> _typePageMaxLandingKg = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _typePageMaxLandingAsked = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>FS Airlines' maximum landing weight for the booked type: the one its client has shown (the one it
+    /// judges by), else the one on its aircraft page (the website; no API call). Null when neither is known.</summary>
+    public async Task<double?> FsaMaxLandingKgAsync(FsaBookedFlight b)
+    {
+        string icao = b.Aircraft?.Icao ?? "";
+        if (icao.Length == 0) return null;
+        if ((_flightMaxLandingKg ?? LandingWeights.For(icao)) is double shown) return shown;
+        if (_typePageMaxLandingKg.TryGetValue(icao, out double kept)) return kept;
+        try
+        {
+            if (await TypeSpecKgAsync(b.Aircraft?.TypeId ?? 0, "Max Landing Weight") is double page)
+            {
+                _typePageMaxLandingKg[icao] = page;
+                Log.Info("fsairlines", FormattableString.Invariant($"FS Airlines' maximum landing weight for {icao} from its aircraft page: {page:0} kg"));
+                return page;
+            }
+        }
+        catch (Exception ex) { Log.Info("fsairlines", $"maximum landing weight page: {ex.Message}"); }
+        return null;
+    }
+
     /// <summary>The In flight list's landing weight line (<see cref="FsaLandingWeight.InFlightLine"/>): FS Airlines'
     /// maximum as its client showed it this flight or before for the type, the SimBrief plan's figures when the plan
     /// is this flight's in this type.</summary>
@@ -1658,6 +1682,13 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         string icao = b.Aircraft?.Icao ?? "";
         double? fsaMax = _flightMaxLandingKg ?? (icao.Length > 0 ? LandingWeights.For(icao) : null);
+        if (fsaMax == null && icao.Length > 0)
+        {
+            // FS Airlines' aircraft page has a maximum too: used until its client has shown its own (read once, in
+            // the background; the line has it on the next refresh)
+            if (_typePageMaxLandingKg.TryGetValue(icao, out double page)) fsaMax = page;
+            else if (_typePageMaxLandingAsked.Add(icao)) _ = FsaMaxLandingKgAsync(b);
+        }
         var plan = _acarsPlan is { } p && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr)
                    && string.Equals(p.AircraftIcao.Trim(), icao.Trim(), StringComparison.OrdinalIgnoreCase) ? p : null;
         return FsaLandingWeight.InFlightLine(nowKg, fsaMax, plan?.MaxLandingKg, plan?.EstLandingKg);
@@ -2610,7 +2641,8 @@ public sealed partial class FsAirlinesService : IDisposable
             try { w = FsaPayloadRoom.FromPlan((await SimBriefPlans.FetchAsync(S.SimBriefUsername)).plan, icao); }
             catch (Exception ex) { Log.Info("packages", $"SimBrief plan: {ex.Message}"); }
         }
-        w ??= await SimBriefAirframes.GetAsync(icao);
+        // the airframe the pilot chose (or planned with) for this type is the limit, whatever the latest plan is for
+        w = SimBriefMyAirframes.Kept.WeightsFor(icao, b.Passengers == 0) ?? w ?? await SimBriefAirframes.GetAsync(icao);
         if (w == null)
             return new(null, null, null, icao.Length > 0
                 ? $"The maximum zero fuel weight of a {icao} is not known (SimBrief has none), so only FS Airlines' free payload limits the load: check the zero fuel weight before you fly."
@@ -2633,7 +2665,7 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         string icao = b.Aircraft?.Icao?.Trim().ToUpperInvariant() ?? "";
         if (icao.Length == 0 || FsaReadyCheck.BriefingKg(briefing, "ZFW") is not double zfw) return null;
-        var w = FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
+        var w = SimBriefMyAirframes.Kept.WeightsFor(icao, b.Passengers == 0) ?? FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
         return FsaPayloadRoom.OverLine(w, zfw, FsaReadyCheck.BriefingKg(briefing, "Packages"));
     }
 
@@ -2738,7 +2770,7 @@ public sealed partial class FsAirlinesService : IDisposable
             }
             catch (Exception ex) { Log.Info("packages", $"SimBrief plan: {ex.Message}"); }
         }
-        var w = FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
+        var w = SimBriefMyAirframes.Kept.WeightsFor(icao) ?? FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
         double? fsaMzfw = await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), dow = await TypeSpecKgAsync(typeId, "Dry Operating Weight");
         // the seats the aircraft has NOW, from its own page: the airline's log remembers the most it ever carried,
         // which is wrong for a while after a layout change; the log only when the page cannot be read
@@ -2750,8 +2782,9 @@ public sealed partial class FsAirlinesService : IDisposable
             seats ??= (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao);
         }
         catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); }
-        double? room = FsaPayloadRoom.PreBookingRoom(fsaMzfw, w?.MzfwKg, dow, seats, plan?.CargoKg);
-        Log.Info("packages", FormattableString.Invariant($"room before booking {aircraftId} ({icao}) {dep}-{arr}: FSA MZFW {fsaMzfw}, SimBrief MZFW {w?.MzfwKg}, DOW {dow}, seats {seats}, plan cargo {plan?.CargoKg}, room {room}"));
+        double? airframeCargo = seats is int full && FsaPayloadRoom.AirframeCargoRoom(w, full) is double afRoom ? afRoom - FsaPayloadRoom.CrewKg(full) : null;
+        double? room = FsaPayloadRoom.PreBookingRoom(fsaMzfw, w?.MzfwKg, dow, seats, plan?.CargoKg, airframeCargo);
+        Log.Info("packages", FormattableString.Invariant($"room before booking {aircraftId} ({icao}) {dep}-{arr}: FSA MZFW {fsaMzfw}, SimBrief MZFW {w?.MzfwKg} ({w?.Source}), DOW {dow}, seats {seats}, plan cargo {plan?.CargoKg}, airframe cargo room {airframeCargo}, room {room}"));
         string note = room == null
             ? "How much this aircraft can take under its maximum zero fuel weight is not known, so only FS Airlines' free payload limits the load."
             : plan != null
@@ -2760,6 +2793,34 @@ public sealed partial class FsAirlinesService : IDisposable
         double? mz = (fsaMzfw, w?.MzfwKg) switch { (double a, double b) => Math.Min(a, b), (double a, _) => a, (_, double b) => b, _ => null };
         return new(room, mz, null, note) { Source = w?.Source ?? "" };
     }
+
+    /// <summary>The seats an aircraft has now (its own page on the website; the kept airline log without it), or null.</summary>
+    public async Task<int?> AircraftSeatsAsync(int aircraftId, string icao)
+    {
+        try
+        {
+            var login = await EnsureLoginAsync();
+            if (login.Ok && await Web.GetAircraftSeatsAsync(Credentials().Item1, Pilot!.PilotId, aircraftId, WebSignIn) is { } now) return now.Economy + now.Business + now.First;
+            return (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao);
+        }
+        catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); return null; }
+    }
+
+    /// <summary>The warning before a scheduled booking that FS Airlines will load more than the airframe carries
+    /// (<see cref="FsaPayloadRoom.ScheduledOverWords"/>); null when it fits or is not known. Never throws.</summary>
+    public async Task<string?> ScheduledOverWordsAsync(FsaAirframeWeights? w, int aircraftId, int typeId, string icao)
+    {
+        if (w == null) return null;
+        try
+        {
+            return FsaPayloadRoom.ScheduledOverWords(w, await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), await TypeSpecKgAsync(typeId, "Dry Operating Weight"),
+                await TypeSpecKgAsync(typeId, "Cargo Space"), await AircraftSeatsAsync(aircraftId, icao));
+        }
+        catch (Exception ex) { Log.Info("packages", $"scheduled over warning: {ex.Message}"); return null; }
+    }
+
+    /// <summary>FS Airlines' maximum zero fuel weight for a type (its type page), or null.</summary>
+    public Task<double?> TypeMzfwAsync(int typeId) => TypeSpecKgAsync(typeId, "Max Zero Fuel Weight");
 
     /// <summary>The type's cargo space as FS Airlines has it (its type page, read with the website sign-in, kept for
     /// the session with the type's other figures), or null. The most cargo FS Airlines can put on a charter of that type.</summary>
@@ -2781,7 +2842,7 @@ public sealed partial class FsAirlinesService : IDisposable
     /// <param name="briefing">Its briefing when already read.</param>
     private string? _readyLogged;
 
-    public async Task<List<string>?> ReadyCheckAsync(FsaBookedFlight? flight = null, FsaBriefing? briefing = null)
+    public async Task<List<string>?> ReadyCheckAsync(FsaBookedFlight? flight = null, FsaBriefing? briefing = null, SimBriefPlan? plan = null)
     {
         if (!HasLogin || LastFrame is not { } f || (DateTime.UtcNow - _lastFrameUtc).TotalSeconds > 10) return null;
         var b = flight;
@@ -2803,6 +2864,11 @@ public sealed partial class FsAirlinesService : IDisposable
             totalKg, await TypeMtowAsync(b.Aircraft?.TypeId ?? 0))
         {
             SimEmptyKg = f.EmptyWeightLbs > 0 ? f.EmptyWeightLbs * 0.45359237 : null,
+            // the plan for this very booking is what the aircraft is loaded to
+            PlanZfwKg = plan != null && plan.EstZfwKg > 0 && plan.Origin.Equals(b.Dep, StringComparison.OrdinalIgnoreCase) && plan.Destination.Equals(b.Arr, StringComparison.OrdinalIgnoreCase)
+                        && plan.AircraftIcao.Equals(b.Aircraft?.Icao ?? "", StringComparison.OrdinalIgnoreCase) ? plan.EstZfwKg : null,
+            AirframeMzfwKg = SimBriefMyAirframes.Kept.WeightsFor(b.Aircraft?.Icao ?? "", b.Passengers == 0)?.MzfwKg,
+            AirframeName = SimBriefMyAirframes.Kept.WeightsFor(b.Aircraft?.Icao ?? "", b.Passengers == 0)?.Source ?? "",
             ExpectedDowKg = FsaReadyCheck.BriefingKg(briefing, "DOW"),
             // FS Airlines' own maximum for the type, the figure it loads bookings to; SimBrief's list only without it
             // (its first airframe for a type is just a default, 220,000 kg for an A35K against FS Airlines' 223,000)

@@ -81,7 +81,7 @@ public static class FsaPayloadRoom
     /// Airlines fills what is left with its own cargo when the flight is booked, so packages loaded first take the
     /// room that cargo would have had (they pay several times more per kg). Null when it cannot be worked out. Pure.
     /// </summary>
-    public static double? PreBookingRoom(double? fsaMzfwKg, double? simMzfwKg, double? fsaDowKg, int? seats, double? planCargoKg)
+    public static double? PreBookingRoom(double? fsaMzfwKg, double? simMzfwKg, double? fsaDowKg, int? seats, double? planCargoKg, double? airframeCargoKg = null)
     {
         double? mzfw = (fsaMzfwKg, simMzfwKg) switch
         {
@@ -94,7 +94,63 @@ public static class FsaPayloadRoom
         if (mzfw is double m && fsaDowKg is double dow && dow > 0 && seats is int n && n >= 0)
             room = Math.Floor(m - dow - n * FsaPaxKg - Math.Ceiling(n / (double)SeatsPerCrew) * FsaCrewKg - PreBookingMarginKg);
         if (planCargoKg is double pc && pc >= 0) room = room is double r ? Math.Min(r, Math.Floor(pc)) : Math.Floor(pc);
+        // what the pilot's own SimBrief airframe can carry beside a full cabin: never more packages than that
+        if (airframeCargoKg is double af) room = room is double r2 ? Math.Min(r2, Math.Max(0, af)) : Math.Max(0, af);
         return room;
+    }
+
+    /// <summary>
+    /// The most cargo (FS Airlines' own and packages together) the pilot's SimBrief airframe can carry beside this
+    /// many passengers, kg: its maximum zero fuel weight less its empty weight and the passengers at ITS weight each,
+    /// less the margin. That is the sum SimBrief makes, so a plan at this load is within the airframe's maximum and
+    /// its fuel figures are for the aircraft as loaded. Negative: the passengers alone are over by that much. Null
+    /// when the airframe's weights are not all known.
+    /// </summary>
+    public static double? AirframeCargoRoom(FsaAirframeWeights? w, int passengers)
+    {
+        if (w == null || w.MzfwKg <= 0 || w.OewKg <= 0 || w.PaxKg <= 0) return null;
+        return Math.Floor(w.MzfwKg - w.OewKg - Math.Max(0, passengers) * w.PaxKg - MarginKg);
+    }
+
+    /// <summary>
+    /// Said before a scheduled flight is booked, when FS Airlines will load more than the pilot's airframe can carry:
+    /// FS Airlines fills its own generic aircraft (its maximum zero fuel weight less its empty weight, a full cabin
+    /// and the crew, up to the type's cargo space), and nobody can limit a scheduled flight's load. Null when it
+    /// fits (within 100 kg) or a figure is missing. <paramref name="packedKg"/>: packages already loaded, which
+    /// take that room first on both sides. Pure.
+    /// </summary>
+    public static string? ScheduledOverWords(FsaAirframeWeights? w, double? fsaMzfwKg, double? fsaDowKg, double? fsaCargoSpaceKg, int? seats)
+    {
+        if (seats is not int n || fsaMzfwKg is not double mz || fsaDowKg is not double dow || AirframeCargoRoom(w, n) is not double room) return null;
+        double fsaCargo = mz - dow - n * FsaPaxKg - Math.Ceiling(n / (double)SeatsPerCrew) * FsaCrewKg;
+        if (fsaCargoSpaceKg is double space && space > 0) fsaCargo = Math.Min(fsaCargo, space);
+        double over = Math.Max(0, fsaCargo) - (room - CrewKg(n));
+        if (over < 100) return null;
+        return FormattableString.Invariant($"With a full cabin, FS Airlines can load about {FsaWeight.Text(over)} more than {w!.Source} can carry (its maximum zero fuel weight is {FsaWeight.Text(w.MzfwKg)}). A scheduled flight's load cannot be limited: Plan in SimBrief will leave off what does not fit, and you load the aircraft to the plan. ");
+    }
+
+    /// <summary>The cabin crew FS Airlines adds for this many seats, kg. Its SimBrief link carries them in the
+    /// freight (BVI0090: 75 kg cargo + 5,400 kg packages + 340 kg crew = "cargo=5.815"), so the cargo and packages
+    /// an airframe has room for are less by this.</summary>
+    public static double CrewKg(int seats) => Math.Ceiling(Math.Max(0, seats) / (double)SeatsPerCrew) * FsaCrewKg;
+
+    /// <summary>The most passengers the airframe can carry with no cargo at all (the crew still on board); null when not known.</summary>
+    public static int? AirframeMaxPassengers(FsaAirframeWeights? w, int seats)
+    {
+        if (w == null || w.MzfwKg <= 0 || w.OewKg <= 0 || w.PaxKg <= 0) return null;
+        return (int)Math.Max(0, Math.Floor((w.MzfwKg - w.OewKg - CrewKg(seats) - MarginKg) / w.PaxKg));
+    }
+
+    /// <summary>What Plan in SimBrief says when the booked cargo does not fit the airframe; null when it fits or is not known.</summary>
+    public static string? TrimmedCargoWords(FsaAirframeWeights? w, int passengers, double cargoKg, out double sendKg)
+    {
+        sendKg = cargoKg;
+        if (AirframeCargoRoom(w, passengers) is not double room || cargoKg <= room) return null;
+        sendKg = Math.Max(0, room);
+        string max = FormattableString.Invariant($"{w!.Source} has a maximum zero fuel weight of {FsaWeight.Text(w.MzfwKg)}");
+        return room < 0
+            ? FormattableString.Invariant($"{max}, and the {passengers} booked passengers alone are {FsaWeight.Text(-room)} over it, so the plan is made with no freight and SimBrief may still call it overweight. Load the aircraft to its maximum.")
+            : FormattableString.Invariant($"{max}, so the plan carries {FsaWeight.Text(sendKg)} of the booked {FsaWeight.Text(cargoKg)} of freight; {FsaWeight.Text(cargoKg - sendKg)} is left off. Load the aircraft to the plan.");
     }
 
     /// <summary>The weights in the pilot's SimBrief plan when it is for this type; null otherwise.</summary>
@@ -134,6 +190,51 @@ public static class SimBriefAirframes
         if (string.IsNullOrWhiteSpace(icao)) return null;
         var types = await TypesAsync();
         return types != null && types.TryGetValue(icao.Trim(), out var w) ? w : null;
+    }
+
+    /// <summary>Every airframe SimBrief lists for a type, the default first, then by name; empty when the list cannot be read.</summary>
+    public static async Task<List<SimBriefAirframeChoice>> ChoicesAsync(string icao)
+    {
+        if (string.IsNullOrWhiteSpace(icao) || await TypesAsync() == null) return new();
+        try
+        {
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(CacheFile));
+            return ParseChoices(doc.RootElement, icao);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Log.Info("simbrief", $"SimBrief aircraft list for the airframe choice: {ex.Message}");
+            return new();
+        }
+    }
+
+    /// <summary>The airframes of one ICAO type in the list (pure): SimBrief's default first, then the others by name.</summary>
+    public static List<SimBriefAirframeChoice> ParseChoices(JsonElement root, string icao)
+    {
+        var found = new List<SimBriefAirframeChoice>();
+        if (root.ValueKind != JsonValueKind.Object) return found;
+        icao = icao.Trim().ToUpperInvariant();
+        foreach (var type in root.EnumerateObject())
+        {
+            if (type.Value.ValueKind != JsonValueKind.Object || !type.Value.TryGetProperty("airframes", out var list) || list.ValueKind != JsonValueKind.Array) continue;
+            foreach (var a in list.EnumerateArray())
+            {
+                if (a.ValueKind != JsonValueKind.Object || !Str(a, "airframe_icao").Equals(icao, StringComparison.OrdinalIgnoreCase)) continue;
+                string id = Str(a, "airframe_internal_id");
+                if (id.Length == 0 || found.Any(f => f.Id == id)) continue;
+                FsaAirframeWeights? w = null;
+                if (a.TryGetProperty("airframe_options", out var o) && o.ValueKind == JsonValueKind.Object)
+                {
+                    double oew = Num(o, "oew"), mzfw = Num(o, "mzfw");
+                    double k = Str(o, "wgtunits").Equals("LBS", StringComparison.OrdinalIgnoreCase) ? 0.45359237 : 1;
+                    if (oew > 0 && mzfw > oew) w = new FsaAirframeWeights(icao, Math.Round(oew * k), Math.Round(mzfw * k), Math.Round((Num(o, "paxwgt") + Num(o, "bagwgt")) * k), "");
+                }
+                int seats = int.TryParse(Str(a, "airframe_passengers"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : -1;
+                var c = new SimBriefAirframeChoice(id, Str(a, "airframe_name"), Str(a, "airframe_comments"), seats, null);
+                found.Add(c with { Weights = w == null ? null : w with { Source = c.IsDefault ? $"SimBrief's default {icao}" : "the " + c.Label + " airframe" } });
+            }
+        }
+        return found.OrderBy(c => c.IsDefault ? 0 : 1).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>The saved airframes in the list made by these accounts; empty when the list cannot be read.</summary>

@@ -26,6 +26,8 @@ public sealed record SimBriefPlan(
 
     /// <summary>SimBrief trimmed the cargo to keep the aircraft within its maximum zero fuel weight.</summary>
     public bool LimitedByMzfw { get; init; }
+    /// <summary>The plan's estimated zero fuel weight, kg: what the aircraft is loaded to. 0 when not given.</summary>
+    public double EstZfwKg { get; init; }
 
     /// <summary>The plan's airframe: its empty weight and maximum zero fuel weight (kg), and the weight it counts per
     /// passenger with one bag (kg); 0 when the plan does not give them. For the package load's MZFW check.</summary>
@@ -202,7 +204,7 @@ public static class SimBriefPlans
             double Kg(double v) => Math.Round(lbs ? v * 0.45359237 : v);
             double paxEach = Num(weights, "pax_weight") + Num(weights, "bag_weight");
             return (plan with { AirframeId = Str(aircraft, "internal_id"), AirframePassengers = int.TryParse(Str(aircraft, "max_passengers"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int seats) ? seats : -1, PlansInPounds = lbs, Times = PlanTimes(times), BaggageKg = Math.Round(lbs ? bags * 0.45359237 : bags), LimitedByMzfw = atMzfw,
-                                OewKg = Kg(Num(weights, "oew")), MzfwKg = Kg(maxZfw), PaxKg = Kg(paxEach),
+                                OewKg = Kg(Num(weights, "oew")), MzfwKg = Kg(maxZfw), EstZfwKg = Kg(estZfw), PaxKg = Kg(paxEach),
                                 EstLandingKg = Kg(Num(weights, "est_ldw")), MaxLandingKg = Kg(Num(weights, "max_ldw")),
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
                                 TodToGoNm = TodToGo(root), Alternates = alternates.Select(a => Str(a, "icao_code").ToUpperInvariant()).Where(a => a.Length == 4).ToList(),

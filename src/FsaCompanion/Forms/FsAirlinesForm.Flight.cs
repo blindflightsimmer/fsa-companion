@@ -343,7 +343,7 @@ public sealed partial class FsAirlinesForm
             toCheck++;
         }
         List<string>? sim;
-        try { sim = await _svc.ReadyCheckAsync(b, _briefing); }
+        try { sim = await _svc.ReadyCheckAsync(b, _briefing, await LatestPlanAsync()); }
         catch (Exception ex) { Log.Warn("fsairlines", $"ready list: {ex.Message}"); sim = null; }
         if (IsDisposed) return;
         if (sim == null) lines.Add("The simulator is not connected, so the aircraft, fuel and weights are not checked yet.");
@@ -382,7 +382,13 @@ public sealed partial class FsAirlinesForm
             if (IsDisposed || _svc.Booked != b) return;
         }
         if (overMzfw != null) { lines.Add(overMzfw); toCheck++; }
-        if (FsaLandingWeight.OverLine(_readyPlan, b.Aircraft?.Icao ?? "", _svc.LandingWeights.For(b.Aircraft?.Icao ?? "")) is { } overLanding) { lines.Add(overLanding); toCheck++; }
+        // the maximum landing weight is always on the list before Fly!, not only when the plan is over it
+        double? fsaMaxLanding = await _svc.FsaMaxLandingKgAsync(b);
+        if (IsDisposed || _svc.Booked != b) return;
+        var landingPlan = _readyPlan != null && string.Equals(_readyPlan.AircraftIcao, b.Aircraft?.Icao ?? "", StringComparison.OrdinalIgnoreCase)
+                          && string.Equals(_readyPlan.Origin, b.Dep, StringComparison.OrdinalIgnoreCase) && string.Equals(_readyPlan.Destination, b.Arr, StringComparison.OrdinalIgnoreCase) ? _readyPlan : null;
+        if (FsaLandingWeight.OverLine(_readyPlan, b.Aircraft?.Icao ?? "", fsaMaxLanding) is { } overLanding) { lines.Add(overLanding); toCheck++; }
+        else if (FsaLandingWeight.InFlightLine(null, fsaMaxLanding, landingPlan?.MaxLandingKg, landingPlan?.EstLandingKg) is { } landingLine) lines.Add(landingLine);
         lines.Add(_svc.ClientRunning ? "The FS Airlines client is open." : "The FS Airlines client is not open yet.");
         // the brief: what the flight is, after what is wrong with it (load, fuel, times, stand)
         lines.AddRange(FsaPreflightBrief.Lines(_briefing, _readyPlan, b, DateTime.UtcNow));

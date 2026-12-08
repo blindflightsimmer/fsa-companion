@@ -2,6 +2,14 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.36.0 - 8 December 2026
+- The check at Fly! now compares the simulator's zero fuel weight with your SimBrief plan for the booking, not with FS Airlines' figure for its generic aircraft. Loaded to the plan, nothing is said.
+- The maximum landing weight is now always on the Ready list before Fly!, with what your SimBrief plan lands at, and FS Airlines' maximum is known from the first flight in a type (from its aircraft page).
+- Booking has a new step, SimBrief airframe: choose the airframe you fly the aircraft with, from every airframe SimBrief lists for the type. It starts on your last choice for that aircraft, or a best guess, so Enter keeps it. Plan in SimBrief then uses that airframe, so SimBrief keeps the booked load.
+- The chosen airframe's maximum zero fuel weight is now the limit for the load. FS Airlines' generic aircraft is often lighter and stronger than an add-on (its A320 carries about 4,100 kg more than the Fenix), so: packages stop at what the airframe can carry, a charter gets a cargo limit from the airframe, and for a scheduled flight you are told with the booking when FS Airlines can load more than the airframe carries, and Plan in SimBrief leaves off the freight that does not fit and says how much.
+- Fly to an airport has a new button, Aircraft that can fly there: type a destination and it lists the airline's free aircraft with the range to fly there, each with its type, where it is parked, the distance, how many are free and how far it is from you. Fly from there carries on with the booking from that airport. Clearing From and pressing Find flights does the same.
+- Charter: the read-only box with the destination airport's name is gone. The booking summary still names the airport.
+
 ## 1.35.0 - 8 December 2026
 - After FSA Companion exits the FS Airlines client because a flight must not be submitted (a landing harder than 800 feet per minute, a crash, a wrong airport and the other serious penalties), it now finishes the job: it starts the client again, presses Delete Flight if the client has saved the aborted flight, and tells you the booking is back in the hangar to fly again.
 - The exit is now immediate for every one of these, not only a crash: FSA Companion no longer waits for you to slow down, because the client has been known to submit a report by itself. Only the FS Airlines client closes; keep flying the aircraft.

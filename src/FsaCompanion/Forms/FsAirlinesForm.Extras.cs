@@ -327,7 +327,7 @@ public sealed partial class FsAirlinesForm
     {
         _clientStatus.Text = "Checking the aircraft against your booking...";
         List<string>? warnings;
-        try { warnings = await _svc.ReadyCheckAsync(); }
+        try { warnings = await _svc.ReadyCheckAsync(plan: await LatestPlanAsync()); }
         catch (Exception ex) { FsaCompanion.Infrastructure.Log.Warn("fsairlines", $"ready check: {ex.Message}"); warnings = null; }
         if (warnings is not { Count: > 0 }) return true;
         string text = "Before Fly!, FS Airlines may not accept this:\n\n" + string.Join("\n", warnings.Select(w => "- " + w)) +

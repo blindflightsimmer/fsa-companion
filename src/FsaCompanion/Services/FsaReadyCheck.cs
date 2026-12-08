@@ -17,6 +17,13 @@ public sealed record FsaReadyInputs(
     public double? ExpectedDowKg { get; init; }
     /// <summary>The type's maximum zero fuel weight as SimBrief has it, when known.</summary>
     public double? MaxZeroFuelKg { get; init; }
+    /// <summary>The zero fuel weight of the pilot's SimBrief plan for THIS booking (same airports and type), when
+    /// there is one: the aircraft is loaded to the plan, so the simulator is checked against it, not against FS
+    /// Airlines' figure (which is for its own generic aircraft and can be more than the add-on can weigh).</summary>
+    public double? PlanZfwKg { get; init; }
+    /// <summary>The maximum zero fuel weight of the pilot's SimBrief airframe for the type, and what to call it.</summary>
+    public double? AirframeMzfwKg { get; init; }
+    public string AirframeName { get; init; } = "";
 }
 
 /// <summary>
@@ -28,6 +35,8 @@ public sealed record FsaReadyInputs(
 public static class FsaReadyCheck
 {
     public const double AwayFromDepartureNm = 3, ZfwToleranceKg = 1500, ZfwToleranceFraction = 0.05;
+    /// <summary>How close to the plan's zero fuel weight counts as loaded to the plan.</summary>
+    public const double PlanZfwToleranceKg = 700, PlanZfwToleranceFraction = 0.015;
 
     public static List<string> Evaluate(FsaReadyInputs i)
     {
@@ -38,7 +47,22 @@ public static class FsaReadyCheck
             w.Add(FormattableString.Invariant($"You are {d:N0} nautical miles from the departure airport, {i.DepartureIcao}."));
         if (i.EstimatedFuelKg is double est && est > 0 && i.SimFuelKg < est)
             w.Add(FormattableString.Invariant($"Fuel on board is {FsaWeight.Text(i.SimFuelKg)}, less than the briefing's estimate of {FsaWeight.Text(est)}."));
-        if (i.ExpectedZfwKg is double zfw && zfw > 0)
+        if (i.PlanZfwKg is double planZfw && planZfw > 0)
+        {
+            // loaded to the plan is loaded right, whatever FS Airlines' own figure says
+            double off = i.SimZfwKg - planZfw;
+            if (Math.Abs(off) > Math.Max(PlanZfwToleranceKg, planZfw * PlanZfwToleranceFraction))
+                w.Add(FormattableString.Invariant($"The simulator's zero fuel weight is {FsaWeight.Text(i.SimZfwKg)}; your SimBrief plan has {FsaWeight.Text(planZfw)}, ") +
+                      FormattableString.Invariant($"{FsaWeight.Text(Math.Abs(off))} {(off > 0 ? "heavier" : "lighter")}. Load the aircraft to the plan."));
+        }
+        else if (i.ExpectedZfwKg is double over && i.AirframeMzfwKg is double afMax && afMax > 0 && over > afMax)
+        {
+            // FS Airlines' figure is more than the airframe can weigh: the maximum is the target, not that figure
+            if (Math.Abs(i.SimZfwKg - afMax) > Math.Max(ZfwToleranceKg, afMax * ZfwToleranceFraction) || i.SimZfwKg > afMax)
+                w.Add(FormattableString.Invariant($"The simulator's zero fuel weight is {FsaWeight.Text(i.SimZfwKg)}. FS Airlines expects {FsaWeight.Text(over)}, which is more than the maximum zero fuel weight of {FsaWeight.Text(afMax)}") +
+                      (i.AirframeName.Length > 0 ? $" ({i.AirframeName})" : "") + ": load the aircraft to its maximum, not to FS Airlines' figure.");
+        }
+        else if (i.ExpectedZfwKg is double zfw && zfw > 0)
         {
             double diff = i.SimZfwKg - zfw;
             if (Math.Abs(diff) > Math.Max(ZfwToleranceKg, zfw * ZfwToleranceFraction))

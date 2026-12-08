@@ -8,6 +8,62 @@ namespace FsaCompanion.Services;
 /// <summary>A saved airframe in SimBrief's public list; <see cref="Passengers"/> 0 is a freighter, -1 not given.</summary>
 public sealed record SimBriefAirframeRef(string Id, string Icao, DateTime ModifiedUtc, int Passengers = -1);
 
+/// <summary>The weights kept with a type's airframe (kg), and what to call it ("Fenix Simulations (MSFS) - A320 CFM").</summary>
+public sealed record SimBriefKeptWeights(string Id, string Label, double OewKg, double MzfwKg, double PaxKg);
+
+/// <summary>One airframe SimBrief lists for a type, offered when booking: its id for the dispatch link, its name
+/// ("A320-214"), who made it ("Fenix Simulations (MSFS) - A320 CFM (SL)", or "Default"), seats (0 a freighter, -1
+/// not given) and weights (null when the list gives none).</summary>
+public sealed record SimBriefAirframeChoice(string Id, string Name, string Comments, int Seats, FsaAirframeWeights? Weights)
+{
+    public bool IsDefault => SimBriefMyAirframes.PrefixOf(Id).Length == 0;
+    public string Label => IsDefault ? $"SimBrief's default {Name}" : Comments.Length > 0 ? Comments : Name;
+}
+
+/// <summary>
+/// Which listed airframe to start the choice on (pure): the one last chosen for this very aircraft, else the one
+/// kept for the type, else an educated guess from the FS Airlines aircraft: the airframe whose name shares the most
+/// of the type's own words ("BBJ", "900ER"), then one with exactly the aircraft's seats, then the one whose maximum zero fuel weight is nearest FS Airlines',
+/// then the nearest seat count. A passenger booking never starts on a freighter.
+/// </summary>
+public static class SimBriefAirframeGuess
+{
+    public static int Index(IReadOnlyList<SimBriefAirframeChoice> choices, string? lastForAircraft, string? keptForType,
+        string fsaTypeName, double? fsaMzfwKg, int? fsaSeats, bool freight)
+    {
+        if (choices.Count == 0) return -1;
+        int at = lastForAircraft is { Length: > 0 } a ? IndexOf(choices, a) : -1;
+        if (at < 0 && keptForType is { Length: > 0 } k) at = IndexOf(choices, k);
+        if (at >= 0) return at;
+        var words = fsaTypeName.Split(new[] { ' ', '-', '/', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 2 && w.Any(char.IsLetter) && w.Any(char.IsUpper) && !Makers.Contains(w)).ToList();
+        int best = -1;
+        (int words, int sameSeats, double mzfw, int seats) bestScore = default;
+        for (int i = 0; i < choices.Count; i++)
+        {
+            var c = choices[i];
+            if (!freight && c.Seats == 0) continue;
+            string text = c.Name + " " + c.Comments;
+            // the airline fits its aircraft with the add-on's own seat count (BVI's 777-300ER has PMDG's 370, its
+            // MD-11 TFDi's 282), so an airframe with exactly the aircraft's seats is very likely the one flown
+            var score = (words: words.Count(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)) + (freight && c.Seats == 0 ? 1 : 0),
+                         sameSeats: fsaSeats is int same && same > 0 && c.Seats == same && !c.IsDefault ? 1 : 0,
+                         mzfw: -(fsaMzfwKg is double m && c.Weights is { } w ? Math.Abs(w.MzfwKg - m) : double.MaxValue),
+                         seats: -(fsaSeats is int n && c.Seats > 0 ? Math.Abs(c.Seats - n) : int.MaxValue));
+            if (best < 0 || score.CompareTo(bestScore) > 0) { best = i; bestScore = score; }
+        }
+        return best < 0 ? 0 : best;
+    }
+
+    private static readonly HashSet<string> Makers = new(StringComparer.OrdinalIgnoreCase) { "Airbus", "Boeing", "Embraer", "Bombardier", "McDonnell", "Douglas", "ATR", "Cessna", "De", "Havilland", "Canada" };
+
+    private static int IndexOf(IReadOnlyList<SimBriefAirframeChoice> choices, string id)
+    {
+        for (int i = 0; i < choices.Count; i++) if (choices[i].Id == id) return i;
+        return -1;
+    }
+}
+
 /// <summary>
 /// The pilot's own SimBrief airframes, so Plan in SimBrief can name the right one for any booked type. SimBrief keeps
 /// a dispatch link's passengers and freight only when "type=" names the pilot's saved airframe; a bare type such as
@@ -28,6 +84,14 @@ public sealed class SimBriefMyAirframes
     public List<string> Accounts { get; set; } = new();
     public bool? PlansInPounds { get; set; }
     public Dictionary<string, string> ByType { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The airframe last chosen for one FS Airlines aircraft (by its id): a pilot may fly the airline's
+    /// 737-700 with one add-on and its BBJ with another, and both are "B737".</summary>
+    public Dictionary<string, string> ByAircraft { get; set; } = new();
+    /// <summary>The weights of the airframe kept for a type (same keys as <see cref="ByType"/>): the limit a booking
+    /// of that type is checked against, known even when the latest plan is for another type.</summary>
+    public Dictionary<string, SimBriefKeptWeights> Weights { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>When the pilot chose a type's airframe themselves: only a plan made after that replaces it.</summary>
+    public Dictionary<string, DateTime> ChosenUtc { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     private static string FilePath => Path.Combine(AppPaths.DataFolder, "my-simbrief-airframes.json");
     private static readonly object Lock = new();
@@ -49,7 +113,10 @@ public sealed class SimBriefMyAirframes
                     Log.Warn("simbrief", $"my airframes: {ex.Message}");
                 }
                 _kept ??= new();
-                _kept.ByType = new Dictionary<string, string>(_kept.ByType, StringComparer.OrdinalIgnoreCase);
+                _kept.ByType = new Dictionary<string, string>(_kept.ByType ?? new(), StringComparer.OrdinalIgnoreCase);
+                _kept.Weights = new Dictionary<string, SimBriefKeptWeights>(_kept.Weights ?? new(), StringComparer.OrdinalIgnoreCase);
+                _kept.ChosenUtc = new Dictionary<string, DateTime>(_kept.ChosenUtc ?? new(), StringComparer.OrdinalIgnoreCase);
+                _kept.ByAircraft ??= new();
                 return _kept;
             }
         }
@@ -76,9 +143,57 @@ public sealed class SimBriefMyAirframes
             // a freighter is kept apart from the type's passenger airframe: SimBrief files the A330-300F under A333,
             // and a passenger booking must never be planned on it (no seats: SimBrief would drop the passengers)
             string icao = Key(plan.AircraftIcao, freighter: plan.AirframePassengers == 0);
+            // an airframe the pilot chose when booking stands until a plan made after that choice says otherwise
+            if (ChosenUtc.TryGetValue(icao, out var chosen) && (plan.GeneratedUtc is not { } made || made <= chosen)) return changed;
             if (!ByType.TryGetValue(icao, out var had) || had != plan.AirframeId) { ByType[icao] = plan.AirframeId; changed = true; }
+            if (plan.MzfwKg > 0)
+            {
+                var w = new SimBriefKeptWeights(plan.AirframeId, "your SimBrief airframe for the " + plan.AircraftIcao.ToUpperInvariant(), plan.OewKg, plan.MzfwKg, plan.PaxKg);
+                if (!Weights.TryGetValue(icao, out var hadW) || hadW != w) { Weights[icao] = w; changed = true; }
+            }
         }
         return changed;
+    }
+
+    /// <summary>The pilot chose this airframe for a booking of this type (and this FS Airlines aircraft): kept, with
+    /// its weights, until a plan made later uses another. Saved; never throws.</summary>
+    public static void Choose(string icao, bool freight, int aircraftId, SimBriefAirframeChoice choice, DateTime nowUtc)
+    {
+        lock (Lock)
+        {
+            var k = Kept;
+            string key = Key(icao, freight && choice.Seats == 0);
+            // a freight booking flown with a passenger airframe: the freighter kept before must not win in the link
+            if (freight && choice.Seats != 0) { k.ByType.Remove(Key(icao, true)); k.Weights.Remove(Key(icao, true)); }
+            k.ByType[key] = choice.Id;
+            k.ChosenUtc[key] = nowUtc;
+            if (choice.Weights is { } w) k.Weights[key] = new SimBriefKeptWeights(choice.Id, choice.Label, w.OewKg, w.MzfwKg, w.PaxKg);
+            else k.Weights.Remove(key);
+            if (aircraftId > 0) k.ByAircraft[aircraftId.ToString(CultureInfo.InvariantCulture)] = choice.Id;
+            Save(k);
+        }
+    }
+
+    /// <summary>The weights of the airframe kept for a type (a freight booking: its freighter first), or null.</summary>
+    public FsaAirframeWeights? WeightsFor(string icao, bool freight = false)
+    {
+        if (string.IsNullOrWhiteSpace(icao)) return null;
+        // only the weights of the airframe the link will name: a later plan with another airframe (and no weights
+        // read) must not leave the old airframe's limit standing
+        SimBriefKeptWeights? Of(string key) => Weights.TryGetValue(key, out var kept) && ByType.TryGetValue(key, out var id) && id == kept.Id ? kept : null;
+        SimBriefKeptWeights? w = freight ? Of(Key(icao, true)) : null;
+        w ??= Of(Key(icao, false));
+        return w == null || w.MzfwKg <= 0 ? null : new FsaAirframeWeights(icao.Trim().ToUpperInvariant(), w.OewKg, w.MzfwKg, w.PaxKg, w.Label);
+    }
+
+    private static void Save(SimBriefMyAirframes k)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataFolder);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(k));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn("simbrief", $"my airframes save: {ex.Message}"); }
     }
 
     /// <summary>Learns from a plan and saves when anything changed; never throws.</summary>
@@ -87,13 +202,7 @@ public sealed class SimBriefMyAirframes
         lock (Lock)
         {
             var k = Kept;
-            if (!k.Learn(plan)) return;
-            try
-            {
-                Directory.CreateDirectory(AppPaths.DataFolder);
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(k));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn("simbrief", $"my airframes save: {ex.Message}"); }
+            if (k.Learn(plan)) Save(k);
         }
     }
 
