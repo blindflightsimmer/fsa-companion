@@ -1,0 +1,6 @@
+{
+ "note": "Flights FS Airlines filed with too many hours after a long pause: report id and the block minutes really flown.",
+ "reports": [
+  { "id": 4741568, "minutes": 643 }
+ ]
+}
