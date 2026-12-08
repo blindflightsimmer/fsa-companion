@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.8 - 8 December 2026
+- After a flight, the competition news no longer asks FS Airlines for your whole flight history again. Your new flight is taken from the airline's logbook, which the app has just read, so there is one request fewer for every flight and the news can no longer miss a report that FS Airlines had not listed yet.
+
 ## 1.39.7 - 8 December 2026
 - Challenges: a challenge you had just completed could say it was not done for up to a day, while the same page said "Completed in the airline by" with your name. Straight after a report was filed the app read your flights again, sometimes before FS Airlines had listed the new one, and kept that answer. Your filed flight is now added from the airline's logbook, with no extra request. If one still shows as not done, press Refresh on the Challenges page.
 

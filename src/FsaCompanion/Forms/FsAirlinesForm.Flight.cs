@@ -651,8 +651,9 @@ public sealed partial class FsAirlinesForm
             if (!airline.Ok || airline.Data == null || _svc.Pilot == null) return await YourWeekAsync();
             _airlineFlights = airline.Data;
             _airlineFlightsAt = DateTime.UtcNow;
-            // read afresh: a flight earlier today (Four in a Day, Busy Week) must count with this one
-            var history = await _svc.MyFlightsAsync(refresh: true) ?? new List<FsaAirlineFlight>();
+            // not read afresh (FS Airlines may not list the report yet, and it costs a request): the kept history
+            // gains this flight, and any earlier today (Four in a Day, Busy Week), from the airline's log just read
+            var history = await _svc.MyFlightsAsync() ?? new List<FsaAirlineFlight>();
             var mine = airline.Data.FirstOrDefault(f => f.Id == reportId) ?? history.FirstOrDefault(f => f.Id == reportId);
             if (mine == null) return await YourWeekAsync();
             var all = airline.Data.Any(f => f.Id == mine.Id) ? airline.Data : airline.Data.Append(mine).ToList();
