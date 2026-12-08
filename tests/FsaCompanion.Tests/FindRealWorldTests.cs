@@ -200,6 +200,28 @@ public class FindRealWorldMatchingTests
         string line = FsaFindRealWorld.Line(list[0], i => i, r => r.Number, t => t, true);
         Assert.StartsWith("Leaving now in the real world: EXS123, Jet2, B738, taxiing, to LPMA. Not in the schedule", line);
     }
+
+    [Fact]
+    public void With_only_To_a_flight_arriving_now_offers_its_route_from_where_it_came()
+    {
+        var real = new Dictionary<string, FsaRealWorldRoute>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["EGNX>LPMA"] = new("EGNX", "LPMA", 3, new Dictionary<string, int> { ["B738"] = 3 }, "2026-12-07"),
+        };
+        var live = new List<LiveDeparture>
+        {
+            new("EXS124", "B738", "G-JZHB", "Jet2", "EGNX", "LPMA", LivePhase.Landing),
+            new("EXS126", "B738", "G-JZHC", "Jet2", "EGNX", "LPMA", LivePhase.Arrived),
+            new("TAP1680", "A20N", "CS-TVA", "TAP Air Portugal", "LPPT", "LPMA", LivePhase.TaxiingIn),   // no airline aircraft at LPPT
+        };
+        var list = FsaFindRealWorld.List(real, new List<FsaRoute>(), new List<FsaRoute>(), new List<FsaAircraft> { Ac(1, "A20N", "EGNX") },
+            i => Pos.TryGetValue(i, out var p) ? p : null, _ => null, new FindRealWorldFilter(null, "LPMA", null, 0, false), '1', out int total, live);
+        Assert.Equal(1, total);   // one line per origin; the file's EGNX>LPMA line folded in
+        Assert.Equal(("EGNX", "LPMA", 1), (list[0].Dep, list[0].Arr, list[0].AlsoLeaving));
+        string line = FsaFindRealWorld.Line(list[0], i => i, r => r.Number, t => t, true);
+        Assert.StartsWith("Arriving now in the real world: EXS124, Jet2, B738, landing, from EGNX, and 1 more flight from there. Not in the schedule", line);
+        Assert.Contains("Aircraft at EGNX: ", line);
+    }
 }
 
 public class LiveDeparturesTests
@@ -230,6 +252,24 @@ public class LiveDeparturesTests
         var deps = FsaLiveDepartures.Departures(cands, cs => routes.TryGetValue(cs, out var r) ? r : null, "EGLL");
         Assert.Equal(new[] { ("BAW81", LivePhase.Taxiing), ("AAL109", LivePhase.AtStand), ("SHT2J", LivePhase.JustDeparted) },
             deps.Select(d => (d.Callsign, d.Phase)));
+    }
+
+    [Fact]
+    public void Arrivals_are_airline_flights_ending_here_landing_taxiing_in_or_on_the_stand()
+    {
+        var cands = FsaLiveDepartures.ArrivalCandidates(FsaLiveDepartures.ParseAircraft(Point));
+        Assert.Equal(new[] { "BAW81", "EIN164", "BAW484C", "AAL109" }, cands.Select(c => c.Callsign));   // climbing, stale, service and GA dropped
+        var routes = new Dictionary<string, LiveRoute>
+        {
+            ["BAW81"] = new("EGLL", "DGAA", "British Airways"),   // leaving: not an arrival
+            ["EIN164"] = new("EIDW", "EGLL", "Aer Lingus"), ["BAW484C"] = new("LEBL", "EGLL", "British Airways"),
+            ["AAL109"] = new("KJFK", "EGLL", "American Airlines"),
+        };
+        var arr = FsaLiveDepartures.Arrivals(cands, cs => routes.TryGetValue(cs, out var r) ? r : null, "EGLL");
+        Assert.Equal(new[] { ("BAW484C", LivePhase.Landing), ("EIN164", LivePhase.TaxiingIn), ("AAL109", LivePhase.Arrived) },
+            arr.Select(d => (d.Callsign, d.Phase)));
+        Assert.All(arr, d => Assert.True(d.Arriving));
+        Assert.Equal("just arrived at the stand", FsaLiveDepartures.PhaseWords(LivePhase.Arrived));
     }
 
     [Fact]

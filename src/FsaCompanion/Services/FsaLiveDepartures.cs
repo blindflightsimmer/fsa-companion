@@ -8,10 +8,15 @@ namespace FsaCompanion.Services;
 public sealed record LiveAircraft(string Callsign, string Type, string Registration, bool OnGround, double AltitudeFt, double GroundSpeedKt, double ClimbFpm, double SeenSeconds);
 
 /// <summary>A real airline flight leaving an airport now: on the ground there (at the stand or taxiing) or just
-/// airborne and climbing, whose route (from the callsign) starts at that airport.</summary>
-public sealed record LiveDeparture(string Callsign, string Type, string Registration, string Airline, string Dep, string Arr, LivePhase Phase);
+/// airborne and climbing, whose route (from the callsign) starts at that airport. Or, with an arriving phase
+/// (<see cref="Arriving"/>), one arriving there now: landing, taxiing in or just on the stand, whose route ends there.</summary>
+public sealed record LiveDeparture(string Callsign, string Type, string Registration, string Airline, string Dep, string Arr, LivePhase Phase)
+{
+    public bool Arriving => Phase >= LivePhase.Landing;
+}
 
-public enum LivePhase { Taxiing, AtStand, JustDeparted }
+/// <summary>Leaving phases first, then the arriving ones (each group in the order its list is sorted).</summary>
+public enum LivePhase { Taxiing, AtStand, JustDeparted, Landing, TaxiingIn, Arrived }
 
 /// <summary>A callsign's route from the route database: its two airports and the airline's name.</summary>
 public sealed record LiveRoute(string Origin, string Destination, string Airline);
@@ -31,6 +36,8 @@ public static class FsaLiveDepartures
     public const double TaxiMinKt = 1;
     /// <summary>Airborne only counts as just departed below this height, climbing at least <see cref="MinClimbFpm"/>.</summary>
     public const double JustDepartedMaxFt = 10000, MinClimbFpm = 300;
+    /// <summary>Airborne only counts as landing below this height, and not climbing.</summary>
+    public const double LandingMaxFt = 6000;
 
     private static readonly Regex AirlineCallsign = new(@"^[A-Z]{3}\d[A-Z0-9]*$", RegexOptions.CultureInvariant);
 
@@ -90,6 +97,28 @@ public static class FsaLiveDepartures
                             && (a.OnGround || (a.AltitudeFt < JustDepartedMaxFt && a.ClimbFpm >= MinClimbFpm)))
             .GroupBy(a => a.Callsign).Select(g => g.OrderBy(a => a.SeenSeconds).First()).ToList();
 
+    /// <summary>The aircraft that could be arriving now, before their routes are known: airline callsigns heard within
+    /// <see cref="MaxSeenSeconds"/>, on the ground or low and not climbing; each callsign once.</summary>
+    public static List<LiveAircraft> ArrivalCandidates(IEnumerable<LiveAircraft> aircraft) =>
+        aircraft.Where(a => IsAirlineCallsign(a.Callsign) && a.SeenSeconds <= MaxSeenSeconds
+                            && (a.OnGround || (a.AltitudeFt < LandingMaxFt && a.ClimbFpm < MinClimbFpm)))
+            .GroupBy(a => a.Callsign).Select(g => g.OrderBy(a => a.SeenSeconds).First()).ToList();
+
+    /// <summary>The flights arriving at <paramref name="airport"/> now: the candidates whose route ends there (and does
+    /// not start there), landing first, then taxiing in, then just on the stand.</summary>
+    public static List<LiveDeparture> Arrivals(IEnumerable<LiveAircraft> candidates, Func<string, LiveRoute?> routeOf, string airport)
+    {
+        string here = airport.Trim().ToUpperInvariant();
+        var list = new List<LiveDeparture>();
+        foreach (var a in candidates)
+        {
+            if (routeOf(a.Callsign) is not { } r || r.Destination != here || r.Origin == here) continue;
+            var phase = !a.OnGround ? LivePhase.Landing : a.GroundSpeedKt >= TaxiMinKt ? LivePhase.TaxiingIn : LivePhase.Arrived;
+            list.Add(new LiveDeparture(a.Callsign, a.Type, a.Registration, r.Airline, r.Origin, r.Destination, phase));
+        }
+        return list.OrderBy(d => d.Phase).ThenBy(d => d.Callsign, StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>The flights leaving <paramref name="airport"/> now: the candidates whose route starts there (and does
     /// not end there), taxiing first, then at the stand, then just departed.</summary>
     public static List<LiveDeparture> Departures(IEnumerable<LiveAircraft> candidates, Func<string, LiveRoute?> routeOf, string airport)
@@ -109,7 +138,10 @@ public static class FsaLiveDepartures
     {
         LivePhase.Taxiing => "taxiing",
         LivePhase.AtStand => "at the stand",
-        _ => "just departed",
+        LivePhase.JustDeparted => "just departed",
+        LivePhase.Landing => "landing",
+        LivePhase.TaxiingIn => "taxiing in",
+        _ => "just arrived at the stand",
     };
 
     /// <summary>"AAL109, American Airlines, Boeing 777-200, taxiing" — the airline and type only when known.</summary>

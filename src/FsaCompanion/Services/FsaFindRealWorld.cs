@@ -125,12 +125,13 @@ public static class FsaFindRealWorld
             .ThenBy(e => e.Route?.DepTime ?? 0).ToList();
 
         // leaving now (live): one line per destination at the top, by the same rules; the file's line for that pair
-        // is folded into it (its figures said on the live line), never counted twice
+        // is folded into it (its figures said on the live line), never counted twice. Arriving now (To alone): one line
+        // per airport the flights came from, with an aircraft of the airline there to fly the same route.
         var liveLines = new List<FindRealWorldEntry>();
         var shownList = shown as IList<FsaRoute> ?? shown.ToList();
-        foreach (var g in (live ?? Array.Empty<LiveDeparture>()).GroupBy(d => d.Arr, StringComparer.OrdinalIgnoreCase))
+        foreach (var g in (live ?? Array.Empty<LiveDeparture>()).GroupBy(d => d.Arriving ? d.Dep : d.Arr, StringComparer.OrdinalIgnoreCase))
         {
-            var d = g.First();   // already taxiing first, then at the stand, then just departed
+            var d = g.First();   // already in phase order: taxiing, at the stand, just departed; or landing, taxiing in, arrived
             if (f.From != null && !Same(d.Dep, f.From)) continue;
             if (f.To != null && !Same(d.Arr, f.To)) continue;
             if (Same(d.Dep, d.Arr)) continue;
@@ -196,8 +197,17 @@ public static class FsaFindRealWorld
         string length = e.Minutes > 0 ? $", about {FsaOnTime.Span(e.Minutes)}" : "";
         if (e.Live is { } lv)
         {
-            string more = e.AlsoLeaving switch { 0 => "", 1 => ", and 1 more flight there", _ => $", and {e.AlsoLeaving} more flights there" };
-            string lead = $"Leaving now in the real world: {FsaLiveDepartures.Describe(lv, typeName)}, to {airportName(e.Arr)}{more}.";
+            string lead;
+            if (lv.Arriving)
+            {
+                string from = e.AlsoLeaving switch { 0 => "", 1 => ", and 1 more flight from there", _ => $", and {e.AlsoLeaving} more flights from there" };
+                lead = $"Arriving now in the real world: {FsaLiveDepartures.Describe(lv, typeName)}, from {airportName(e.Dep)}{from}.";
+            }
+            else
+            {
+                string more = e.AlsoLeaving switch { 0 => "", 1 => ", and 1 more flight there", _ => $", and {e.AlsoLeaving} more flights there" };
+                lead = $"Leaving now in the real world: {FsaLiveDepartures.Describe(lv, typeName)}, to {airportName(e.Arr)}{more}.";
+            }
             if (e.Route is { } lr) return $"{lead} In the schedule: {scheduledLine(lr)}.{figures}{aircraft}";
             return $"{lead} Not in the schedule{length}.{figures}{aircraft} {action}";
         }
@@ -207,9 +217,11 @@ public static class FsaFindRealWorld
 
     /// <summary>The status line for "Leaving now only".</summary>
     /// <param name="seen">Flights seen leaving at all, before the aircraft rule; -1 when not known.</param>
-    public static string LeavingNowStatus(int shown, string? from, bool read, int scheduled, int seen = -1)
+    /// <param name="to">With From empty, the airport in To: then the lines are what is arriving there now.</param>
+    public static string LeavingNowStatus(int shown, string? from, bool read, int scheduled, int seen = -1, string? to = null)
     {
-        if (from == null) return "Type an airport in From to see what is leaving there now.";
+        if (from == null && to != null) return ArrivingNowStatus(shown, to, read, scheduled, seen);
+        if (from == null) return "Type an airport in From to see what is leaving there now, or only one in To to see what is arriving there.";
         if (!read) return $"What is leaving {from} right now could not be read. Try Refresh in a moment, or choose All real-world routes.";
         if (shown == 0 && seen == 0) return NoneSeen(from) + " Try Refresh in a few minutes, or choose All real-world routes.";
         if (shown == 0)
@@ -218,6 +230,21 @@ public static class FsaFindRealWorld
         return $"{shown} destination{(shown == 1 ? "" : "s")} with a real flight leaving {from} now: {scheduled} in the airline schedule, {shown - scheduled} not in it. " +
                "Each has an aircraft of the airline there that can fly it. Press Enter on one to book it.";
     }
+
+    /// <summary>The status line for "Leaving or arriving now only" with only To filled in.</summary>
+    public static string ArrivingNowStatus(int shown, string to, bool read, int scheduled, int seen = -1)
+    {
+        if (!read) return $"What is arriving at {to} right now could not be read. Try Refresh in a moment, or choose All real-world routes.";
+        if (shown == 0 && seen == 0) return NoneSeenArriving(to) + " Try Refresh in a few minutes, or choose All real-world routes.";
+        if (shown == 0)
+            return $"Flights are arriving at {to} right now, but the airline has no aircraft at the airports they came from that can fly the route, or the filters leave none. " +
+                   "Only flights landing, taxiing in or just on the stand are seen; try Refresh in a few minutes, or choose All real-world routes.";
+        return $"{shown} airport{(shown == 1 ? "" : "s")} with a real flight arriving at {to} now: {scheduled} in the airline schedule, {shown - scheduled} not in it. " +
+               "Each has an aircraft of the airline at that airport that can fly the same route. Press Enter on one to book it.";
+    }
+
+    /// <summary>Nothing at all was seen arriving.</summary>
+    public static string NoneSeenArriving(string to) => "No flights are seen arriving at " + to + " right now. Aircraft on the ground are only heard where a volunteer receiver is close to the airport, so some airports show flights only while they land, or none.";
 
     /// <summary>Why an airport in From has no lines, said instead of the general "match the filters": the file has
     /// no routes from it, the airline has no free aircraft there, those there are below the condition limit, or there
@@ -243,8 +270,9 @@ public static class FsaFindRealWorld
     /// <param name="liveNote">Said after, about what is leaving now ("checking", "could not be read", "type an airport in From").</param>
     /// <param name="seen">Flights seen leaving From at all, before the aircraft rule; -1 when not known.</param>
     /// <param name="emptyReason">With nothing shown, why (<see cref="EmptyReason"/>); null for the general line.</param>
+    /// <param name="arriving">The live lines are arrivals at To (From empty), not departures from From.</param>
     public static string Status(int shown, int total, int scheduled, string? from, string? to, bool haveFile, int? leavingNow = null, string liveNote = "", int seen = -1,
-        string? emptyReason = null)
+        string? emptyReason = null, bool arriving = false)
     {
         string tail = liveNote.Length > 0 ? " " + liveNote : "";
         string where = FsaFindFlight.Where(from, to);
@@ -256,11 +284,14 @@ public static class FsaFindRealWorld
                    "and the busiest others, so a small airport may have none. Change the filters, or untick Show real-world routes." + tail;
         int unscheduled = shown - scheduled;
         string more = total > shown ? $" Showing the busiest {shown} of {total}; narrow From or To to see the rest." : "";
-        string now = leavingNow is int ln
-            ? (ln > 0 ? $" {ln} leaving now at the top, then busiest first."
-               : seen == 0 ? " " + NoneSeen(from)
-               : " Real flights are leaving there now, but none goes somewhere the airline's aircraft there can fly, or the filters leave none.")
-            : "";
+        string now = leavingNow is not int ln ? ""
+            : arriving
+                ? (ln > 0 ? $" {ln} arriving now at the top, then busiest first."
+                   : seen == 0 ? " " + NoneSeenArriving(to ?? "there")
+                   : " Real flights are arriving there now, but the airline has no aircraft at the airports they came from that can fly the route, or the filters leave none.")
+                : (ln > 0 ? $" {ln} leaving now at the top, then busiest first."
+                   : seen == 0 ? " " + NoneSeen(from)
+                   : " Real flights are leaving there now, but none goes somewhere the airline's aircraft there can fly, or the filters leave none.");
         return $"{shown} real-world route{(shown == 1 ? "" : "s")}{sp}: {scheduled} in the airline schedule, " +
                $"{unscheduled} not in it.{now}{more} Each has an aircraft of the airline at its departure that can fly it. Press Enter on one to book it." + tail;
     }

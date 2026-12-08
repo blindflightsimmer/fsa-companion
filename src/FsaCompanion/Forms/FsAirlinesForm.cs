@@ -1318,7 +1318,8 @@ public sealed partial class FsAirlinesForm : Form
     private bool _findRealLoading, _findRealTried;
     private List<FindRealWorldEntry> _shownReal = new();
     private bool RealWorldShown => _showRealWorld.Checked;
-    // what is leaving the From airport now (adsb.lol + adsbdb), kept a minute per airport; null list = could not be read
+    // what is leaving the From airport now (adsb.lol + adsbdb), or arriving at To when From is empty (keyed "ARR:" + To),
+    // kept a minute per airport; null list = could not be read
     private readonly ComboBox _realWorldWhich = Combo("Which real-world routes", 200);
     private readonly Dictionary<string, (DateTime at, List<LiveDeparture>? list)> _findLive = new(StringComparer.OrdinalIgnoreCase);
     private Task? _findLiveTask;
@@ -1524,13 +1525,14 @@ public sealed partial class FsAirlinesForm : Form
                         using var fresh = FsaCallGate.Fresh();
                         await LoadRoutesAsync(refresh: true);
                     }
-                    if (RealWorldShown && FromIcao() is { } liveAt && UnknownAirport(liveAt) == null) await EnsureLiveAsync(liveAt);
+                    if (RealWorldShown && FromIcao() is { } liveAt && UnknownAirport(liveAt) == null) await EnsureLiveAsync(liveAt, arriving: false);
+                    else if (RealWorldShown && FromIcao() == null && ToIcao() is { } arrAt && UnknownAirport(arrAt) == null) await EnsureLiveAsync(arrAt, arriving: true);
                     if (!IsDisposed) SayResult(_bookStatus.Text);
                 });
             };
         }
         _bookableOnly.CheckedChanged += async (_, _) => { if (!_quietBookableToggle) await LoadRoutesAsync(); };
-        _realWorldWhich.Items.AddRange(new object[] { "All real-world routes", "Leaving now only", "In the schedule only", "Not in the schedule only" });
+        _realWorldWhich.Items.AddRange(new object[] { "All real-world routes", "Leaving or arriving now only", "In the schedule only", "Not in the schedule only" });
         _realWorldWhich.SelectedIndex = 0;
         _realWorldWhich.Visible = false;
         _realWorldWhich.SelectedIndexChanged += (_, _) => { if (RealWorldShown) ApplyRouteFilter(); };
@@ -1630,39 +1632,45 @@ public sealed partial class FsAirlinesForm : Form
         if (_showRealWorld.Focused || _routeList.Focused) SayResult(_bookStatus.Text);
     }
 
-    private bool LiveFresh(string icao) => _findLive.TryGetValue(icao, out var v) && DateTime.UtcNow - v.at < TimeSpan.FromMinutes(1);
+    private static string LiveKey(string icao, bool arriving) => (arriving ? "ARR:" : "") + icao.Trim().ToUpperInvariant();
 
-    /// <summary>What is leaving <paramref name="icao"/> now, read when not read within the last minute (one look at a
-    /// time per airport); the list is filled again when it comes.</summary>
-    private Task EnsureLiveAsync(string icao)
+    private bool LiveFresh(string key) => _findLive.TryGetValue(key, out var v) && DateTime.UtcNow - v.at < TimeSpan.FromMinutes(1);
+
+    /// <summary>What is leaving <paramref name="icao"/> now (or arriving there, <paramref name="arriving"/>), read when
+    /// not read within the last minute (one look at a time per airport); the list is filled again when it comes.</summary>
+    private Task EnsureLiveAsync(string icao, bool arriving)
     {
-        if (LiveFresh(icao)) return Task.CompletedTask;
-        if (_findLiveTask != null && Same(_findLiveFor ?? "", icao)) return _findLiveTask;
-        _findLiveFor = icao;
-        return _findLiveTask = FetchLiveAsync(icao);
+        string key = LiveKey(icao, arriving);
+        if (LiveFresh(key)) return Task.CompletedTask;
+        if (_findLiveTask != null && Same(_findLiveFor ?? "", key)) return _findLiveTask;
+        _findLiveFor = key;
+        return _findLiveTask = FetchLiveAsync(icao, arriving);
     }
 
-    private async Task FetchLiveAsync(string icao)
+    private async Task FetchLiveAsync(string icao, bool arriving)
     {
+        string key = LiveKey(icao, arriving);
         try
         {
             var db = _svc.Airports;
             (double lat, double lon)? at = _findPositions != null && _findPositions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p
                 : db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null;
-            var list = at is { } pos ? await FsaLiveTraffic.DeparturesAsync(icao, pos.lat, pos.lon) : null;
-            _findLive[icao] = (DateTime.UtcNow, list);
-            Log.Info("live", $"leaving {icao} now: {(list == null ? "not read" : string.Join(", ", list.Select(d => $"{d.Callsign}>{d.Arr} {d.Phase}")))}");
+            var list = at is not { } pos ? null
+                : arriving ? await FsaLiveTraffic.ArrivalsAsync(icao, pos.lat, pos.lon) : await FsaLiveTraffic.DeparturesAsync(icao, pos.lat, pos.lon);
+            _findLive[key] = (DateTime.UtcNow, list);
+            Log.Info("live", $"{(arriving ? "arriving at" : "leaving")} {icao} now: {(list == null ? "not read" : string.Join(", ", list.Select(d => $"{d.Callsign} {d.Dep}>{d.Arr} {d.Phase}")))}");
         }
         catch (Exception ex)
         {
             Log.Warn("live", ex.ToString());
-            _findLive[icao] = (DateTime.UtcNow, null);
+            _findLive[key] = (DateTime.UtcNow, null);
         }
         finally
         {
-            if (Same(_findLiveFor ?? "", icao)) { _findLiveTask = null; _findLiveFor = null; }
+            if (Same(_findLiveFor ?? "", key)) { _findLiveTask = null; _findLiveFor = null; }
         }
-        if (!IsDisposed && RealWorldShown && Same(FromIcao() ?? "", icao)) ApplyRouteFilter();
+        bool stillWanted = arriving ? FromIcao() == null && Same(ToIcao() ?? "", icao) : Same(FromIcao() ?? "", icao);
+        if (!IsDisposed && RealWorldShown && stillWanted) ApplyRouteFilter();
     }
 
     /// <summary>Show real-world routes: the list filled from the real-world file through the page's filters
@@ -1674,20 +1682,25 @@ public sealed partial class FsAirlinesForm : Form
         char today = (char)('0' + ((int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek));
         string? bad = UnknownAirport(from) ?? UnknownAirport(to);
         int total = 0;
-        // what is leaving From now: the list waits for it (a minute's look), so lines do not move under the pilot
+        // what is leaving From now, or arriving at To when only To is filled in: the list waits for it (a minute's
+        // look), so lines do not move under the pilot
         IReadOnlyList<LiveDeparture>? live = null;
         string liveNote = "";
         bool liveChecking = false;
-        if (bad == null && from == null) liveNote = "Type an airport in From to see what is leaving there now.";
-        else if (bad == null && from != null)
+        bool arriving = from == null && to != null;
+        string? liveAt = from ?? to;
+        string liveWords = arriving ? $"arriving at {to}" : $"leaving {from}";
+        if (bad == null && liveAt == null) liveNote = "Type an airport in From to see what is leaving there now, or only one in To to see what is arriving there.";
+        else if (bad == null && liveAt != null)
         {
-            if (LiveFresh(from)) { live = _findLive[from].list; if (live == null) liveNote = $"What is leaving {from} right now could not be read."; }
-            else { liveChecking = true; _ = EnsureLiveAsync(from); }
+            string key = LiveKey(liveAt, arriving);
+            if (LiveFresh(key)) { live = _findLive[key].list; if (live == null) liveNote = $"What is {liveWords} right now could not be read."; }
+            else { liveChecking = true; _ = EnsureLiveAsync(liveAt, arriving); }
         }
         if (_findRealLoading || liveChecking)
         {
             _shownReal = new();
-            string wait = _findRealLoading ? "Loading the real-world routes..." : $"Checking what is leaving {from} now...";
+            string wait = _findRealLoading ? "Loading the real-world routes..." : $"Checking what is {liveWords} now...";
             _routeList.SetLines(new List<string> { wait });
             _bookSelected.Visible = _estimateEarnings.Visible = false;
             _routeList.AccessibleName = "Real-world routes, loading";
@@ -1736,8 +1749,8 @@ public sealed partial class FsAirlinesForm : Form
             ? $"{bad} is not an airport code" + (bad.Length == 4 ? " in your navigation database" : "") + ". Type the four-letter ICAO code, or choose from the list."
             : _findRealLoading ? "Loading the real-world routes..."
             : _findRealFleet == null && _findReal != null ? "The airline's aircraft list could not be read, so the real-world routes cannot be matched to aircraft. Try Refresh in a moment."
-            : LeavingNowOnly ? FsaFindRealWorld.LeavingNowStatus(leavingNow, from, live != null, _shownReal.Count(e => e.Scheduled), live?.Count ?? -1)
-            : FsaFindRealWorld.Status(_shownReal.Count, total, _shownReal.Count(e => e.Scheduled), from, to, _findReal != null, live == null ? null : leavingNow, liveNote, live?.Count ?? -1, emptyReason);
+            : LeavingNowOnly ? FsaFindRealWorld.LeavingNowStatus(leavingNow, from, live != null, _shownReal.Count(e => e.Scheduled), live?.Count ?? -1, to)
+            : FsaFindRealWorld.Status(_shownReal.Count, total, _shownReal.Count(e => e.Scheduled), from, to, _findReal != null, live == null ? null : leavingNow, liveNote, live?.Count ?? -1, emptyReason, arriving);
         _routeList.SetLines(_shownReal.Count == 0 ? new List<string> { found } : _shownReal.Select(e =>
             FsaFindRealWorld.Line(e, icao => FsAirlinesService.AirportName(db, icao), ScheduleLine, FsaLiveTracker.ShortTypeName, canAdd)).ToList());
         _routeList.AccessibleName = $"Real-world routes, {_shownReal.Count} found";

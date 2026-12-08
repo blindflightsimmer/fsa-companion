@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.1 - 8 December 2026
+- Find a flight, real-world routes: with an airport in To and From left empty, real flights arriving there now (landing, taxiing in or just on the stand) come first, with callsign, airline, type and where they came from. Each line is that route from the airport the flight came from, and is listed only when one of the airline's aircraft there can fly it.
+- The box beside Show real-world routes now says "Leaving or arriving now only".
+
 ## 1.40.0 - 8 December 2026
 - Find a flight: new **Show real-world routes** tick box (Alt+W). The list shows routes real airlines fly, narrowed by From, To and the other filters, and only those with one of the airline's aircraft at the departure that can fly them. Routes in the schedule book as usual; routes not in it say "Not in the schedule", and you add them to the schedule or book a charter.
 - With an airport in From, real flights leaving there now (at the stand, taxiing or just airborne) come first, with callsign, airline, type and destination.

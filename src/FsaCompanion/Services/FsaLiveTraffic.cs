@@ -5,7 +5,7 @@ namespace FsaCompanion.Services;
 /// <summary>
 /// Find a flight's "leaving now" (2026-12-08): the real airline flights leaving an airport right now, from two free
 /// community services — adsb.lol (live ADS-B positions near the airport) and adsbdb (a callsign's route). Asked only
-/// when the pilot shows real-world routes with an airport in From; nothing about the pilot is sent, and none of FS
+/// when the pilot shows real-world routes with an airport in From (or, for arrivals, in To alone); nothing about the pilot is sent, and none of FS
 /// Airlines' allowance is used. A callsign's route is kept for the session (routes rarely change); an airport's
 /// departures for a minute. When either service fails, null: the list then shows the real-world file alone.
 /// </summary>
@@ -27,14 +27,21 @@ public static class FsaLiveTraffic
     }
 
     /// <summary>The flights leaving <paramref name="icao"/> now, or null when the services could not be reached.</summary>
-    public static async Task<List<LiveDeparture>?> DeparturesAsync(string icao, double lat, double lon)
+    public static Task<List<LiveDeparture>?> DeparturesAsync(string icao, double lat, double lon) => LookAsync(icao, lat, lon, arriving: false);
+
+    /// <summary>The flights arriving at <paramref name="icao"/> now (landing, taxiing in, just on the stand), or null
+    /// when the services could not be reached.</summary>
+    public static Task<List<LiveDeparture>?> ArrivalsAsync(string icao, double lat, double lon) => LookAsync(icao, lat, lon, arriving: true);
+
+    private static async Task<List<LiveDeparture>?> LookAsync(string icao, double lat, double lon, bool arriving)
     {
         if (DateTime.UtcNow < _downUntil) return null;
         using var cts = new CancellationTokenSource(Deadline);
         try
         {
             string json = await Http.GetStringAsync(FsaLiveDepartures.PointUrl(lat, lon, RadiusNm), cts.Token);
-            var candidates = FsaLiveDepartures.Candidates(FsaLiveDepartures.ParseAircraft(json)).Take(MaxLookups).ToList();
+            var seen = FsaLiveDepartures.ParseAircraft(json);
+            var candidates = (arriving ? FsaLiveDepartures.ArrivalCandidates(seen) : FsaLiveDepartures.Candidates(seen)).Take(MaxLookups).ToList();
             using var gate = new SemaphoreSlim(LookupsAtOnce);
             var looked = await Task.WhenAll(candidates.Select(async a =>
             {
@@ -44,11 +51,12 @@ public static class FsaLiveTraffic
                 finally { gate.Release(); }
             }));
             var byCallsign = looked.ToDictionary(x => x.Callsign, x => x.route);
-            return FsaLiveDepartures.Departures(candidates, cs => byCallsign.TryGetValue(cs, out var r) ? r : null, icao);
+            Func<string, LiveRoute?> routeOf = cs => byCallsign.TryGetValue(cs, out var r) ? r : null;
+            return arriving ? FsaLiveDepartures.Arrivals(candidates, routeOf, icao) : FsaLiveDepartures.Departures(candidates, routeOf, icao);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            Log.Info("live", $"departures {icao}: {ex.Message}");
+            Log.Info("live", $"{(arriving ? "arrivals" : "departures")} {icao}: {ex.Message}");
             _downUntil = DateTime.UtcNow.AddMinutes(2);
             return null;
         }
