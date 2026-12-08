@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.38.1 - 8 December 2026
+- Find a flight: your recent SimBrief plan's destination is still filled in when FS Airlines had not yet said where you are the first time the page loaded.
+
 ## 1.38.0 - 8 December 2026
 - Fly to an airport and Airline schedule are now one page, Find a flight. From and To are boxes you can choose from or type an ICAO code in; with the filters (country, length, days, only flights I can book now) the list shows the scheduled flights that match. Book a charter and Aircraft that can fly there are buttons beside the list, and use the airports in From and To. How do you want to book now has five choices.
 - Typed codes take effect on Enter or when you move on, and Enter says what was found. With no flight, the list has one line saying so and what you can do: a charter, or (for managers) adding the flight. A code that is not an airport is named.

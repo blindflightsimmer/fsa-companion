@@ -38,9 +38,10 @@ public sealed partial class FsAirlinesForm
     private async Task FillPlanDestinationAsync()
     {
         if (_planDestTried) return;
-        _planDestTried = true;
         string here = _svc.Pilot?.Location ?? "";
-        if (here.Length == 0 || ToIcao() != null || !Same(FromIcao() ?? "", here)) return;
+        if (here.Length == 0) return;   // not known yet (not logged in): tried again when the flights are next loaded
+        _planDestTried = true;
+        if (ToIcao() != null || !Same(FromIcao() ?? "", here)) return;
         var plan = await LatestPlanAsync();
         if (IsDisposed || plan?.GeneratedUtc is not { } made || (DateTime.UtcNow - made).TotalHours > PlanIsForThisFlightHours) return;
         if (!Same(plan.Origin, here) || ToIcao() != null) return;
