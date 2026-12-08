@@ -5,7 +5,7 @@ namespace FsaCompanion.Forms;
 
 /// <summary>
 /// The charter step "limits": the passengers and cargo FS Airlines may load, each optional. It took the place of the
-/// limit boxes on the old Charter page (2026-12-08), so a charter is one chain of steps from Fly to an airport.
+/// limit boxes on the old Charter page (2026-12-08), so a charter is one chain of steps from Find a flight.
 /// Enter (Next) keeps what is shown; the cargo limit covers the packages loaded when booking as well.
 /// </summary>
 public sealed class FsaCharterLimitsDialog : Form

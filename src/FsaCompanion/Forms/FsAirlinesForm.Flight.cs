@@ -557,7 +557,7 @@ public sealed partial class FsAirlinesForm
         var route = fresh?.FirstOrDefault(r => r.Number == nr.Number.ToUpperInvariant() && Same(r.Dep, nr.Dep) && Same(r.Arr, nr.Arr));
         if (!dlg.BookNow || route == null)
         {
-            SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Airline schedule in a moment." : "").Trim());
+            SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Find a flight in a moment." : "").Trim());
             _returnStatus.Text = await UpdateTripActionsAsync(t, trip);
             return;
         }

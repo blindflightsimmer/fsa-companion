@@ -5,7 +5,7 @@ namespace FsaCompanion.Forms;
 
 /// <summary>
 /// A new schedule route before any SimBrief plan exists (2026-12-07, asked for: fill the schedule, book, then plan):
-/// a button on the Airline schedule panel (Fly to an airport does the same from its own two boxes). Once the booked flight's SimBrief
+/// a button on Find a flight panel (Find a flight does the same from its own two boxes). Once the booked flight's SimBrief
 /// plan is read, the schedule entry takes the plan's route and times, as a plan-first booking always did. Also the
 /// booked flight's Read SimBrief plan again: a plan regenerated after booking had no way in but Refresh, which said
 /// nothing about it.
@@ -24,7 +24,7 @@ public sealed partial class FsAirlinesForm
     private void WireAddFlightButtons()
     {
         _addFlightSchedule.Click += async (_, _) => await SafelyAsync(() =>
-            AddFlightToScheduleAsync(FromIcao(), _to.SelectedIndex > 0 ? _to.SelectedItem as string : null));
+            AddFlightToScheduleAsync(FromIcao(), ToIcao()));
         UpdateAddFlightButtons();
     }
 

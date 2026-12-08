@@ -166,8 +166,7 @@ public sealed partial class FsAirlinesForm : Form
                 await RefreshFlightAsync();
                 if (!_hasFlight)
                 {
-                    if (FlyToShown) await LoadFlyToAsync(speak: true);
-                    else await LoadRoutesAsync(refresh: true);
+                    await LoadRoutesAsync(refresh: true);
                 }
                 await PollClientAsync(force: true);
                 break;
@@ -1195,8 +1194,13 @@ public sealed partial class FsAirlinesForm : Form
     // Book tab
     // =====================================================================
 
-    private readonly ComboBox _from = Combo("From", 220);
-    private readonly ComboBox _to = Combo("To", 220);
+    // From and To take a typed ICAO code as well as a choice from the list (the airports the schedule serves): a
+    // charter can go anywhere. Typed text is applied on Enter or when the box is left, never on each key.
+    private readonly ComboBox _from = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 220, MaxLength = 30, AccessibleName = "From: choose, or type an ICAO code" };
+    private readonly ComboBox _to = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 220, MaxLength = 30, AccessibleName = "To: choose, or type an ICAO code" };
+    private readonly Button _bookSelected = new() { Text = "&Book selected flight", AutoSize = true };
+    private readonly Button _estimateEarnings = new() { Text = "&Estimate earnings", AutoSize = true };
+    private string _appliedFrom = "", _appliedTo = "", _bookNote = "", _fromFilledFor = "";
     private readonly ComboBox _country = Combo("Destination country", 200);
     private readonly ComboBox _length = Combo("Flight length");
     private readonly ComboBox _day = Combo("Days");
@@ -1227,7 +1231,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly TextBox _charterStatus = StatusBox("Charter status");
     private readonly FlowLayoutPanel _scheduledPanel = Section();
     private readonly FlowLayoutPanel _charterPanel = Section();
-    private const int FlyToKind = 0, ScheduledKind = 1;
+    private const int ScheduledKind = 0;
     private bool _quietBookSwitch;
 
     private static FlowLayoutPanel Section() => new()
@@ -1237,7 +1241,6 @@ public sealed partial class FsAirlinesForm : Form
 
     private void ApplyBookKind()
     {
-        _flyToPanel.Visible = FlyToShown;
         _scheduledPanel.Visible = _bookKind.SelectedIndex == ScheduledKind;
         _charterPanel.Visible = false;   // no Charter page: its controls only hold the charter being built (see CharterAircraftAndBookAsync)
         _flyNextPanel.Visible = FlyNextShown;
@@ -1249,12 +1252,14 @@ public sealed partial class FsAirlinesForm : Form
     private async Task LoadBookKindIfNeededAsync()
     {
         // where the pilot is fills in From: read again once they have moved on (after a flight, or a move)
-        if (FlyToShown) { if (!_flyToLoaded || !Same(_svc.Pilot?.Location ?? "", _flyToAutoFrom)) await LoadFlyToAsync(); }
-        else if (FlyNextShown) { if (!_flyNextLoaded) await LoadFlyNextAsync(); }
+        if (FlyNextShown) { if (!_flyNextLoaded) await LoadFlyNextAsync(); }
         else if (ChallengesShown) { if (!_challengesLoaded) await SafelyAsync(() => LoadChallengesAsync()); }
         else if (RosterShown) { }
         else if (MyToursShown) LoadMyTours();
         else if (_routes == null) await LoadRoutesAsync();
+        // where the pilot is fills in From: filled again once they have moved on (after a flight, or a move)
+        // (FS Airlines' list of what can be booked now is for the airport the pilot is at, so it is read again)
+        else if (!Same(_svc.Pilot?.Location ?? "", _fromFilledFor)) await LoadRoutesAsync();
     }
 
     /// <summary>Opens the Flight tab's booking on one way of booking without the automatic load, for a caller that
@@ -1279,8 +1284,8 @@ public sealed partial class FsAirlinesForm : Form
         movePilot.Click += async (_, _) => await SafelyAsync(MovePilotAsync);
         kindRow.Controls.Add(movePilot);
         tabCol.Controls.Add(kindRow);
-        _bookKind.Items.AddRange(new object[] { "Fly to an airport", "Airline schedule", "Flight suggestions", "Challenges", "Roster", "My tours" });
-        _bookKind.SelectedIndex = FlyToKind;
+        _bookKind.Items.AddRange(new object[] { "Find a flight", "Flight suggestions", "Challenges", "Roster", "My tours" });
+        _bookKind.SelectedIndex = ScheduledKind;
         _bookKind.SelectedIndexChanged += async (_, _) =>
         {
             ApplyBookKind();
@@ -1301,18 +1306,20 @@ public sealed partial class FsAirlinesForm : Form
         f2.Controls.Add(_bookableOnly);
         col.Controls.Add(f1);
         col.Controls.Add(f2);
-        col.Controls.Add(Heading("Routes"));
+        col.Controls.Add(Heading("Flights"));
         col.Controls.Add(_routeList);
         var buttons = Row();
-        var book = new Button { Text = "&Book selected flight", AutoSize = true };
+        var book = _bookSelected;
         book.Click += async (_, _) => await BookSelectedAsync();
         var move = _moveToDeparture;
         move.Click += async (_, _) => { await TransferAsync(SelectedRoute()?.Dep); UpdateMoveButtons(); if (!_moveToDeparture.Visible) _routeList.Focus(); };
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadRoutesAsync(refresh: true); };
-        var earnings = new Button { Text = "&Estimate earnings", AutoSize = true };
+        var earnings = _estimateEarnings;
         earnings.Click += async (_, _) => await SafelyAsync(EstimateSelectedRouteAsync);
-        buttons.Controls.Add(book); buttons.Controls.Add(_addFlightSchedule); buttons.Controls.Add(earnings); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
+        _findCharter.Click += async (_, _) => await SafelyAsync(CharterFromPageAsync);
+        _flyToAircraft.Click += async (_, _) => await SafelyAsync(AircraftThatCanFlyThereAsync);
+        buttons.Controls.Add(book); buttons.Controls.Add(_findCharter); buttons.Controls.Add(_flyToAircraft); buttons.Controls.Add(_addFlightSchedule); buttons.Controls.Add(earnings); buttons.Controls.Add(move); buttons.Controls.Add(refresh);
         AddRosterScheduleButtons(buttons);
         col.Controls.Add(buttons);
 
@@ -1349,8 +1356,6 @@ public sealed partial class FsAirlinesForm : Form
             var apt = icao.Length >= 3 ? _svc.Airports?.GetAirport(icao) : null;
             _charterDestName.Text = icao.Length < 3 ? "" : apt != null ? $"{apt.Name}" : "Not found in your navigation database";
         };
-        BuildFlyToPanel(_flyToPanel);
-        tabCol.Controls.Add(_flyToPanel);
         tabCol.Controls.Add(_scheduledPanel);
         tabCol.Controls.Add(_charterPanel);
         BuildFlyNextPanel();
@@ -1367,7 +1372,36 @@ public sealed partial class FsAirlinesForm : Form
         _day.Items.AddRange(new object[] { "Any day", "Operating today" });
         _day.SelectedIndex = 0;
         foreach (var c in new[] { _from, _to, _country, _length, _day })
-            c.SelectedIndexChanged += (_, _) => { if (!_fillingBook) { if (c == _from) FillToAndCountry(); ApplyRouteFilter(); } };
+            c.SelectedIndexChanged += (_, _) =>
+            {
+                if (_fillingBook) return;
+                if (c == _from || c == _to) ApplyTypedAirports();   // a choice from the list: its text, applied like typed text
+                else ApplyRouteFilter();
+            };
+        foreach (var c in new[] { _from, _to })
+        {
+            c.KeyPress += (_, e) => e.KeyChar = char.ToUpperInvariant(e.KeyChar);
+            c.Leave += (_, _) => ApplyTypedAirports();
+            c.KeyDown += async (_, e) =>
+            {
+                // Enter on a typed code: the list is filled and what was found is said (the search's result)
+                if (e.KeyCode != Keys.Enter || e.Modifiers != Keys.None || c.DroppedDown) return;
+                e.Handled = e.SuppressKeyPress = true;
+                await SafelyAsync(async () =>
+                {
+                    ApplyTypedAirports(force: true);
+                    // the schedule is kept a week: before saying the airline does not fly this, it is read again (once
+                    // a session per pair of airports), so a flight another manager added since is listed, not added twice
+                    if (FromIcao() is { } dep && ToIcao() is { } arr && UnknownAirport(dep) == null && UnknownAirport(arr) == null && _routes != null
+                        && !_routes.Any(r => Same(r.Dep, dep) && Same(r.Arr, arr)) && _scheduleCheckedFor.Add(dep + ">" + arr))
+                    {
+                        using var fresh = FsaCallGate.Fresh();
+                        await LoadRoutesAsync(refresh: true);
+                    }
+                    if (!IsDisposed) SayResult(_bookStatus.Text);
+                });
+            };
+        }
         _bookableOnly.CheckedChanged += async (_, _) => { if (!_quietBookableToggle) await LoadRoutesAsync(); };
         _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await BookSelectedAsync(); } };
         _routeList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
@@ -1391,9 +1425,28 @@ public sealed partial class FsAirlinesForm : Form
     private FsaRoute? SelectedRoute() =>
         _routeList.SelectedIndex >= 0 && _routeList.SelectedIndex < _shownRoutes.Count ? _shownRoutes[_routeList.SelectedIndex] : null;
 
+    /// <summary>The text of From and To put into effect, when it changed since last time: a new From refills To's
+    /// choices (keeping a destination already there), and the list is filtered.</summary>
+    private void ApplyTypedAirports(bool force = false)
+    {
+        if (_fillingBook) return;
+        string from = _from.Text.Trim(), to = _to.Text.Trim();
+        bool fromChanged = !string.Equals(from, _appliedFrom, StringComparison.OrdinalIgnoreCase);
+        if (!force && !fromChanged && string.Equals(to, _appliedTo, StringComparison.OrdinalIgnoreCase)) return;
+        if (!Same(to, _planDest)) _planDest = "";   // the pilot's own destination now
+        if (fromChanged) FillToAndCountry();
+        ApplyRouteFilter();
+    }
+
+    /// <summary>The code when it is not an airport (not four letters or digits, or not in the navigation database).</summary>
+    private string? UnknownAirport(string? icao) =>
+        icao == null ? null
+        : icao.Length != 4 || !icao.All(char.IsLetterOrDigit) || (_svc.Airports != null && _svc.Airports.GetAirport(icao) == null) ? icao : null;
+
     private async Task LoadRoutesAsync(bool refresh = false)
     {
-        _bookStatus.Text = "Loading routes...";
+        _bookNote = "";
+        _bookStatus.Text = "Loading flights...";
         _routes = await _svc.RoutesAsync(refresh);
         _bookable = null;
         if (_bookableOnly.Checked)
@@ -1410,15 +1463,16 @@ public sealed partial class FsAirlinesForm : Form
                     _routes = await _svc.RoutesAsync(refresh: true);
                 }
                 if (r.Ok && r.Data != null) _bookable = FsaRouteDetails.FillFrom(r.Data, _routes);
-                else if (r.Status != "NOT FOUND") _bookStatus.Text = r.Explain() + ".";
+                else if (r.Status != "NOT FOUND") _bookNote = r.Explain() + ". ";
                 if (r.Status == "NOT FOUND") _bookable = new List<FsaRoute>();
             }
-            else _bookStatus.Text = login.Explain() + ". Showing every route instead.";
+            else _bookNote = login.Explain() + ". Showing every flight instead. ";
         }
         if (_routes == null && _bookable == null) { _bookStatus.Text = "Could not load the routes from FS Airlines."; return; }
         FillFrom();
         ApplyRouteFilter();
         UpdateAddFlightButtons();
+        await FillPlanDestinationAsync();
     }
 
     /// <summary>The routes the lists are filled from. "Only flights I can book now" narrows the pilot's OWN airport
@@ -1431,38 +1485,50 @@ public sealed partial class FsAirlinesForm : Form
     private void FillFrom()
     {
         _fillingBook = true;
-        string? keep = _from.SelectedItem as string;
+        string keep = _from.Text.Trim();
         _from.Items.Clear();
         string? mine = _svc.Pilot?.Location;
+        // the pilot has moved on (a flight flown, or a move): the destination chosen for the last flight is not kept
+        if (_fromFilledFor.Length > 0 && !Same(_fromFilledFor, mine ?? "")) ClearTo();
+        _fromFilledFor = mine ?? "";
         _from.BeginUpdate();
         _from.Items.Add("Any airport");
         if (!string.IsNullOrEmpty(mine)) _from.Items.Add($"My airport ({mine})");
         _from.Items.AddRange(RouteSource(null).Select(r => r.Dep).Distinct().OrderBy(x => x).Cast<object>().ToArray());
         _from.EndUpdate();
-        int idx = keep != null ? _from.Items.IndexOf(keep) : -1;
-        _from.SelectedIndex = idx >= 0 ? idx : (!string.IsNullOrEmpty(mine) ? 1 : 0);
+        int idx = keep.Length > 0 ? _from.Items.IndexOf(keep) : -1;
+        // a code the pilot typed that the schedule does not serve is kept as typed; "My airport (OLD)" after a move is not
+        if (idx < 0 && keep.Length > 0 && !keep.StartsWith("My airport", StringComparison.OrdinalIgnoreCase) && FsaFindFlight.Airport(keep, mine) != null) _from.Text = keep.ToUpperInvariant();
+        else _from.SelectedIndex = idx >= 0 ? idx : (!string.IsNullOrEmpty(mine) ? 1 : 0);
         _fillingBook = false;
         FillToAndCountry();
     }
 
-    private string? FromIcao()
+    /// <summary>To back on Any destination, without filtering: for a caller that sets From next.</summary>
+    private void ClearTo()
     {
-        string s = _from.SelectedItem as string ?? "";
-        if (s.StartsWith("Any")) return null;
-        if (s.StartsWith("My airport")) return _svc.Pilot?.Location;
-        return s;
+        bool was = _fillingBook;
+        _fillingBook = true;
+        if (_to.Items.Count > 0) _to.SelectedIndex = 0; else _to.Text = "";
+        _planDest = "";
+        _fillingBook = was;
     }
+
+    private string? FromIcao() => FsaFindFlight.Airport(_from.Text, _svc.Pilot?.Location);
+
+    private string? ToIcao() => FsaFindFlight.Airport(_to.Text, null);
 
     private void FillToAndCountry()
     {
         _fillingBook = true;
         string? from = FromIcao();
-        var pool = RouteSource(from).Where(r => from == null || r.Dep == from).ToList();
+        var pool = RouteSource(from).Where(r => from == null || Same(r.Dep, from)).ToList();
+        string? keepTo = ToIcao();   // a destination already chosen or typed stays, whatever From becomes
         _to.BeginUpdate();
         _to.Items.Clear();
-        _to.Items.Add("Any destination");
+        _to.Items.Add(FsaFindFlight.AnyTo);
         _to.Items.AddRange(pool.Select(r => r.Arr).Distinct().OrderBy(x => x).Cast<object>().ToArray());
-        _to.SelectedIndex = 0;
+        if (keepTo != null) _to.Text = keepTo; else _to.SelectedIndex = 0;
         _to.EndUpdate();
         _country.BeginUpdate();
         _country.Items.Clear();
@@ -1476,13 +1542,15 @@ public sealed partial class FsAirlinesForm : Form
     private void ApplyRouteFilter()
     {
         string? from = FromIcao();
-        string? to = _to.SelectedIndex > 0 ? _to.SelectedItem as string : null;
+        string? to = ToIcao();
+        _appliedFrom = _from.Text.Trim();
+        _appliedTo = _to.Text.Trim();
         string? country = _country.SelectedIndex > 0 ? _country.SelectedItem as string : null;
         int len = _length.SelectedIndex;
         string today = ((int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek).ToString(CultureInfo.InvariantCulture);
         _shownRoutes = RouteSource(from)
-            .Where(r => from == null || r.Dep == from)
-            .Where(r => to == null || r.Arr == to)
+            .Where(r => from == null || Same(r.Dep, from))
+            .Where(r => to == null || Same(r.Arr, to))
             .Where(r => country == null || r.ArrCountry == country)
             .Where(r => len switch
             {
@@ -1496,18 +1564,27 @@ public sealed partial class FsAirlinesForm : Form
             .OrderBy(r => r.Dep).ThenBy(r => r.DepTime)
             .ToList();
         var db = _svc.Airports;
-        _routeList.SetLines(_shownRoutes.Select(r =>
+        bool bookableNow = _bookableOnly.Checked && _bookable != null && from != null && Same(from, _svc.Pilot?.Location ?? "");
+        bool inSchedule = to != null && (_routes?.Any(r => (from == null || Same(r.Dep, from)) && Same(r.Arr, to)) ?? false);
+        string found = (UnknownAirport(from) ?? UnknownAirport(to)) is { } bad
+            ? $"{bad} is not an airport code" + (bad.Length == 4 ? " in your navigation database" : "") + ". Type the four-letter ICAO code, or choose from the list."
+            : FsaFindFlight.Status(_shownRoutes.Count, from, to, inSchedule, bookableNow, _svc.CanAddRoutes != false);
+        // an empty list says nothing to a screen reader: with no flight, its one line is what was found (not a choice)
+        _routeList.SetLines(_shownRoutes.Count == 0 ? new List<string> { found } : _shownRoutes.Select(r =>
             $"{r.Number}, {FsAirlinesService.AirportName(db, r.Dep)} to {FsAirlinesService.AirportName(db, r.Arr)}, " +
             $"{FlightTime(r)}, {DaysText(r.Days)}").ToList());
-        _routeList.AccessibleName = $"Routes, {_shownRoutes.Count} found";
+        // with no flight listed, what is left is the charter, the aircraft that can fly there and adding the flight
+        _bookSelected.Visible = _estimateEarnings.Visible = _shownRoutes.Count > 0;
+        _routeList.AccessibleName = $"Flights, {_shownRoutes.Count} found";
         UpdateMoveButtons();
-        if (_bookStatus.Text.StartsWith("Loading")) _bookStatus.Text = _bookableOnly.Checked && _bookable != null && from != null && Same(from, _svc.Pilot?.Location ?? "")
-            ? $"{_shownRoutes.Count} flights you can book." : $"{_shownRoutes.Count} routes.";
+        _bookStatus.Text = _bookNote + found +
+                           (_planDest.Length > 0 && Same(to ?? "", _planDest) ? $" {_planDest} is from your latest SimBrief plan: choose Any destination to see every flight." : "");
     }
 
     private async Task BookSelectedAsync()
     {
-        if (SelectedRoute() is not { } route) { SayResult("Choose a route first."); return; }
+        if (_shownRoutes.Count == 0) { SayResult(_bookStatus.Text); return; }   // the list's one line is what was found, not a flight
+        if (SelectedRoute() is not { } route) { SayResult("Choose a flight first."); return; }
         using var chain = BeginChain();
         // FS Airlines offers aircraft only for where the pilot is. Booking a flight from another airport (the list
         // Fleet's "Book a flight with this aircraft" shows after a No to the move) used to ask it anyway, get nothing
@@ -1517,6 +1594,7 @@ public sealed partial class FsAirlinesForm : Form
         var (ready, there) = await PrepareDepartureAsync(route, null, $"{route.Number} departs {route.Dep}.");
         if (!ready) return;   // said No, or nothing can fly it from there: already said
         await BookRouteAsync(route, preferAircraftId: there?.Id ?? _preferAircraftId);
+        if (!IsDisposed) NoteBookedFromPage(route.Dep, route.Arr);
     }
 
     /// <summary>"D-AVDN is in maintenance, so it cannot be booked now." — the Fleet tab's book and charter buttons.</summary>
@@ -2059,9 +2137,9 @@ public sealed partial class FsAirlinesForm : Form
                 SayResult($"{a.Registration} is at {a.Location} and you are at {p.Location}. Move to {a.Location} first.");
                 return;
             }
-            // a destination already typed in Fly to an airport is used; otherwise it is asked for
-            string typed = _flyToDest.Text.Trim().ToUpperInvariant();
-            await SafelyAsync(() => CharterBetweenAsync(null, typed.Length >= 3 && !Same(typed, a.Location) ? typed : null, $"Charter with {a.Registration}", preselectId: a.Id));
+            // a destination already in Find a flight's To box is used; otherwise it is asked for
+            string typed = ToIcao() ?? "";
+            await SafelyAsync(() => CharterBetweenAsync(null, typed.Length == 4 && !Same(typed, a.Location) ? typed : null, $"Charter with {a.Registration}", preselectId: a.Id));
         };
         buttons.Controls.Add(charterThis);
         // move the aircraft itself (the website's Transfer Aircraft: instant or standard), by default to where you are
@@ -2388,7 +2466,9 @@ public sealed partial class FsAirlinesForm : Form
             SayResult(_bookStatus.Text);
             return;
         }
+        ClearTo();   // every flight from there, whatever destination was in To
         _from.SelectedIndex = i;
+        ApplyTypedAirports(force: true);
         _routeList.Focus();
         if (justMoved) _announcer.AnnounceWithQueue($"Moved to {icao}.");
         else if (away)

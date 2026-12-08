@@ -4,7 +4,7 @@ using FsaCompanion.Services;
 namespace FsaCompanion.Forms;
 
 /// <summary>
-/// Create roster (Book tab, Airline schedule): the pilot says how many flights, how long they have today and which
+/// Create roster (Book tab, Find a flight): the pilot says how many flights, how long they have today and which
 /// aircraft; FsaRoster builds a day of flights from the schedule, each leaving from where the last one lands; the
 /// pilot accepts it, shows another, or changes what they asked. FS Airlines books one flight at a time, so the roster
 /// is kept on this computer (FsaRosterState) and, each time a report is filed, the next flight is offered — the same
@@ -24,7 +24,7 @@ public sealed partial class FsAirlinesForm
     private readonly Button _rosterNext = new() { Text = "Book &next roster flight", AutoSize = true };
     private readonly Button _rosterAdd = new() { Text = "Add fli&ghts to roster", AutoSize = true };
     private readonly Button _rosterClear = new() { Text = "C&lear roster", AutoSize = true };
-    // on the Airline schedule panel
+    // on Find a flight panel
     private readonly Button _rosterCreate = new() { Text = "Create ro&ster", AutoSize = true };
     private readonly Button _rosterAddSelected = new() { Text = "A&dd selected flight to roster", AutoSize = true, Visible = false };
     private int _askFlights = 3;
@@ -62,7 +62,7 @@ public sealed partial class FsAirlinesForm
     private static Func<string, FsaRunwayInfo?>? RosterRunways(NavData.IAirportDataProvider? db) =>
         db?.LongestRunways() is { } all ? icao => all.TryGetValue(icao, out var r) ? r : null : null;
 
-    private const int RosterKind = 4;
+    private const int RosterKind = 3;
     private readonly FlowLayoutPanel _rosterBookPanel = Section();
     private readonly Label _rosterBookText = new() { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 6) };
     private bool RosterShown => _bookKind.SelectedIndex == RosterKind;
@@ -100,7 +100,7 @@ public sealed partial class FsAirlinesForm
         var legOf = new List<int>();
         void Add(string line, int leg) { lines.Add(line); legOf.Add(leg); }
         if (s.Legs.Count == 0)
-            Add("No flights on your roster yet. Press Add flights to roster, or choose a flight on the Airline schedule and press Add selected flight to roster.", -1);
+            Add("No flights on your roster yet. Press Add flights to roster, or choose a flight on Find a flight and press Add selected flight to roster.", -1);
         else
         {
             Add(s.Next is { } leg
@@ -235,7 +235,7 @@ public sealed partial class FsAirlinesForm
     private int LegMinutes(FsaRoute r, Func<string, string, double?> distance) =>
         FsaScheduleTimes.FlightMinutes(r, _roster?.AircraftIcao ?? "", distance(r.Dep, r.Arr));
 
-    /// <summary>The flight chosen in the Airline schedule list added to the roster; the list then shows flights from
+    /// <summary>The flight chosen in Find a flight list added to the roster; the list then shows flights from
     /// its arrival, so the next pick carries on from there.</summary>
     private async Task AddSelectedRouteToRosterAsync()
     {
@@ -252,7 +252,7 @@ public sealed partial class FsAirlinesForm
         // the list carries on from the arrival
         int at = _from.Items.IndexOf(route.Arr.ToUpperInvariant());
         if (at < 0) at = _from.Items.Cast<object>().Select(x => x as string ?? "").ToList().FindIndex(x => Same(x, route.Arr));
-        if (at >= 0) _from.SelectedIndex = at;
+        if (at >= 0) { ClearTo(); _from.SelectedIndex = at; ApplyTypedAirports(force: true); }
         SayResult($"Added {route.Number}, {Place(route.Dep)} to {Place(route.Arr)}. {FsaRoster.Count(s.Legs.Count - s.Done)} to fly on your roster." +
                   (at >= 0 ? $" The list now shows flights from {Place(route.Arr)}." : ""));
         await Task.CompletedTask;
@@ -567,7 +567,7 @@ public sealed partial class FsAirlinesForm
     /// day's home and keeping away from airports already visited; the pilot sees it and accepts it or keeps the roster.</summary>
     private async Task ReplaceRestAsync(FsaRosterState s, string why, int depth)
     {
-        if (depth >= 2) { SayResult(why + " Pick the next flight from the Airline schedule, or cancel the rest of your roster."); return; }
+        if (depth >= 2) { SayResult(why + " Pick the next flight from Find a flight, or cancel the rest of your roster."); return; }
         string start = _svc.Pilot?.Location is { Length: > 0 } at ? at : s.Next?.Dep ?? s.Here;
         var rest = s.Legs.Skip(s.Done).ToList();
         int minutes = rest.Sum(l => l.Minutes) + Math.Max(0, rest.Count - 1) * FsaRoster.TurnaroundMinutes + 30;

@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.38.0 - 8 December 2026
+- Fly to an airport and Airline schedule are now one page, Find a flight. From and To are boxes you can choose from or type an ICAO code in; with the filters (country, length, days, only flights I can book now) the list shows the scheduled flights that match. Book a charter and Aircraft that can fly there are buttons beside the list, and use the airports in From and To. How do you want to book now has five choices.
+- Typed codes take effect on Enter or when you move on, and Enter says what was found. With no flight, the list has one line saying so and what you can do: a charter, or (for managers) adding the flight. A code that is not an airport is named.
+- A destination typed in To is kept when you change From.
+- Aircraft that can fly there lists the aircraft nearest the airport in From first (with From on My airport or Any airport, nearest you).
+
 ## 1.37.0 - 8 December 2026
 - Charter is no longer a separate choice under How do you want to book. A charter is booked from Fly to an airport (Find flights, then Book a charter instead), and from Charter there and Charter with this aircraft, always through the same steps: aircraft, limits, SimBrief airframe, summary, packages, SimBrief. The passenger and cargo limits are now their own step; press Enter there for no limit.
 - Fly to an airport: the Find flights button is now Find flights or charter, so a charter is easy to find.

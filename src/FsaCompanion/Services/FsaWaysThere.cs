@@ -1,10 +1,10 @@
 namespace FsaCompanion.Services;
 
 /// <summary>
-/// "How do I get to this airport?" (Fly to an airport with From left empty): the airline's free aircraft that have
+/// "How do I get to this airport?" (Find a flight with From left empty): the airline's free aircraft that have
 /// the range to fly there from where they are parked, one line per type per airport, so the pilot can choose where
-/// to start from. The pilot's own airport first, then the airports nearest the pilot (that is where the pilot has
-/// to move to). Pure.
+/// to start from. The airport asked about first (the one in From, else where the pilot is), then the airports
+/// nearest it. Pure.
 /// </summary>
 public static class FsaWaysThere
 {
@@ -36,12 +36,14 @@ public static class FsaWaysThere
     }
 
     /// <summary>"Boeing 737-800 at Dublin, EIDW: 1,250 nautical miles to EFRO. 3 free. 420 nautical miles from you."</summary>
-    public static string Line(Option o, string typeName, string airportLabel, string destination) =>
+    /// <param name="near">The airport the distances are measured from when it is not where the pilot is (the one in
+    /// From): "At EGNX." and "40 nautical miles from EGNX." Null for the pilot's own airport.</param>
+    public static string Line(Option o, string typeName, string airportLabel, string destination, string? near = null) =>
         (FormattableString.Invariant($"{typeName} at {airportLabel}: {o.TripNm:N0} nautical miles to {destination}. {o.Count} free. ") +
         o.AwayNm switch
         {
-            0 => "You are there.",
-            double nm => FormattableString.Invariant($"{nm:N0} nautical miles from you."),
+            0 => near != null ? $"At {near}." : "You are there.",
+            double nm => FormattableString.Invariant($"{nm:N0} nautical miles from {near ?? "you"}."),
             _ => "",
         }).TrimEnd();
 

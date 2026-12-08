@@ -44,5 +44,8 @@ public class FsaWaysThereTests
             FsaWaysThere.Line(o, "Boeing 737-800", "Dublin, EIDW", "EFRO"));
         Assert.EndsWith("1 free. You are there.", FsaWaysThere.Line(o with { Count = 1, AwayNm = 0 }, "Boeing 737-800", "Dublin, EIDW", "EFRO"));
         Assert.EndsWith("1 free.", FsaWaysThere.Line(o with { Count = 1, AwayNm = null }, "Boeing 737-800", "Dublin, EIDW", "EFRO"));
+        // measured from the airport in From, when that is not where the pilot is
+        Assert.EndsWith("1 free. At EGNX.", FsaWaysThere.Line(o with { Count = 1, AwayNm = 0 }, "Boeing 737-800", "East Midlands, EGNX", "EFRO", "EGNX"));
+        Assert.EndsWith("40 nautical miles from EGNX.", FsaWaysThere.Line(o with { Count = 1, AwayNm = 40 }, "Boeing 737-800", "Birmingham, EGBB", "EFRO", "EGNX"));
     }
 }

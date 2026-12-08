@@ -469,7 +469,7 @@ public sealed partial class FsAirlinesForm
         string lead = $"Added {nr.Number}, {nr.Dep} to {nr.Arr}, to the schedule. ";
         var fresh = await _svc.RoutesAsync(refresh: true);
         var route = fresh?.FirstOrDefault(r => r.Number == nr.Number.ToUpperInvariant() && Same(r.Dep, nr.Dep) && Same(r.Arr, nr.Arr));
-        if (!dlg.BookNow || route == null) { SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Airline schedule in a moment." : "").Trim()); return; }
+        if (!dlg.BookNow || route == null) { SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Find a flight in a moment." : "").Trim()); return; }
         await FlyRouteAsync(route, null, title);
     }
 

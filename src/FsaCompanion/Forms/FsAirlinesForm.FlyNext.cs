@@ -12,7 +12,7 @@ namespace FsaCompanion.Forms;
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
-    private const int WhereNextKind = 2;
+    private const int WhereNextKind = 1;
     private readonly FlowLayoutPanel _flyNextPanel = Section();
     private readonly TextBox _flyNextStatus = StatusBox("Flight suggestions status");
     private readonly ComboBox _flyNextShow = Combo("Show", 180);
@@ -149,7 +149,7 @@ public sealed partial class FsAirlinesForm
             _flyNextLoaded = true;
             if (lines.Count == 0) lines.Add(trainee == true
                 ? "No training flight can be offered right now: no training aircraft is free at a training departure."
-                : "Nothing fits right now. Try another length, or the Airline schedule.");
+                : "Nothing fits right now. Try another length, or Find a flight.");
             _flyNextList.SetLines(lines);
             _flyNextList.AccessibleName = $"Suggestions, {_flyNext.Count}";
             if (_flyNext.Count > 0) _flyNextList.SelectedIndex = 0;
@@ -283,7 +283,7 @@ public sealed partial class FsAirlinesForm
         if (IsDisposed) return;
         _flyNext = options;
         if (lines.Count == 0) lines.Add(weather.Asked == 0
-            ? $"No flight can be offered from {from}{LengthWords()} right now. Try another length, or the Airline schedule."
+            ? $"No flight can be offered from {from}{LengthWords()} right now. Try another length, or Find a flight."
             : $"No destination from {from}{LengthWords()} has {(appeal == WeatherAppeal.Challenging ? "challenging weather that is still flyable" : "clearly calm weather")} right now. The weather was read at {weather.Reports} of them.");
         _flyNextList.SetLines(lines);
         _flyNextList.AccessibleName = $"{(appeal == WeatherAppeal.Challenging ? "Challenging" : "Calm")} weather, {options.Count}";

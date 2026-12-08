@@ -1,6 +1,6 @@
 namespace FsaCompanion.Services;
 
-/// <summary>Which routes the Airline schedule lists are filled from (pure).</summary>
+/// <summary>Which routes Find a flight lists are filled from (pure).</summary>
 public static class FsaScheduleFilter
 {
     /// <summary>

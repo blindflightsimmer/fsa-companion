@@ -11,7 +11,7 @@ namespace FsaCompanion.Forms;
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
-    private const int ChallengesKind = 3;
+    private const int ChallengesKind = 2;
     private readonly FlowLayoutPanel _challengePanel = Section();
     private readonly TextBox _challengeStatus = StatusBox("Challenges status");
     private readonly ComboBox _challengeShow = Combo("Show challenges", 260);
