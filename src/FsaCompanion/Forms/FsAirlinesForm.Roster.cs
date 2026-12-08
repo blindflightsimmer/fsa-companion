@@ -351,11 +351,18 @@ public sealed partial class FsAirlinesForm
         }
         var free = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && !FsaRoster.IsGeneralAviation(a) && a.Condition >= FsaFlyNext.MinCondition).ToList();
         var freeHere = free.Where(a => Same(a.Location, here)).OrderBy(a => _svc.TypeName(a)).ThenBy(a => a.Registration).ToList();
-        var freeAway = free.Where(a => !Same(a.Location, here)).OrderBy(a => Place(a.Location)).ThenBy(a => _svc.TypeName(a)).ToList();
+        // aircraft elsewhere: the nearest to the pilot first (by name of the airport when no distance is known)
+        var rosterDb = _svc.Airports;
+        var rosterPositions = rosterDb == null ? null : await Task.Run(() => rosterDb.AllPositions());
+        if (IsDisposed) return;
+        double? AwayNm(string icao) =>
+            rosterPositions != null && rosterPositions.TryGetValue(here.ToUpperInvariant(), out var me) && rosterPositions.TryGetValue(icao.ToUpperInvariant(), out var p)
+                ? FsaPenaltyGuard.DistanceNm(me.lat, me.lon, p.lat, p.lon) : null;
+        var freeAway = free.Where(a => !Same(a.Location, here)).OrderBy(a => AwayNm(a.Location) ?? double.MaxValue).ThenBy(a => Place(a.Location)).ThenBy(a => _svc.TypeName(a)).ToList();
         var choices = new List<FsaAircraft?> { null };
         var items = new List<string> { freeHere.Count > 0 ? $"Any free aircraft at {Place(here)} ({freeHere.Count})" : $"Any free aircraft at {Place(here)} (none free right now)" };
         foreach (var a in freeHere) { choices.Add(a); items.Add($"{_svc.TypeName(a)}, {a.Registration}, here at {Place(here)}, condition {a.Condition:0} percent"); }
-        foreach (var a in freeAway) { choices.Add(a); items.Add($"{_svc.TypeName(a)}, {a.Registration}, at {Place(a.Location)} (the roster starts there; you are offered a move)"); }
+        foreach (var a in freeAway) { choices.Add(a); items.Add($"{_svc.TypeName(a)}, {a.Registration}, {(AwayNm(a.Location) is double nm ? $"{nm:N0} nautical miles away, " : "")}at {Place(a.Location)} (the roster starts there; you are offered a move)"); }
         var (form, _) = await _svc.RouteFormAsync();   // who may add routes: a website page, kept for the session
         bool canAdd = form != null;
         UpdateRosterUi();

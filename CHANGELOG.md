@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.1 - 8 December 2026
+- Create roster: the aircraft at other airports are now listed nearest you first, each with how far away it is, instead of by airport name.
+
 ## 1.39.0 - 8 December 2026
 - Today's missions, in Flight suggestions under Show: flights worth flying today because of something really happening in the world (a big match, a summit, a launch, relief after a storm), written each day from public news and earthquake reports. Enter on one takes you through the usual steps: the flights or a charter, your move, the aircraft, the booking. A mission with no set departure starts with the aircraft that can fly there. FSA Companion names the day's missions once a day.
 - The usual list in Flight suggestions is now called Regular suggestions.
