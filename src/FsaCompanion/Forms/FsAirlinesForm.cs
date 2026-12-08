@@ -1858,7 +1858,10 @@ public sealed partial class FsAirlinesForm : Form
             _charterTypes.Add(type);
             _charterAircraft.Items.Add($"{a.Registration}, {type}, condition {a.Condition}{FsaAircraftHealth.ListNote(FsaAircraftHealth.Parse(a.Condition))}, fuel {a.Fuel}" + (a.Operator.Length > 0 ? $", {a.Operator}" : ""));
         }
-        int pick = FsaCharterPick.Choose(list, _charterPreselect, previous, _charterPreferIcao ?? _svc.SimAircraftIcao);
+        // a type chosen on the way here (Aircraft that can fly there, a mission, a challenge) comes before the
+        // aircraft that was selected last time; only when none of that type is listed does the last one stand
+        int pick = _charterPreferIcao != null && _charterPreselect == null ? FsaCharterPick.Choose(list, null, null, _charterPreferIcao) : -1;
+        if (pick < 0) pick = FsaCharterPick.Choose(list, _charterPreselect, previous, _charterPreferIcao ?? _svc.SimAircraftIcao);
         _charterAircraft.SelectedIndex = pick;
         _charterPreselect = null;
         _charterPreferIcao = null;

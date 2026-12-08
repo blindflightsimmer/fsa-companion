@@ -28,6 +28,8 @@ public static class FsaWaysThere
             if (position(group.Key.Airport) is not { } at) continue;
             double trip = Nm(at, dest);
             if (!FsaAircraftRange.CanFly(group.Key.Type, trip)) continue;
+            // a light aircraft of a type the table does not know (the general aviation fleet): a short hop only
+            if (FsaAircraftRange.Of(group.Key.Type) == null && FsaRoster.IsGeneralAviation(group.First()) && trip > 500) continue;
             double? away = Same(group.Key.Airport, pilotAt) ? 0 : me is { } m ? Nm(m, at) : null;
             options.Add(new Option(group.Key.Airport, group.First(), group.Count(), trip, away));
         }

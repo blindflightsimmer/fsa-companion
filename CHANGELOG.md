@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.2 - 8 December 2026
+- Light aircraft are no longer offered for flights they could not sensibly make: a Mooney, a Baron or a TBM was listed for a flight of 1,150 nautical miles. Their ranges are now what they fly with people aboard and reserves.
+- A charter booked after choosing an aircraft in Aircraft that can fly there (or for a mission) now starts on an aircraft of that type, not on the one you chartered last time.
+
 ## 1.39.1 - 8 December 2026
 - Create roster: the aircraft at other airports are now listed nearest you first, each with how far away it is, instead of by airport name.
 
