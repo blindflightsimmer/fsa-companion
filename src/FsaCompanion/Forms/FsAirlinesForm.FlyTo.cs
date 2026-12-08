@@ -89,26 +89,10 @@ public sealed partial class FsAirlinesForm
         if (!BookingOpen()) return;
         ApplyTypedAirports();
         if (CheckedAirport(_to, ToIcao(), "to") is not { } arr) return;
-        var db = _svc.Airports;
-        if (db == null) { SayResult("This needs a navigation database, to know how far each aircraft is from the airport."); return; }
-        var fleet = await _svc.FleetListAsync();
-        if (IsDisposed) return;
-        if (fleet == null) { SayResult("The airline's aircraft list could not be read. Try again in a moment."); return; }
-        var positions = await Task.Run(() => db.AllPositions());
-        if (IsDisposed) return;
         string here = _svc.Pilot?.Location ?? "";
         // nearest first to the airport in From (EGNX to EFRO: aircraft at or near EGNX); with From open, to the pilot
         string near = FromIcao() is { } typedFrom && UnknownAirport(typedFrom) == null ? typedFrom : here;
-        string? nearName = Same(near, here) ? null : near.ToUpperInvariant();
-        var options = FsaWaysThere.Aircraft(fleet, icao => positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null, arr, near);
-        if (options.Count == 0) { SayResult($"No free aircraft of the airline has the range to fly to {AirportLabel(arr)} from where it is parked."); return; }
-        FsaWaysThere.Option chosen;
-        using (var pick = new FsaPickDialog($"Aircraft that can fly to {arr}", $"Aircraft, nearest to {nearName ?? "you"} first",
-                   options.Select(o => FsaWaysThere.Line(o, _svc.TypeName(o.Sample), AirportLabel(o.Airport), arr, nearName)).ToList(), "&Fly from there"))
-        {
-            if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
-            chosen = options[pick.ChosenIndex];
-        }
+        if (await PickAircraftToAsync(arr, near, Same(near, here) ? null : near.ToUpperInvariant(), $"Aircraft that can fly to {arr}") is not { } chosen) return;
         _from.Text = chosen.Airport.ToUpperInvariant();
         ApplyTypedAirports();
         using var chain = BeginChain();
@@ -116,6 +100,37 @@ public sealed partial class FsAirlinesForm
         if (IsDisposed) return;
         NoteBookedFromPage(chosen.Airport, arr);
         UpdateAddFlightButtons();
+    }
+
+    /// <summary>The pick itself: the airline's free aircraft that can fly to <paramref name="arr"/>, nearest
+    /// <paramref name="near"/> first. Null (and said why) when there is none, or the pilot cancelled.</summary>
+    private async Task<FsaWaysThere.Option?> PickAircraftToAsync(string arr, string near, string? nearName, string title)
+    {
+        var db = _svc.Airports;
+        if (db == null) { SayResult("This needs a navigation database, to know how far each aircraft is from the airport."); return null; }
+        var fleet = await _svc.FleetListAsync();
+        if (IsDisposed) return null;
+        if (fleet == null) { SayResult("The airline's aircraft list could not be read. Try again in a moment."); return null; }
+        var positions = await Task.Run(() => db.AllPositions());
+        if (IsDisposed || positions == null) return null;
+        // the Sort button turns the list round: nearest the pilot (or the airport in From), or nearest the destination
+        bool byDestination = false;
+        string stepTitle = Step(title);
+        string? note = TakeNote();
+        while (true)
+        {
+            string sortNear = byDestination ? arr : near;
+            string? sortName = byDestination ? arr.ToUpperInvariant() : nearName;
+            var options = FsaWaysThere.Aircraft(fleet, icao => positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null, arr, sortNear);
+            if (options.Count == 0) { SayResult($"No free aircraft of the airline has the range to fly to {AirportLabel(arr)} from where it is parked."); return null; }
+            using var pick = new FsaPickDialog(stepTitle, $"Aircraft, nearest to {(byDestination ? "the destination" : nearName ?? "you")} first",
+                options.Select(o => FsaWaysThere.Line(o, _svc.TypeName(o.Sample), AirportLabel(o.Airport), arr, sortName)).ToList(), "&Fly from there",
+                extra: new[] { (byDestination ? $"&Sort: nearest {nearName ?? "me"} first" : "&Sort: nearest the destination first", DialogResult.Retry) }, note: note);
+            var result = pick.ShowDialog(this);
+            if (IsDisposed) return null;
+            if (result == DialogResult.Retry) { byDestination = !byDestination; note = null; continue; }
+            return result == DialogResult.OK && pick.ChosenIndex >= 0 ? options[pick.ChosenIndex] : null;
+        }
     }
 
     /// <summary>A scheduled flight booked from this page takes its schedule route and times from the first SimBrief

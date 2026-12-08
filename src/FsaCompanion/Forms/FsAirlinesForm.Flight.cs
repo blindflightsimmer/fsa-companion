@@ -206,6 +206,12 @@ public sealed partial class FsAirlinesForm
         // in the air the In flight list leads and carries the booking's facts; the briefing folds into a button
         _bookedHeading.Visible = _flightList.Visible = _briefingHeading.Visible = _briefingList.Visible = !underWay;
         _detailsButton.Visible = underWay;
+        if (_shareButton != null)
+        {
+            _shareButton.Visible = underWay;
+            string t = _svc.Sharing ? "Sharing this flight" : "Share flight";
+            if (_shareButton.Text != t) _shareButton.Text = t;
+        }
         if (!flying && _inFlightView) SetInFlightView(false);   // the flight ended: the client's page shows in full again
         _bookPanel.Visible = !_hasFlight;
         _debriefPanel.Visible = !_hasFlight && _debriefShown;
@@ -659,6 +665,7 @@ public sealed partial class FsAirlinesForm
             // new airports and countries, types, career milestones and anniversaries, from the pilot's whole FS Airlines record
             _personalNews = FsaPassport.FlightNews(myFlights, mine, FsaChallenges.CountryForCount,
                 icao => FsAirlinesService.AirportName(_svc.Airports, icao), FsaLiveTracker.ShortTypeName);
+            _trendNews = FsaTrends.News(myFlights, mine);
             if (completed.Count > 0) Log.Info("challenges", $"completed by {mine.Number}: {string.Join(", ", completed.Select(c => c.Id))}");
             var state = CompetitionState.Load();
             (state.SnapshotWeek, state.BehindMe) = FsaCompetition.Snapshot(all, _svc.Pilot.PilotId, now);
@@ -677,6 +684,8 @@ public sealed partial class FsAirlinesForm
     private List<string> _competitionNews = new();
     private List<string> _challengeNews = new();
     private List<string> _personalNews = new();
+    /// <summary>A material change in the pilot's landings or ratings (FsaTrends), for the debrief; usually empty.</summary>
+    private List<string> _trendNews = new();
 
     /// <summary>
     /// After a filed report: the flight debrief (FlightDebrief, from FSA Companion's own recording, the runway landed
@@ -710,6 +719,8 @@ public sealed partial class FsAirlinesForm
         _challengeNews = new();
         var personalNews = _personalNews;
         _personalNews = new();
+        var trendNews = _trendNews;
+        _trendNews = new();
         try
         {
             var mine = _airlineFlights?.FirstOrDefault(f => f.Id == last.Id);
@@ -757,6 +768,7 @@ public sealed partial class FsAirlinesForm
                     offerTraining = true;
                 }
             }
+            if (trendNews.Count > 0) sections.Insert(Math.Min(1, sections.Count), new DebriefSection("How your flying is changing", trendNews));
             if (personalNews.Count > 0) sections.Insert(Math.Min(1, sections.Count), new DebriefSection("Your milestones", personalNews));
             if (challengeNews.Count > 0) sections.Insert(Math.Min(1, sections.Count), new DebriefSection("Challenge complete", challengeNews));
             if (compNews.Count > 0 && Settings.SpeakCompetitionNews) sections.Add(new DebriefSection("Friendly competition", compNews));

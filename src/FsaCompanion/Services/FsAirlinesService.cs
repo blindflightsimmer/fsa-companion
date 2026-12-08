@@ -1019,6 +1019,7 @@ public sealed partial class FsAirlinesService : IDisposable
         StepUpsetGuard(d, moved);
         _lastFrameUtc = DateTime.UtcNow;
         if (Recorder.Recording) Recorder.Add(FlightSample.From(d, _lastFrameUtc));
+        StepShare(d);
         if (Enabled && Guard.FlightActive && Booked is { } booked)
         {
             if (Guard.Departure != null) SyncGuardArrival(booked);   // once the guard has this flight's airports

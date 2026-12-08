@@ -67,13 +67,58 @@ public sealed partial class FsAirlinesForm
     private readonly Label _rosterBookText = new() { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 6) };
     private bool RosterShown => _bookKind.SelectedIndex == RosterKind;
 
+    private string? _journeyTo;
+
+    /// <summary>
+    /// Plan a journey: the scheduled flights from where the pilot is to the airport they type, one connecting to the
+    /// next (FsaJourney); Fly the first flight goes through the usual steps for it. The destination is remembered
+    /// while FSA Companion runs, so after each flight the same button gives the rest of the journey.
+    /// </summary>
+    private async Task PlanJourneyAsync()
+    {
+        if (!BookingOpen()) return;
+        string here = _svc.Pilot?.Location ?? "";
+        if (here.Length == 0) { SayResult("Where you are is not known yet. Try again in a moment."); return; }
+        var routes = await _svc.RoutesAsync();
+        if (IsDisposed) return;
+        if (routes == null) { SayResult("The airline's schedule could not be read. Try again in a moment."); return; }
+        var db = _svc.Airports;
+        var positions = db == null ? null : await Task.Run(() => db.AllPositions());
+        if (IsDisposed) return;
+        var dist = FsaRoster.Distances(icao => positions != null && positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null);
+        (List<FsaJourney.Leg>, List<string>) Find(string to)
+        {
+            if (UnknownAirport(to) is { } unknown) return (new(), new List<string> { unknown });
+            if (Same(to, here)) return (new(), new List<string> { $"You are already at {AirportLabel(here)}." });
+            var legs = FsaJourney.Find(routes, here, to, dist);
+            return legs.Count > 0 ? (legs, FsaJourney.Lines(legs, AirportLabel))
+                : (legs, new List<string> { $"No chain of up to {FsaJourney.MaxFlights} scheduled flights goes from {AirportLabel(here)} to {AirportLabel(to)}.", "Find a flight can book a charter there, or show the aircraft that can fly there." });
+        }
+        FsaJourney.Leg first; int count; string dest;
+        using (var dlg = new FsaJourneyDialog(AirportLabel(here), _journeyTo, Find))
+        {
+            if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Journey.Count == 0) return;
+            first = dlg.Journey[0]; count = dlg.Journey.Count; dest = dlg.Destination;
+        }
+        _journeyTo = dest;
+        using var chain = BeginChain();
+        if (count > 1) NoteForNextDialog($"Journey to {AirportLabel(dest)}: flight 1 of {count}. After it, Plan a journey gives the rest.");
+        await FlyBetweenAsync(first.Dep, first.Arr, count > 1 ? $"Journey to {dest}, flight 1 of {count}" : $"Journey to {dest}");
+    }
+
     /// <summary>"Roster" in How do you want to book: what a roster is, and Create roster.</summary>
     private void BuildRosterBookPanel(FlowLayoutPanel tabCol)
     {
         _rosterBookPanel.Controls.Add(Heading("Roster"));
         _rosterBookPanel.Controls.Add(_rosterBookText);
-        _rosterBookPanel.Controls.Add(_rosterCreate);
+        var rosterButtons = Row();
+        rosterButtons.Controls.Add(_rosterCreate);
+        var journey = new Button { Text = "Plan a &journey", AutoSize = true,
+            AccessibleDescription = "Finds the scheduled flights that take you to an airport, one connecting to the next, and books the first." };
+        rosterButtons.Controls.Add(journey);
+        _rosterBookPanel.Controls.Add(rosterButtons);
         _rosterCreate.Click += async (_, _) => await SafelyAsync(CreateRosterAsync);
+        journey.Click += async (_, _) => await SafelyAsync(PlanJourneyAsync);
         tabCol.Controls.Add(_rosterBookPanel);
         UpdateRosterBookText();
     }

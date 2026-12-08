@@ -711,6 +711,51 @@ public sealed partial class FsAirlinesForm : Form
         AccessibleDescription = "Opens the FS Airlines briefing in a window: fuel, passengers, weights, and the destination's frequencies and runways.",
     };
     private FsaBriefing? _briefing;
+    private Button? _shareButton;
+
+    /// <summary>
+    /// Share flight (while flying): the first press starts sharing and copies the pilot's link; later presses offer
+    /// the link again or stop the sharing.
+    /// </summary>
+    private async Task ShareFlightAsync()
+    {
+        if (!_svc.Sharing)
+        {
+            var (link, problem) = await _svc.StartSharingAsync();
+            if (IsDisposed) return;
+            if (link == null) { SayResult(problem ?? "The flight could not be shared."); return; }
+            CopyShareLink(link);
+            if (_shareButton != null) _shareButton.Text = "Sharing this flight";
+            SayResult("This flight is now shared, and the link is copied: paste it into a message to a friend. The page shows where you are in text and on a map, until the flight ends. Press the button again to copy the link or to stop.");
+            return;
+        }
+        var copy = new TaskDialogButton("Copy the link again");
+        var open = new TaskDialogButton("Open the page");
+        var stop = new TaskDialogButton("Stop sharing");
+        var page = new TaskDialogPage
+        {
+            Caption = "Share flight", Heading = "This flight is being shared",
+            Text = $"Your link: {_svc.ShareLink}\n\nIt shows this flight until it ends. Your name is not on the page.",
+            Buttons = { copy, open, stop, TaskDialogButton.Close }, DefaultButton = copy, AllowCancel = true,
+        };
+        var chosen = TaskDialog.ShowDialog(this, page);
+        if (IsDisposed) return;
+        if (chosen == copy && _svc.ShareLink is { } l) { CopyShareLink(l); SayResult("Link copied."); }
+        else if (chosen == open && _svc.ShareLink is { } u)
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u) { UseShellExecute = true }); } catch (Exception ex) { Log.Info("share", ex.Message); }
+        else if (chosen == stop)
+        {
+            await _svc.StopSharingAsync();
+            if (IsDisposed) return;
+            if (_shareButton != null) _shareButton.Text = "Share flight";
+            SayResult("Sharing stopped. The page says so.");
+        }
+    }
+
+    private static void CopyShareLink(string link)
+    {
+        try { Clipboard.SetText(link); } catch (System.Runtime.InteropServices.ExternalException) { }
+    }
 
     /// <summary>The booked (or flying) flight: its details, the ready list, the briefing and its buttons.</summary>
     private void BuildBookedPanel(FlowLayoutPanel col)
@@ -725,6 +770,9 @@ public sealed partial class FsAirlinesForm : Form
         Button B(string t, Func<Task> a) { var b = new Button { Text = t, AutoSize = true }; b.Click += async (_, _) => await a(); return b; }
         buttons.Controls.Add(_detailsButton);
         _detailsButton.Click += (_, _) => ShowDetails();
+        buttons.Controls.Add(_shareButton = B("Share flight", ShareFlightAsync));
+        _shareButton.Visible = false;
+        _shareButton.AccessibleDescription = "Gives you a link to a web page that shows this flight live, in text and on a map, to whoever you send it to. It shows only this flight, until it ends.";
         buttons.Controls.Add(B("Say flight su&mmary", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
         buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
@@ -1260,6 +1308,7 @@ public sealed partial class FsAirlinesForm : Form
         // where the pilot is fills in From: filled again once they have moved on (after a flight, or a move)
         // (FS Airlines' list of what can be booked now is for the airport the pilot is at, so it is read again)
         else if (!Same(_svc.Pilot?.Location ?? "", _fromFilledFor)) await LoadRoutesAsync();
+        _ = SayMissionsOnceAsync();
     }
 
     /// <summary>Opens the Flight tab's booking on one way of booking without the automatic load, for a caller that

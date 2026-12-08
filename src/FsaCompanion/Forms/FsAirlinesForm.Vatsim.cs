@@ -395,6 +395,7 @@ public sealed partial class FsAirlinesForm
         // a charter starts with no limits, unless a plan made for this flight gives them
         _limitPax.Checked = _limitCargo.Checked = false;
         ApplyPlanLimitsToCharter(plan);
+        if (_missionFreight) { _limitPax.Checked = true; _limitPaxValue.Value = 0; }   // a cargo mission: no passengers
         _charterPreselect = arrivedId ?? preselectId;
         if (preferIcao != null) _charterPreferIcao = preferIcao;   // a challenge that needs a type: the list starts on it
         await CharterAircraftAndBookAsync(at, dest, title);

@@ -79,6 +79,8 @@ public sealed class NavDatabase : IAirportDataProvider
     public static readonly IReadOnlyDictionary<string, string> FormerCodes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["OKBK"] = "OKKK",   // Kuwait International
+        ["UTSS"] = "UZSS",   // Samarkand International
+        ["KPBI"] = "KDJT",   // Palm Beach International: KDJT in the simulator's current data (found 2026-12-08)
     };
 
     private Dictionary<string, (double lat, double lon)>? _positions;

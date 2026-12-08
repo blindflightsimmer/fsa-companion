@@ -24,14 +24,18 @@ public sealed partial class FsAirlinesForm
     /// <summary>What the list shows now (real-world routes or suggestions): Fly this one books from that, never from
     /// the other kind's list a slow load has not replaced yet.</summary>
     private bool _flyNextListIsRealWorld;
-    private bool RealWorldMode => _flyNextShow.SelectedIndex == 1;
+    private bool RealWorldMode => _flyNextShow.SelectedIndex == 2;
+    /// <summary>Show: Today's missions. The list then holds every mission and nothing else.</summary>
+    private bool MissionsMode => _flyNextShow.SelectedIndex == 1;
     /// <summary>Show: Challenging weather or Calm weather. The list then holds only flights to such destinations.</summary>
-    private WeatherAppeal WeatherMode => _flyNextShow.SelectedIndex switch { 2 => WeatherAppeal.Challenging, 3 => WeatherAppeal.Calm, _ => WeatherAppeal.Neither };
+    private WeatherAppeal WeatherMode => _flyNextShow.SelectedIndex switch { 3 => WeatherAppeal.Challenging, 4 => WeatherAppeal.Calm, _ => WeatherAppeal.Neither };
     /// <summary>How long the mixed list waits for the weather before it is shown without it (the answer, when it
     /// comes, is kept for the next look).</summary>
     private static readonly TimeSpan FlyNextWeatherWait = TimeSpan.FromSeconds(4);
     private const int FlyNextWeatherBatch = 35;
     private bool _flyNextLoaded, _flyNextBusy, _flyNextAgain;
+    /// <summary>Today's missions, when the list shows them (Show, Today's missions).</summary>
+    private List<FsaMission> _missionsShown = new();
 
     private bool FlyNextShown => _bookKind.SelectedIndex == WhereNextKind;
 
@@ -59,7 +63,7 @@ public sealed partial class FsAirlinesForm
         _flyNextLength.Items.AddRange(new object[] { "Any length", "Up to 2 hours", "2 to 5 hours", "Over 5 hours" });
         _flyNextLength.SelectedIndex = 0;
         _flyNextLength.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
-        _flyNextShow.Items.AddRange(new object[] { "All suggestions", "Real-world routes", "Challenging weather", "Calm weather" });
+        _flyNextShow.Items.AddRange(new object[] { "Regular suggestions", "Today's missions", "Real-world routes", "Challenging weather", "Calm weather" });
         _flyNextShow.SelectedIndex = 0;
         _flyNextShow.SelectedIndexChanged += async (_, _) => { if (_flyNextLoaded) await LoadFlyNextAsync(); };
         _flyNextList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await FlySelectedSuggestionAsync(); } };
@@ -144,21 +148,42 @@ public sealed partial class FsAirlinesForm
                 return (opts, opts.Select(o => FsaFlyNext.Describe(o, icao => db?.GetAirport(icao)?.Name ?? icao)).ToList());
             });
             if (IsDisposed) return;
+            // today's missions first (not while training, and only to airports the navigation database knows)
+            var allMissions = trainee == true ? new List<FsaMission>()
+                : (await _svc.MissionsAsync()).Where(m => db == null || (db.GetAirport(m.To) != null && (m.From.Length == 0 || db.GetAirport(m.From) != null))).ToList();
+            if (IsDisposed) return;
+            if (MissionsMode)
+            {
+                // every mission and nothing else
+                _missionsShown = allMissions;
+                _flyNext = new List<FlyNextOption>();
+                _flyNextListIsRealWorld = false;
+                _flyNextLoaded = true;
+                _flyNextList.SetLines(allMissions.Count > 0 ? allMissions.Select(m => FsaMissions.Line(m, AirportLabel)).ToList()
+                    : new List<string> { trainee == true ? "Missions come after training: fly the training flights first (Show, Regular suggestions)." : "No missions today. New ones are written each day." });
+                _flyNextList.AccessibleName = $"Today's missions, {allMissions.Count}";
+                _flyNextList.SelectedIndex = 0;
+                _flyNextStatus.Text = allMissions.Count == 0 ? "No missions today."
+                    : $"{allMissions.Count} mission{(allMissions.Count == 1 ? "" : "s")} today. Pick one and press Fly this one, or Enter: you choose the flight or a charter, then book as usual.";
+                return;
+            }
+            // the missions have their own list (Show, Today's missions); this one only says how many there are
+            _missionsShown = new List<FsaMission>();
             _flyNext = options;
             _flyNextListIsRealWorld = false;
             _flyNextLoaded = true;
-            if (lines.Count == 0) lines.Add(trainee == true
+            if (options.Count == 0) lines.Add(trainee == true
                 ? "No training flight can be offered right now: no training aircraft is free at a training departure."
                 : "Nothing fits right now. Try another length, or Find a flight.");
             _flyNextList.SetLines(lines);
             _flyNextList.AccessibleName = $"Suggestions, {_flyNext.Count}";
-            if (_flyNext.Count > 0) _flyNextList.SelectedIndex = 0;
+            if (lines.Count > 0) _flyNextList.SelectedIndex = 0;
             int away = _flyNext.Count(o => o.NeedsMove);
-            _flyNextStatus.Text = _flyNext.Count == 0
+            _flyNextStatus.Text = (allMissions.Count > 0 ? $"{allMissions.Count} mission{(allMissions.Count == 1 ? "" : "s")} today: choose Today's missions in Show. " : "") + (_flyNext.Count == 0
                 ? $"No suggestions from {FsAirlinesService.AirportName(db, here)} {LengthWords()}."
                 : $"{_flyNext.Count} suggestions from {FsAirlinesService.AirportName(db, here)}{LengthWords()}" +
                   (away > 0 ? $", {away} of them from another airport, after a move" : "") +
-                  ". Pick one and press Fly this one, or Enter.";
+                  ". Pick one and press Fly this one, or Enter.");
         }
         catch (Exception ex)
         {
@@ -183,7 +208,7 @@ public sealed partial class FsAirlinesForm
         {
             _realWorldShown = new();
             _flyNextListIsRealWorld = true;
-            _flyNextList.SetLines(new[] { "Real-world routes come after training: fly the training flights first (Show: All suggestions)." });
+            _flyNextList.SetLines(new[] { "Real-world routes come after training: fly the training flights first (Show: Regular suggestions)." });
             _flyNextStatus.Text = "In training: training flights first.";
             return;
         }
@@ -265,7 +290,7 @@ public sealed partial class FsAirlinesForm
         _flyNextList.AccessibleName = $"{(appeal == WeatherAppeal.Challenging ? "Challenging" : "Calm")} weather, 0";
         if (training)
         {
-            _flyNextList.SetLines(new[] { "Weather suggestions come after training: fly the training flights first (Show: All suggestions)." });
+            _flyNextList.SetLines(new[] { "Weather suggestions come after training: fly the training flights first (Show: Regular suggestions)." });
             _flyNextStatus.Text = "In training: training flights first.";
             return;
         }
@@ -293,6 +318,57 @@ public sealed partial class FsAirlinesForm
               ". Pick one and press Fly this one, or Enter.";
     }
 
+    /// <summary>
+    /// A mission, through the usual steps. With a departure (the event says where people come from): the flights
+    /// between the two airports, with a charter and (for managers) a new schedule route beside them, after the move
+    /// there. Without one: the airline's aircraft that can fly to the destination, nearest the pilot first; the one
+    /// chosen gives the departure, and the same steps follow. A cargo mission's charter carries no passengers.
+    /// </summary>
+    private async Task FlyMissionAsync(FsaMission m)
+    {
+        if (!BookingOpen()) return;
+        using var chain = BeginChain();
+        string title = "Mission: " + m.Title;
+        string? from = m.From.Length > 0 ? m.From : null;
+        string? preferIcao = null;
+        if (from == null)
+        {
+            NoteForNextDialog($"{m.Why} {m.Task} You can fly this from any airport. These are the airline's aircraft that can reach {AirportLabel(m.To)}, nearest you first; the Sort button puts those nearest the destination first. The aircraft you choose sets where you leave from.");
+            if (_svc.Airports == null) from = null;   // no navigation database: the flights into the airport, and a charter from here
+            else
+            {
+                if (await PickAircraftToAsync(m.To, _svc.Pilot?.Location ?? "", null, title) is not { } chosen) return;
+                from = chosen.Airport;
+                preferIcao = chosen.Sample.Icao;
+            }
+        }
+        else NoteForNextDialog($"{m.Why} {m.Task}");
+        if (m.Cargo) NoteForNextDialog("This is a cargo mission: book a charter and it carries cargo only.");
+        _missionFreight = m.Cargo;
+        try { await FlyBetweenAsync(from, m.To, title, preferIcao: preferIcao); }
+        finally { _missionFreight = false; }
+        if (!IsDisposed && _svc.Booked is { } b && Same(b.Arr, m.To)) Log.Info("missions", $"booked mission {m.Id} {b.Dep}-{b.Arr}");
+    }
+
+    /// <summary>A charter booked now is for a cargo mission: it starts with passengers limited to none.</summary>
+    private bool _missionFreight;
+
+    /// <summary>Once a day, when there are missions: they are named, queued behind whatever is being read.</summary>
+    private async Task SayMissionsOnceAsync()
+    {
+        try
+        {
+            if (_missionsSaidThisSession || _hasFlight) return;
+            var missions = await _svc.MissionsAsync();
+            if (IsDisposed || missions.Count == 0) return;
+            _missionsSaidThisSession = true;
+            if (FsAirlinesService.MissionsNotSaidToday(missions[0].Id)) _announcer.AnnounceWithQueue(FsaMissions.Today(missions));
+        }
+        catch (Exception ex) { Log.Info("missions", ex.Message); }
+    }
+
+    private bool _missionsSaidThisSession;
+
     private string LengthWords() => _flyNextLength.SelectedIndex switch
     {
         1 => ", up to 2 hours",
@@ -314,6 +390,11 @@ public sealed partial class FsAirlinesForm
             // the closest type to what really flies it: the aircraft here, else the type seen most (for a move)
             if (await FlyRouteAsync(rw.Route, rw.Aircraft, "Real-world route", preferIcao: rw.Aircraft?.Icao ?? FsaRealWorldRoutes.TopType(rw.Real)))
                 Log.Info("flynext", $"booked real-world {rw.Route.Number} {rw.Route.Dep}-{rw.Route.Arr} ({rw.Real.Flights} flights)");
+            return;
+        }
+        if (MissionsMode)
+        {
+            if (i >= 0 && i < _missionsShown.Count) await SafelyAsync(() => FlyMissionAsync(_missionsShown[i]));
             return;
         }
         if (i < 0 || i >= _flyNext.Count) return;

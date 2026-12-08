@@ -7,3 +7,5 @@ publish/
 TestResults/
 *.zip
 fsa_api_key.txt
+
+.wrangler/

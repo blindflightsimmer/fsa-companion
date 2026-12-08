@@ -1,0 +1,9 @@
+name = "fsa-share"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fsa-share"
+database_id = "e6f878f7-3b3f-4729-a8b7-10c06f4f61b5"

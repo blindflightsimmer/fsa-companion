@@ -2,6 +2,17 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.0 - 8 December 2026
+- Today's missions, in Flight suggestions under Show: flights worth flying today because of something really happening in the world (a big match, a summit, a launch, relief after a storm), written each day from public news and earthquake reports. Enter on one takes you through the usual steps: the flights or a charter, your move, the aircraft, the booking. A mission with no set departure starts with the aircraft that can fly there. FSA Companion names the day's missions once a day.
+- The usual list in Flight suggestions is now called Regular suggestions.
+- The list of aircraft that can fly to an airport has a Sort button: nearest you first, or nearest the destination first.
+- Share flight, on the Flight tab while flying: a link to a web page that shows your flight live to whoever you send it to, in words for screen readers and on a moving map that zooms in to the airport for the landing and the taxi. It shows only the flight you are sharing, never your name, and ends with the flight.
+- The debrief says when your flying has really changed: landings getting softer or firmer, ratings improving or slipping, over your last five flights against the five before. Said once, not every flight.
+- Plan a journey, on the Roster page: type where you want to end up and it lists the scheduled flights that get you there, one connecting to the next, and books the first.
+
+## 1.38.2 - 8 December 2026
+- Flights to and from Samarkand (UTSS in the schedule, UZSS in the simulator) and Palm Beach (KPBI in the schedule, KDJT in the simulator) now have their airport name, distance and flight time.
+
 ## 1.38.1 - 8 December 2026
 - Find a flight: your recent SimBrief plan's destination is still filled in when FS Airlines had not yet said where you are the first time the page loaded.
 
