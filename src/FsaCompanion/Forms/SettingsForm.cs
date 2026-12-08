@@ -35,7 +35,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _debrief = new() { Text = "After a report is filed, open the flight debrief: approach, landing, the flight, race the clock and money, with Share my flight", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly ComboBox _weightUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Weights" };
     private readonly ComboBox _distanceUnit = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Runway lengths and distances" };
-    private readonly CheckBox _scheduleRoutes = new() { Text = "When I book a scheduled flight from my SimBrief plan, update that flight's route and times in the airline schedule from the plan (only if your account may edit the schedule)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
+    private readonly CheckBox _scheduleRoutes = new() { Text = "When I book a scheduled flight with Fly to an airport, update that flight's route and times in the airline schedule from my SimBrief plan (only if your account may edit the schedule)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly TextBox _navPath = new() { Width = 420, AccessibleName = "Navigation database file (blank to find it automatically)" };
     private readonly Button _browse = new() { Text = "&Browse...", AutoSize = true };
     private readonly TextBox _navStatus = new() { Width = 520, ReadOnly = true, AccessibleName = "Navigation database status" };

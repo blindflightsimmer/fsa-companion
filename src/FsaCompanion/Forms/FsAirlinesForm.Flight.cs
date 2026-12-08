@@ -24,7 +24,6 @@ public sealed partial class FsAirlinesForm
     private readonly FlowLayoutPanel _bookPanel = Section();
     private readonly FlowLayoutPanel _bookedPanel = Section();
     private readonly FlowLayoutPanel _clientPanel = Section();
-    private readonly FlowLayoutPanel _simbriefPanel = Section();
     private readonly System.Windows.Forms.Timer _flightRefreshTimer = new() { Interval = 2000 };
 
     private bool _hasFlight;
@@ -400,10 +399,10 @@ public sealed partial class FsAirlinesForm
     }
 
     // =====================================================================
-    // a trip to book: from the SimBrief plan, or the way back after a flight
+    // a trip to book: the way back after a flight
     // =====================================================================
 
-    /// <summary>The three ways to book one trip, shared by the SimBrief plan and the trip back.</summary>
+    /// <summary>The three ways to book one trip: the trip back after a flight.</summary>
     private sealed class TripActions
     {
         public readonly Button Book = new() { AutoSize = true };
@@ -482,8 +481,7 @@ public sealed partial class FsAirlinesForm
         // an aircraft at the departure is settled before the pilot's move is paid for
         var (ready, there) = await PrepareDepartureAsync(route, null, $"{route.Number} departs {route.Dep}.");
         if (!ready) return;
-        if (await BookRouteAsync(route, there?.Icao ?? trip.AircraftIcao, there?.Id ?? t.AircraftId) && !t.IsReturn)
-            _ = _svc.UpdateScheduleRouteAsync(route, trip);   // the schedule's route and times from the plan, in the background
+        await BookRouteAsync(route, there?.Icao ?? trip.AircraftIcao, there?.Id ?? t.AircraftId);
     }
 
     /// <summary>Fills in the charter form from the trip (destination, the plan's loads as limits, its aircraft type),
@@ -543,7 +541,7 @@ public sealed partial class FsAirlinesForm
         {
             // someone added it since the page was read: the page now offers to book it instead
             string text = await UpdateTripActionsAsync(t, trip);
-            if (t.IsReturn) _returnStatus.Text = text; else _sbStatus.Text = text;
+            _returnStatus.Text = text;
             if (!t.Add.Visible) t.Book.Focus();
             SayResult($"The airline already flies {trip.Origin} to {trip.Destination} as {already[0].Number}. Book that instead.");
             return;
@@ -559,8 +557,7 @@ public sealed partial class FsAirlinesForm
         if (!dlg.BookNow || route == null)
         {
             SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Airline schedule in a moment." : "").Trim());
-            if (t.IsReturn) _returnStatus.Text = await UpdateTripActionsAsync(t, trip);
-            else _sbStatus.Text = await UpdateTripActionsAsync(t, trip);
+            _returnStatus.Text = await UpdateTripActionsAsync(t, trip);
             return;
         }
         var (ready, there) = await PrepareDepartureAsync(route, null, lead + $"{route.Number} departs {route.Dep}.");
@@ -568,103 +565,7 @@ public sealed partial class FsAirlinesForm
         await BookRouteAsync(route, there?.Icao ?? trip.AircraftIcao, there?.Id ?? t.AircraftId, lead);
     }
 
-    // =====================================================================
-    // My SimBrief plan
-    // =====================================================================
-
-    private readonly TextBox _sbStatus = StatusBox("SimBrief plan status");
-    private readonly DisplayListBox _sbList = List("SimBrief plan", 170);
-    private SimBriefPlan? _plan;
-    private TripActions _planActions = null!;
-
-    private void BuildSimBriefPanel(FlowLayoutPanel col)
-    {
-        _planActions = NewTripActions(isReturn: false);
-        _planActions.Fresh = FreshPlanAsync;
-        col.Controls.Add(Heading("Status"));
-        col.Controls.Add(_sbStatus);
-        col.Controls.Add(Heading("Your latest SimBrief plan"));
-        col.Controls.Add(_sbList);
-        var row = Row();
-        row.Controls.Add(_planActions.Book);
-        row.Controls.Add(_planActions.Charter);
-        row.Controls.Add(_planActions.Add);
-        row.Controls.Add(_addFlightSimBrief);
-        var reload = new Button { Text = "Read plan a&gain", AutoSize = true };
-        reload.Click += async (_, _) => await LoadSimBriefAsync(speak: true);
-        row.Controls.Add(reload);
-        col.Controls.Add(row);
-        HideTripButtons(_planActions);
-    }
-
     private static void HideTripButtons(TripActions t) { t.Book.Visible = t.Charter.Visible = t.Add.Visible = false; }
-
-    /// <param name="speak">True when the pilot asked (Read plan again, F5): the result is spoken.</param>
-    private async Task LoadSimBriefAsync(bool speak = false)
-    {
-        _sbStatus.Text = "Reading your latest SimBrief plan...";
-        var (plan, error) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
-        if (IsDisposed) return;
-        if (plan == null)
-        {
-            _plan = null;
-            _sbStatus.Text = (error ?? "No SimBrief plan") + ".";
-            _sbList.SetLines(Array.Empty<string>());
-            HideTripButtons(_planActions);
-            if (speak) SayResult(_sbStatus.Text);
-            return;
-        }
-        await ShowPlanAsync(plan);
-        if (speak) SayResult(_sbStatus.Text);
-    }
-
-    private async Task ShowPlanAsync(SimBriefPlan plan)
-    {
-        Control? focused = DeepFocused();
-        _plan = plan;
-        var db = _svc.Airports;
-        var lines = new List<string>
-        {
-            $"{(plan.Callsign.Length > 0 ? plan.Callsign + ", " : "")}{FsAirlinesService.AirportName(db, plan.Origin)} to {FsAirlinesService.AirportName(db, plan.Destination)}",
-            $"Aircraft {AircraftTypes.Name(plan.AircraftIcao)}" + (plan.Registration.Length > 0 ? $", {plan.Registration}" : ""),
-        };
-        if (plan.DepTimeUtc >= 0)
-            lines.Add($"Departs {Hhmm(plan.DepTimeUtc)} UTC, arrives {Hhmm(plan.ArrTimeUtc)} UTC, block time {Duration(plan.BlockMinutes)}");
-        if (plan.DistanceNm > 0)
-            lines.Add(FormattableString.Invariant($"Distance {plan.DistanceNm:N0} nautical miles") +
-                      (plan.CruiseAltitudeFt > 0 ? FormattableString.Invariant($", cruise at flight level {plan.CruiseAltitudeFt / 100:000}") : ""));
-        lines.Add(FormattableString.Invariant($"Passengers {plan.Passengers}") + (plan.BaggageKg > 0 ? $", their bags {FsaWeight.Text(plan.BaggageKg)}" : "") +
-                  $", freight {FsaWeight.Text(plan.CargoKg)}");
-        if (plan.Route.Length > 0) lines.Add("Route: " + plan.Route);
-        if (plan.GeneratedUtc is { } g) lines.Add("Planned " + Ago(DateTime.UtcNow - g));
-        _sbList.SetLines(lines);
-        _sbList.AccessibleName = $"SimBrief plan, {plan.Origin} to {plan.Destination}";
-        if (_svc.HasLogin && _svc.Pilot == null) await _svc.EnsureLoginAsync();
-        _sbStatus.Text = await UpdateTripActionsAsync(_planActions, plan);
-        UpdateAddFlightButtons();
-        if (focused is { Visible: false } && _tabs.SelectedIndex == FlightTab) _sbStatus.Focus();
-    }
-
-    /// <summary>
-    /// The plan, fetched again for an action: the pilot may have made a new one since the page was read. A plan for
-    /// another route updates the page and stops (the buttons were about the old one); otherwise the action goes on
-    /// with the fresh times and loads.
-    /// </summary>
-    private async Task<SimBriefPlan?> FreshPlanAsync()
-    {
-        var old = _plan;
-        var (plan, error) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
-        if (IsDisposed) return null;
-        if (plan == null) { SayResult((error ?? "Your SimBrief plan could not be read") + "."); return null; }
-        bool sameRoute = old != null && Same(old.Origin, plan.Origin) && Same(old.Destination, plan.Destination);
-        await ShowPlanAsync(plan);
-        if (!sameRoute)
-        {
-            SayResult($"Your SimBrief plan has changed: it is now {plan.Origin} to {plan.Destination}. Check the choices and press again.");
-            return null;
-        }
-        return plan;
-    }
 
     private static string Ago(TimeSpan t) => t.TotalMinutes < 2 ? "just now"
         : t.TotalHours < 1 ? $"{(int)t.TotalMinutes} minutes ago"

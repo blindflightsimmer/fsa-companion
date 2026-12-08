@@ -87,7 +87,7 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(_user);
         flow.Controls.Add(L("FS Airlines password:"));
         flow.Controls.Add(_password);
-        flow.Controls.Add(L("SimBrief username (to book from your latest SimBrief plan):"));
+        flow.Controls.Add(L("SimBrief username (to use your latest SimBrief plan):"));
         flow.Controls.Add(_simbrief);
         flow.Controls.Add(_test);
         flow.Controls.Add(_status);

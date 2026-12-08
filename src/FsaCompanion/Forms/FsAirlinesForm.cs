@@ -166,7 +166,7 @@ public sealed partial class FsAirlinesForm : Form
                 await RefreshFlightAsync();
                 if (!_hasFlight)
                 {
-                    if (SimBriefShown) await LoadSimBriefAsync(speak: true);
+                    if (FlyToShown) await LoadFlyToAsync(speak: true);
                     else if (CharterShown) await LoadCharterAircraftAsync(speak: true);
                     else await LoadRoutesAsync(refresh: true);
                 }
@@ -1149,7 +1149,7 @@ public sealed partial class FsAirlinesForm : Form
     private readonly TextBox _charterStatus = StatusBox("Charter status");
     private readonly FlowLayoutPanel _scheduledPanel = Section();
     private readonly FlowLayoutPanel _charterPanel = Section();
-    private const int SimBriefKind = 0, ScheduledKind = 1, CharterKind = 2;
+    private const int FlyToKind = 0, ScheduledKind = 1, CharterKind = 2;
     private bool _quietBookSwitch;
 
     private static FlowLayoutPanel Section() => new()
@@ -1158,25 +1158,27 @@ public sealed partial class FsAirlinesForm : Form
     };
 
     private bool CharterShown => _bookKind.SelectedIndex == CharterKind;
-    private bool SimBriefShown => _bookKind.SelectedIndex == SimBriefKind;
 
     private void ApplyBookKind()
     {
-        _simbriefPanel.Visible = SimBriefShown;
+        _flyToPanel.Visible = FlyToShown;
         _scheduledPanel.Visible = _bookKind.SelectedIndex == ScheduledKind;
         _charterPanel.Visible = CharterShown;
         _flyNextPanel.Visible = FlyNextShown;
         _challengePanel.Visible = ChallengesShown;
         _rosterBookPanel.Visible = RosterShown;
+        _myToursPanel.Visible = MyToursShown;
     }
 
     private async Task LoadBookKindIfNeededAsync()
     {
-        if (SimBriefShown) { if (_plan == null) await LoadSimBriefAsync(); }
+        // where the pilot is fills in From: read again once they have moved on (after a flight, or a move)
+        if (FlyToShown) { if (!_flyToLoaded || !Same(_svc.Pilot?.Location ?? "", _flyToAutoFrom)) await LoadFlyToAsync(); }
         else if (CharterShown) { if (_charterList.Count == 0) await LoadCharterAircraftAsync(); }
         else if (FlyNextShown) { if (!_flyNextLoaded) await LoadFlyNextAsync(); }
         else if (ChallengesShown) { if (!_challengesLoaded) await SafelyAsync(() => LoadChallengesAsync()); }
         else if (RosterShown) { }
+        else if (MyToursShown) LoadMyTours();
         else if (_routes == null) await LoadRoutesAsync();
     }
 
@@ -1191,7 +1193,7 @@ public sealed partial class FsAirlinesForm : Form
         return true;
     }
 
-    /// <summary>The ways to book, shown while no flight is booked: from the SimBrief plan, the schedule, or a charter.</summary>
+    /// <summary>The ways to book, shown while no flight is booked: to an airport, the schedule, a charter and the rest.</summary>
     private void BuildBookPanel(FlowLayoutPanel tabCol)
     {
         var kindRow = Row();
@@ -1202,8 +1204,8 @@ public sealed partial class FsAirlinesForm : Form
         movePilot.Click += async (_, _) => await SafelyAsync(MovePilotAsync);
         kindRow.Controls.Add(movePilot);
         tabCol.Controls.Add(kindRow);
-        _bookKind.Items.AddRange(new object[] { "My SimBrief plan", "Airline schedule", "Charter", "Where to fly next", "Challenges", "Roster" });
-        _bookKind.SelectedIndex = SettingsManager.Current.SimBriefUsername.Trim().Length > 0 ? SimBriefKind : ScheduledKind;
+        _bookKind.Items.AddRange(new object[] { "Fly to an airport", "Airline schedule", "Charter", "Where to fly next", "Challenges", "Roster", "My tours" });
+        _bookKind.SelectedIndex = FlyToKind;
         _bookKind.SelectedIndexChanged += async (_, _) =>
         {
             ApplyBookKind();
@@ -1270,8 +1272,8 @@ public sealed partial class FsAirlinesForm : Form
             var apt = icao.Length >= 3 ? _svc.Airports?.GetAirport(icao) : null;
             _charterDestName.Text = icao.Length < 3 ? "" : apt != null ? $"{apt.Name}" : "Not found in your navigation database";
         };
-        BuildSimBriefPanel(_simbriefPanel);
-        tabCol.Controls.Add(_simbriefPanel);
+        BuildFlyToPanel(_flyToPanel);
+        tabCol.Controls.Add(_flyToPanel);
         tabCol.Controls.Add(_scheduledPanel);
         tabCol.Controls.Add(_charterPanel);
         BuildFlyNextPanel();
@@ -1279,6 +1281,7 @@ public sealed partial class FsAirlinesForm : Form
         BuildChallengePanel();
         tabCol.Controls.Add(_challengePanel);
         BuildRosterBookPanel(tabCol);
+        BuildMyToursPanel(tabCol);
         WireAddFlightButtons();
         ApplyBookKind();
 

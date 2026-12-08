@@ -381,9 +381,10 @@ public sealed partial class FsAirlinesForm
     /// charter, or a new schedule route for a pilot who may add one; the pilot's move there (its cost asked), an
     /// aircraft moved there when none is free, the booking, SimBrief. A tour not joined yet is joined first.
     /// </summary>
-    private async Task FlyNextTourLegAsync()
+    /// <param name="tour">The tour to fly (My tours on the Flight tab); null: the one chosen on the Tours tab.</param>
+    private async Task FlyNextTourLegAsync(FsaTour? tour = null)
     {
-        if (SelectedTour() is not { } chosen) { SayResult("Choose a tour first."); return; }
+        if ((tour ?? SelectedTour()) is not { } chosen) { SayResult("Choose a tour first."); return; }
         if (!BookingOpen()) return;
         using var chain = BeginChain();
         // progress first: a leg flown since the tab was loaded must not be offered again
@@ -471,7 +472,7 @@ public sealed partial class FsAirlinesForm
                 else
                 {
                     var (dep, arr) = e.Tour.Leg(e.LegsDone);
-                    news.Add($"That was leg {e.LegsDone} of {e.Tour.Legs} of the {e.Tour.Name} tour. Next: {AirportLabel(dep)} to {AirportLabel(arr)}. Fly the next leg is on the Tours tab.");
+                    news.Add($"That was leg {e.LegsDone} of {e.Tour.Legs} of the {e.Tour.Name} tour. Next: {AirportLabel(dep)} to {AirportLabel(arr)}. Fly the next leg is under My tours on the Flight tab, and on the Tours tab.");
                 }
                 Log.Info("tours", $"{e.TourId}: {e.LegsDone} of {e.Tour.Legs}");
             }

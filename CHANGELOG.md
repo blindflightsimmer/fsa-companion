@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.34.0 - 8 December 2026
+- Booking now starts on a new choice, Fly to an airport, which replaces My SimBrief plan. Type where you want to go (From starts on the airport you are at) and press Find flights or Enter. One list answers it whatever the airline flies: the scheduled flights between the two airports, a charter, or a new schedule route for managers. Then the steps are always in the same order: your move if needed, the aircraft, the packages to load (before the booking, as always), the booking, and last "Plan it in SimBrief now?", so the plan has the booked passengers, cargo and packages.
+- My tours is a new booking choice on the Flight tab: the tours you have joined, each with its next leg. Enter flies the next leg, with the same steps. Finding, joining and following tours stay on the Tours tab.
+- My SimBrief plan is gone as a way to book, because a plan made before booking rarely had FS Airlines' weights and had to be made again. A plan you already made is still used: when your latest plan leaves from where you are, its destination is filled in for you; its aircraft type starts the aircraft list; a charter takes its loads as limits (a plan from the last 12 hours); a new schedule route takes its times and route; and its route is kept in the plan made after booking.
+- A scheduled flight booked with Fly to an airport has its route and times in the airline schedule updated from your SimBrief plan once the plan is read, as booking from a plan did before (managers only; the setting on the General tab is unchanged).
+
 ## 1.33.1 - 7 December 2026
 - Your time in the air on the Airline tab, in the standings and in the start-up message now comes from FSA Companion's own flight clock, from off blocks to on blocks, for your own flights. FS Airlines works its time out from the simulator's clock, which can jump during a long pause: a 10 hour 43 minute flight was filed as 16 hours 6. The FS Airlines website and other pilots' times are unchanged.
 - Early or late is still judged against your SimBrief plan. A pause in the air is not counted, and when it lasted 5 minutes or more the arrival says so: "On blocks 10 minutes late, not counting 2 hours 5 minutes paused." If you do not pause, the schedule checks work exactly as before.
