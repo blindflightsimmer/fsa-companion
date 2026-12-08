@@ -733,11 +733,7 @@ public sealed partial class FsAirlinesForm : Form
                 Caption = "Share flight",
                 Heading = copied ? "Link copied to the clipboard" : "This flight is now shared",
                 Text = (copied ? "Your link is on the clipboard: paste it into a message to a friend with Control+V." : "The link could not be copied to the clipboard. It is below: select and copy it from here.") +
-                       $"
-
-{link}
-
-The page shows where you are in text and on a map, until the flight ends. Press Share flight again to copy the link again or to stop sharing.",
+                       $"\n\n{link}\n\nThe page shows where you are in text and on a map, until the flight ends. Press Share flight again to copy the link again or to stop sharing.",
                 Buttons = { TaskDialogButton.OK, openNow }, DefaultButton = TaskDialogButton.OK, AllowCancel = true,
             };
             if (TaskDialog.ShowDialog(this, started) == openNow)

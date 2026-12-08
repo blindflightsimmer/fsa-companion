@@ -2,7 +2,7 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
-## 1.39.3 - 8 December 2026
+## 1.39.4 - 8 December 2026
 - Share flight now opens a window saying the link is copied to the clipboard, with the link and a button to open the page.
 - The shared flight page shows a photo of the aircraft type, and its route line is easier to see.
 
