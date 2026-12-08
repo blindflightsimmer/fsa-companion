@@ -2434,6 +2434,9 @@ public sealed partial class FsAirlinesService : IDisposable
         return _newestReport = NewestReportCoreAsync();
     }
 
+    /// <summary>The wait for the filed report already under way, if any; never starts one (so no request of its own).</summary>
+    public Task ReportListedAsync() => _newestReport is { IsCompleted: false } pending ? pending : Task.CompletedTask;
+
     private async Task<FsaReportSummary?> NewestReportCoreAsync()
     {
         var login = await EnsureLoginAsync();
@@ -3107,11 +3110,25 @@ public sealed partial class FsAirlinesService : IDisposable
 
     public async Task<List<FsaAirlineFlight>?> MyFlightsAsync(bool refresh = false)
     {
-        if (!refresh && _myFlights != null && (DateTime.UtcNow - _myFlightsAt).TotalMinutes < 10) return _myFlights;
+        if (!refresh && _myFlights != null && _myFlightsAt >= LastReportFiledUtc && (DateTime.UtcNow - _myFlightsAt).TotalMinutes < 10) return _myFlights;
         var login = await EnsureLoginAsync();
         if (!login.Ok) return null;
-        using var fresh = refresh ? FsaCallGate.Fresh() : null;
-        var r = await Api.GetPilotFlightsAsync(login.Data!.PilotId, 5000);
+        int me = login.Data!.PilotId;
+        // The kept history is a day old at most. FS Airlines lists a report a few seconds after the upload, so a
+        // history read straight after a flight can come back without it and then be kept for a day: the challenges
+        // said "not done" beside "completed in the airline by you". The pilot's newer flights in the kept airline
+        // log (read far more often) are therefore added every time, before and after a fresh read (no request made).
+        FsaResult<List<FsaAirlineFlight>> r;
+        if (refresh)
+        {
+            using (FsaCallGate.Fresh()) r = await Api.GetPilotFlightsAsync(me, 5000);
+            if (r.Ok) { Api.MergeNewPilotFlights(me); r = await Api.GetPilotFlightsAsync(me, 5000); }
+        }
+        else
+        {
+            Api.MergeNewPilotFlights(me);
+            r = await Api.GetPilotFlightsAsync(me, 5000);
+        }
         if (!r.Ok || r.Data == null) return _myFlights;
         _myFlights = r.Data;
         _myFlightsAt = DateTime.UtcNow;

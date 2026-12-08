@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.7 - 8 December 2026
+- Challenges: a challenge you had just completed could say it was not done for up to a day, while the same page said "Completed in the airline by" with your name. Straight after a report was filed the app read your flights again, sometimes before FS Airlines had listed the new one, and kept that answer. Your filed flight is now added from the airline's logbook, with no extra request. If one still shows as not done, press Refresh on the Challenges page.
+
 ## 1.39.6 - 8 December 2026
 - Upset pause: a steep bank or pitch must now be held for 5 seconds, not 2, before the simulator is paused, after a pilot in a steady cruise was paused on two readings of 50 degrees of bank that he never saw. The log now keeps the last 30 seconds of bank, speed and altitude before a pause.
 - Upset pause: when FSA Companion pauses the simulator, a Simulator paused window now opens with a Resume simulator button, and the same button is on the Flight tab. The Escape key in the simulator does not release this pause, and a pilot was left not knowing how to carry on. The spoken message now says where the button is.

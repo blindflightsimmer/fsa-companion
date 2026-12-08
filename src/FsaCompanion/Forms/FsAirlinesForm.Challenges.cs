@@ -79,10 +79,13 @@ public sealed partial class FsAirlinesForm
         string? keep = SelectedChallenge()?.Id;   // before the list is replaced: the pilot stays on the same challenge
         var all = await _svc.ChallengesAsync();
         // a report filed since the flights were read: read them again, so the place just flown to counts
-        refresh |= _challengesReadAt < _svc.LastReportFiledUtc;
+        // (not a fresh history read: straight after the upload FS Airlines may not list the report yet, and that
+        // answer was then kept for a day without it; the filed flight is added from the airline's log instead)
+        bool afterReport = _challengesReadAt < _svc.LastReportFiledUtc;
+        if (afterReport) await _svc.ReportListedAsync();   // the wait for the report to be listed, when one is under way
         _challengeMine = await _svc.MyFlightsAsync(refresh) ?? _challengeMine ?? new List<FsaAirlineFlight>();
         _challengesReadAt = DateTime.UtcNow;
-        if (_airlineFlights == null || refresh) { _airlineFlights = await _svc.AirlineLogAsync() ?? _airlineFlights; _airlineFlightsAt = DateTime.UtcNow; }
+        if (_airlineFlights == null || refresh || afterReport) { _airlineFlights = await _svc.AirlineLogAsync() ?? _airlineFlights; _airlineFlightsAt = DateTime.UtcNow; }
         if (IsDisposed) return;
         _challengesLoaded = true;
         var now = DateTime.UtcNow;
