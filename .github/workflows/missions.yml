@@ -1,0 +1,58 @@
+# Every day: today's missions for FSA Companion (flights worth flying today because of something really happening),
+# written by tools/missions/build_missions.py from public news and earthquake feeds, as missions.json on the
+# missions-data branch, which FSA Companion downloads for Flight suggestions. Needs the repository secret
+# GEMINI_API_KEY for the news missions; without it only earthquake relief missions are written.
+name: Missions
+
+on:
+  schedule:
+    # GitHub starts scheduled runs late, often by hours: early in the UTC day, and a spare in case the first is skipped
+    - cron: "10 4 * * *"
+    - cron: "10 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  missions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Already made today?
+        id: have
+        run: |
+          today=$(date -u +%Y-%m-%d)
+          if git fetch --depth 1 origin missions-data 2>/dev/null && git show FETCH_HEAD:missions.json | grep -q "\"date\": \"$today\""; then
+            echo "done=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "done=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        id: build
+        if: steps.have.outputs.done == 'no' || github.event_name == 'workflow_dispatch'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OUT: out/missions.json
+        run: |
+          set +e
+          python3 tools/missions/build_missions.py
+          code=$?
+          if [ $code -eq 2 ]; then echo "publish=no" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ $code -ne 0 ]; then exit $code; fi
+          echo "publish=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: steps.build.outputs.publish == 'yes'
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b missions-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add missions.json
+          git commit -q -m "Missions $(date -u +%Y-%m-%d)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" missions-data
