@@ -190,13 +190,19 @@ public sealed class FsaPolicyExit
     /// <summary>The rule's sentence after the touchdown rate has just been said ("FS Airlines touchdown rate 850 feet
     /// per minute."): the limit, without the rate again.</summary>
     public static string HardLandingRuleText(int limitFpm, bool added = false) =>
-        added ? $"Also, that is harder than the airline's limit of {limitFpm} feet per minute."
-              : ArmedText($"that is harder than the airline's limit of {limitFpm} feet per minute");
+        added ? AddedText($"that is harder than the airline's limit of {limitFpm} feet per minute", immediate: true)
+              : ArmedText($"that is harder than the airline's limit of {limitFpm} feet per minute", immediate: true);
 
     /// <summary>Spoken, and shown in the dialog, once the client has closed.</summary>
-    public static string ClosedText(string reason, string departure) =>
-        $"FSA Companion exited the FS Airlines client because {reason}. The flight was not submitted. Your booking is kept" +
-        (departure.Length > 0 ? $", back in the hangar at {departure}." : ".");
+    /// <param name="startsClient">FSA Companion starts the client again itself and deletes the saved flight
+    /// (<see cref="FsaPolicyHold"/>); otherwise the pilot is told to.</param>
+    public static string ClosedText(string reason, string departure, bool startsClient = false) =>
+        $"FSA Companion exited the FS Airlines client because {reason}. The flight was not submitted. Your booking is kept. " +
+        (startsClient
+            ? "FSA Companion is starting the client again, and deletes the aborted flight if the client has saved it, so you can fly it again"
+            : "Start the FS Airlines client again and press Delete Flight if it offers it, then fly the flight again") +
+        (departure.Length > 0 ? $" from {departure}." : ".") +
+        (startsClient ? "" : " Do not press Continue Flight.");
 
     /// <summary>Spoken when the client could not be closed: the pilot must do it.</summary>
     public static string FailedText(string reason) =>

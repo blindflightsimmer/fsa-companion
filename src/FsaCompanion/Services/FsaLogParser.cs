@@ -33,6 +33,10 @@ public enum FsaLogEventKind
     /// and 2026-11-24 in a pilot's logs: no "Aborting flight" line at all, so nothing else says so).
     /// </summary>
     ClientReset,
+    /// <summary>The pilot pressed Continue Flight on the client's aborted-flight page ("Button clicked: Continue Flight").</summary>
+    FlightContinued,
+    /// <summary>The pilot pressed Delete Flight on the client's aborted-flight page.</summary>
+    FlightDeleted,
 }
 
 public sealed record FsaLogEvent(FsaLogEventKind Kind, string Text = "", int? Value = null);
@@ -104,6 +108,8 @@ public static class FsaLogParser
             return new(FsaLogEventKind.ServerProblem);
 
         if (body.Contains("Button clicked: High Speed Approved", StringComparison.Ordinal)) return new(FsaLogEventKind.HighSpeedApproved);
+        if (body.Contains("Button clicked: Continue Flight", StringComparison.OrdinalIgnoreCase)) return new(FsaLogEventKind.FlightContinued);
+        if (body.Contains("Button clicked: Delete Flight", StringComparison.OrdinalIgnoreCase)) return new(FsaLogEventKind.FlightDeleted);
 
         m = TimerJump.Match(body);
         if (m.Success && double.TryParse(m.Groups["s"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double missed))

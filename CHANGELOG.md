@@ -2,6 +2,13 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.35.0 - 8 December 2026
+- After FSA Companion exits the FS Airlines client because a flight must not be submitted (a landing harder than 800 feet per minute, a crash, a wrong airport and the other serious penalties), it now finishes the job: it starts the client again, presses Delete Flight if the client has saved the aborted flight, and tells you the booking is back in the hangar to fly again.
+- The exit is now immediate for every one of these, not only a crash: FSA Companion no longer waits for you to slow down, because the client has been known to submit a report by itself. Only the FS Airlines client closes; keep flying the aircraft.
+- Such a flight cannot be carried on: Continue Flight refuses with the reason and is greyed out in the client's own window. If the flight is under way again all the same, the client is exited again.
+- While a flight must not be submitted, End flight is now greyed out in the client's own window too, not only refused in FSA Companion. If a report is uploaded anyway, you are told to let the airline's staff know.
+- For BVI virtual the two never-submit rules are always on, at 800 feet per minute. They can no longer be switched off or changed in Settings; the tick boxes show only for another airline.
+
 ## 1.34.0 - 8 December 2026
 - Booking now starts on a new choice, Fly to an airport, which replaces My SimBrief plan. Type where you want to go (From starts on the airport you are at) and press Find flights or Enter. One list answers it whatever the airline flies: the scheduled flights between the two airports, a charter, or a new schedule route for managers. Then the steps are always in the same order: your move if needed, the aircraft, the packages to load (before the booking, as always), the booking, and last "Plan it in SimBrief now?", so the plan has the booked passengers, cargo and packages.
 - My tours is a new booking choice on the Flight tab: the tours you have joined, each with its next leg. Enter flies the next leg, with the same steps. Finding, joining and following tours stay on the Tours tab.

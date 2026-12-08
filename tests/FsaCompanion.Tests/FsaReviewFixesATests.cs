@@ -28,7 +28,9 @@ public class FsaReviewFixesATests
         string text = FsaPolicyExit.HardLandingRuleText(800);
         Assert.StartsWith("That is harder than the airline's limit of 800 feet per minute, so under the airline's policy", text);
         Assert.DoesNotContain("850", text);
-        Assert.Equal("Also, that is harder than the airline's limit of 800 feet per minute.", FsaPolicyExit.HardLandingRuleText(800, added: true));
+        Assert.EndsWith("FSA Companion is exiting the FS Airlines client now. Your booking is kept.", text);   // at once, no wait to slow
+        Assert.Equal("Also, that is harder than the airline's limit of 800 feet per minute. FSA Companion is exiting the FS Airlines client now.",
+            FsaPolicyExit.HardLandingRuleText(800, added: true));
     }
 
     [Theory]

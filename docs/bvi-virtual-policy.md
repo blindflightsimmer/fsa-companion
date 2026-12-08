@@ -60,7 +60,7 @@ Pilots who keep submitting flights like these will be removed from the airline.
 3. If nothing breaks this policy: taxi in, park, set the parking brake and end the flight.
 4. If something does: exit the FS Airlines client and fly the flight again.
 
-FSA Companion does this check for you. Once you have landed, its Flight tab starts with a policy check, and it exits the client itself after a landing harder than 800 feet per minute or a penalty that must not be submitted.
+FSA Companion does this check for you. Once you have landed, its Flight tab starts with a policy check, and it exits the client itself after a landing harder than 800 feet per minute or a penalty that must not be submitted. It then starts the client again and deletes the aborted flight, so the booking is back in the hangar to fly again. Such a flight cannot be continued or ended, and for BVI virtual these rules cannot be switched off.
 
 ## Weight
 

@@ -182,8 +182,12 @@ public class FsaPolicyExitTests
                      "Once you have slowed down, FSA Companion will exit the FS Airlines client. Your booking is kept.",
             FsaPolicyExit.ArmedText(Hard));
         Assert.Equal("FSA Companion exited the FS Airlines client because FS Airlines gave a wrong airport penalty. The flight was not submitted. " +
-                     "Your booking is kept, back in the hangar at KBOS.",
+                     "Your booking is kept. Start the FS Airlines client again and press Delete Flight if it offers it, then fly the flight again from KBOS. " +
+                     "Do not press Continue Flight.",
             FsaPolicyExit.ClosedText(FsaPolicy.PenaltyReason("wrong airport"), "KBOS"));
+        Assert.Equal("FSA Companion exited the FS Airlines client because FS Airlines gave a crash penalty. The flight was not submitted. " +
+                     "Your booking is kept. FSA Companion is starting the client again, and deletes the aborted flight if the client has saved it, so you can fly it again from KBOS.",
+            FsaPolicyExit.ClosedText(FsaPolicy.PenaltyReason("crash"), "KBOS", startsClient: true));
         Assert.StartsWith("FSA Companion could not exit the FS Airlines client: its Exit button is not showing. Do not end the flight.",
             FsaPolicyExit.FailedText("its Exit button is not showing"));
         Assert.Equal(0, FsaPolicyExit.Affirmative(new[] { "&Yes", "&No" }));
@@ -294,7 +298,16 @@ public class FsaPolicyTests
         Assert.Equal(Act.None, r.Step(T0.AddSeconds(1), true, slowOnGround: false, true, null).act);
         Assert.True(r.Arm(FsaPolicy.PenaltyReason("crash"), T0.AddSeconds(2), immediate: true));
         Assert.Equal(Act.PressExit, r.Step(T0.AddSeconds(3), true, slowOnGround: false, true, null).act);
-        Assert.True(FsaPolicy.ExitsAtOnce("crash"));
-        Assert.False(FsaPolicy.ExitsAtOnce("wrong airport"));
+    }
+
+    [Fact]
+    public void Every_never_submit_reason_exits_at_once_even_in_the_landing_roll()
+    {
+        // the client has been known to submit a report by itself, so nothing waits for the aircraft to slow
+        foreach (var p in FsaPolicy.NeverSubmit) Assert.True(FsaPolicy.ExitsAtOnce(p));
+        var r = new FsaPolicyExit();
+        var T0 = new DateTime(2026, 12, 8, 14, 0, 0, DateTimeKind.Utc);
+        Assert.True(r.Arm(FsaPolicy.HardLandingReason(-1000, 800), T0, immediate: true));
+        Assert.Equal(Act.PressExit, r.Step(T0.AddSeconds(1), true, slowOnGround: false, true, null).act);   // still rolling at 120 knots
     }
 }

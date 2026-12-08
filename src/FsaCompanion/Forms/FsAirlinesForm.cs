@@ -648,10 +648,16 @@ public sealed partial class FsAirlinesForm : Form
     {
         if (!_svc.ClientRunning) { SayResult("The FS Airlines client is not running."); return; }
         // the airline's never-submit rule: this flight must not be submitted, and End flight is what submits it
-        if (pc.Control.Id == 9 && _svc.PolicyExit.BlocksEndFlight)
+        if (pc.Control.Id == 9 && _svc.SubmissionBlocked)
         {
-            SayResult($"Not ended: {_svc.PolicyExit.Reason}, so under the airline's policy this flight must not be submitted. " +
+            SayResult($"Not ended: {_svc.SubmissionBlockReason}, so under the airline's policy this flight must not be submitted. " +
                       (_svc.PolicyExit.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer OK."));
+            return;
+        }
+        // after a never-submit exit the saved flight is deleted, never carried on
+        if (_svc.Hold.Active && (pc.Control.Id == 31 || pc.Name.Trim().Equals("Continue Flight", StringComparison.OrdinalIgnoreCase)))
+        {
+            SayResult(FsaPolicyHold.ContinueRefusedText(_svc.Hold.Reason));
             return;
         }
         // Fly!: the silent ready check first (booking vs simulator); a mismatch asks before going on
@@ -2346,7 +2352,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         var lines = new List<string>();
         // the policy check first: a report that broke the airline's policy says so before anything else
-        if (FsaPolicy.Check(d.LandingVs, SettingsManager.Current.FsAirlinesHardLandingLimitFpm, d.RatingReasons, overweight: false, submitted: true) is { } policy)
+        if (FsaPolicy.Check(d.LandingVs, FsAirlinesService.HardLandingLimitFpm, d.RatingReasons, overweight: false, submitted: true) is { } policy)
             lines.Add(policy);
         lines.AddRange(new[]
         {

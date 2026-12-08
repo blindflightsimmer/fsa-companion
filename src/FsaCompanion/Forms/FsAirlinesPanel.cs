@@ -74,11 +74,13 @@ public class FsAirlinesPanel : UserControl
         flow.Controls.Add(_acknowledge);
         flow.Controls.Add(_weather);
         _startClient.CheckedChanged += (_, _) => _clientAutoLogin.Enabled = _clientReadOnlyFuel.Enabled = _clientAutosaveOff.Enabled = _startClient.Checked;
+        flow.Controls.Add(_policyLocked);
         flow.Controls.Add(_hardLanding);
-        flow.Controls.Add(L("Hard landing limit, feet per minute:"));
+        flow.Controls.Add(_hardLandingLimitLabel = L("Hard landing limit, feet per minute:"));
         flow.Controls.Add(_hardLandingLimit);
         _hardLanding.CheckedChanged += (_, _) => _hardLandingLimit.Enabled = _hardLanding.Checked;
         flow.Controls.Add(_policyPenalty);
+        _vaId.TextChanged += (_, _) => ShowPolicyLock();
         flow.Controls.Add(L("Airline ID (blank for BVI virtual):"));
         flow.Controls.Add(_vaId);
         flow.Controls.Add(L("Airline API key (blank for the built-in BVI key):"));
@@ -124,6 +126,27 @@ public class FsAirlinesPanel : UserControl
         _test.Click += async (_, _) => await TestAsync();
     }
 
+    private Label? _hardLandingLimitLabel;
+
+    /// <summary>For BVI virtual the two never-submit rules are the airline's, not the pilot's: they are always on,
+    /// and this says so in place of the tick boxes. A read-only text box, so it is reached with Tab.</summary>
+    private readonly TextBox _policyLocked = new()
+    {
+        ReadOnly = true, Multiline = true, Width = 520, Height = 64, TabStop = true,
+        AccessibleName = "BVI virtual's never-submit rules",
+        Text = "BVI virtual's rules are always on and cannot be changed here: FSA Companion exits the FS Airlines client, so the flight is not submitted, " +
+               "after a landing harder than 800 feet per minute, or a wrong airport, crash, very hard landing, gear up or water landing, serious ground accident or out of fuel penalty.",
+    };
+
+    private void ShowPolicyLock()
+    {
+        string va = _vaId.Text.Trim();
+        bool locked = va.Length == 0 ? FsaPolicy.RulesLocked(FsaDefaults.VaId) : int.TryParse(va, out int id) && FsaPolicy.RulesLocked(id);
+        _policyLocked.Visible = locked;
+        _hardLanding.Visible = _hardLandingLimit.Visible = _policyPenalty.Visible = !locked;
+        if (_hardLandingLimitLabel != null) _hardLandingLimitLabel.Visible = !locked;
+    }
+
     public void LoadFrom(UserSettings s)
     {
         _events.Checked = s.FsAirlinesSpeakEvents;
@@ -152,6 +175,7 @@ public class FsAirlinesPanel : UserControl
         _acknowledge.Checked = s.FsAirlinesAcknowledgeMessages;
         _weather.Checked = s.WarnDestinationWeather;
         _vaId.Text = s.FsAirlinesVaId > 0 ? s.FsAirlinesVaId.ToString() : "";
+        ShowPolicyLock();
         _key.Text = s.FsAirlinesApiKey;
         _user.Text = s.FsAirlinesUsername;
         _simbrief.Text = s.SimBriefUsername;

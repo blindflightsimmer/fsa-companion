@@ -163,6 +163,22 @@ public static class FsaClientWindow
         return found != IntPtr.Zero && PostMessage(found, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
     }
 
+    [DllImport("user32.dll")] private static extern bool EnableWindow(IntPtr h, bool enable);
+
+    /// <summary>
+    /// Greys out (or restores) one of the client's own buttons, so it cannot be pressed in the client's window
+    /// either: End flight while a flight must not be submitted, Continue Flight after such a flight was exited. The
+    /// client redraws its pages, so the caller repeats this while it matters. True when the button is now as asked.
+    /// </summary>
+    public static bool SetEnabled(IntPtr main, int id, bool enabled)
+    {
+        if (!IsAlive(main)) return false;
+        var h = GetDlgItem(main, id);
+        if (h == IntPtr.Zero) return false;
+        if (IsWindowEnabled(h) != enabled) EnableWindow(h, enabled);
+        return IsWindowEnabled(h) == enabled;
+    }
+
     /// <summary>A press, exactly as a mouse click on the button would make it (and a toggle on a check box).</summary>
     public static bool Click(IntPtr main, int id)
     {

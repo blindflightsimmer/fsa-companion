@@ -16,6 +16,21 @@ public static class FsaPolicy
         "wrong airport", "very hard landing", "crash", "gear up landing", "water landing", "serious ground accident", "exhausted fuel supply",
     };
 
+    /// <summary>The airline whose policy this is: for BVI virtual the two never-submit rules are not the pilot's to
+    /// switch off or loosen.</summary>
+    public const int BviVaId = 47011;
+    /// <summary>BVI virtual's hard-landing limit, feet per minute (docs/bvi-virtual-policy.md).</summary>
+    public const int BviHardLandingLimitFpm = 800;
+
+    public static bool RulesLocked(int vaId) => vaId == BviVaId;
+
+    /// <summary>The hard-landing limit in force: BVI virtual's own for a BVI pilot, whatever the settings file says;
+    /// for another airline, the pilot's setting (0 = off).</summary>
+    public static int HardLandingLimit(int settingFpm, int vaId) => RulesLocked(vaId) ? BviHardLandingLimitFpm : settingFpm;
+
+    /// <summary>Whether a never-submit penalty exits the client: always for a BVI pilot, else the pilot's setting.</summary>
+    public static bool ExitOnPenalty(bool setting, int vaId) => RulesLocked(vaId) || setting;
+
     /// <summary>The never-submit penalty this penalty or event line is (lower case, as listed), or null.</summary>
     public static string? NeverSubmitPenalty(string penalty)
     {
@@ -23,9 +38,10 @@ public static class FsaPolicy
         return NeverSubmit.FirstOrDefault(n => p.Contains(n, StringComparison.Ordinal));
     }
 
-    /// <summary>A never-submit penalty after which the client is exited at once, not once the aircraft has slowed:
-    /// a crash (there is no landing roll left to wait out).</summary>
-    public static bool ExitsAtOnce(string neverSubmitPenalty) => neverSubmitPenalty == "crash";
+    /// <summary>Every never-submit penalty exits the client at once, like a landing over the limit: the client has
+    /// been known to submit a report by itself, so nothing waits for the aircraft to slow (2026-12-08; before that,
+    /// only a crash did).</summary>
+    public static bool ExitsAtOnce(string neverSubmitPenalty) => true;
 
     /// <summary>The client's "Exceeded maximum landing weight" event.</summary>
     public static bool IsOverweightLanding(string penalty) => penalty.Contains("maximum landing weight", StringComparison.OrdinalIgnoreCase);

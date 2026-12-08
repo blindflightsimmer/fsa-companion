@@ -497,6 +497,7 @@ public sealed partial class FsAirlinesService : IDisposable
                     bool ours = StepPolicyExit(clientAlive: false, exitId: null);   // the client closed: was it our Exit?
                     Detach(silent: ours || PolicyExit.Current == FsaPolicyExit.Stage.Closed);
                 }
+                StepPolicyHold(clientAlive: false, ids: null);   // after a never-submit exit: the client is started again
                 return;
             }
             if (snap.w != _client) Attach(snap.w, snap.Item2!);
@@ -518,6 +519,8 @@ public sealed partial class FsAirlinesService : IDisposable
             KeepHidden();
             WatchDialog(snap.Item3);
             StepPolicyExit(clientAlive: true, exitId: snap.Item5);
+            StepPolicyHold(clientAlive: true, ids: snap.Item2!);
+            HoldClientButtons(snap.w);
             if (Guard.FlightActive && (DateTime.UtcNow - _lastPenaltyScan).TotalSeconds >= 15) _ = ScanPenaltiesAsync();
             StepOnTime();
             // the report comment is kept up from here as well as from the sim frames: with the simulator paused or
@@ -670,9 +673,10 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         if (ids.SetEquals(_lastControlIds)) return;
         // not while the hard-landing rule says this flight must not be ended
-        if (ids.Contains(9) && !_lastControlIds.Contains(9) && !PolicyExit.BlocksEndFlight) Say("End flight is available in the FS Airlines client.");
+        if (ids.Contains(9) && !_lastControlIds.Contains(9) && !SubmissionBlocked) Say("End flight is available in the FS Airlines client.");
         if (ids.Contains(22) && !_lastControlIds.Contains(22)) Say("The FS Airlines report was not uploaded. Upload Report is available in the FS Airlines window.");
-        if (ids.Contains(31) && !_lastControlIds.Contains(31)) Say("FS Airlines has a saved flight to continue.");
+        // (after a never-submit exit the saved flight is deleted, not continued: the hold speaks for it)
+        if (ids.Contains(31) && !_lastControlIds.Contains(31) && !Hold.Active) Say("FS Airlines has a saved flight to continue.");
         if (ids.Contains(19) && !_lastControlIds.Contains(19)) Say("An FS Airlines client update is available.");
         bool commentBoxNew = ids.Contains(FsaClientCommentId) && !_lastControlIds.Contains(FsaClientCommentId);
         _lastControlIds = ids;
@@ -817,6 +821,8 @@ public sealed partial class FsAirlinesService : IDisposable
                 if (Booked != null) { Booked = Booked with { InProgressState = Booked.InProgressState ?? "in progress" }; StateChanged?.Invoke(this, EventArgs.Empty); }
                 else Api.Gate.Forget(FsaApiClient.BookingState);
                 _ = LoadBookedFlightForGuardAsync();
+                // after a never-submit exit: Fly! is a new flight and ends the hold; the saved flight carried on is exited again
+                if (Hold.FlightStarted()) RearmFromHold();
                 break;
             case FsaLogEventKind.Phase:
                 if (e.Text == _lastPhase) break;
@@ -835,6 +841,8 @@ public sealed partial class FsAirlinesService : IDisposable
                     StartGuard();
                     Recorder.Resume();
                     _ = LoadBookedFlightForGuardAsync();   // StartFlight forgets the last flight's airports
+                    // a flight under way again with no "Flight started!": the saved flight of a never-submit exit, continued
+                    if (Hold.Active && Hold.SawSavedFlight) RearmFromHold();
                 }
                 // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
                 if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
@@ -854,7 +862,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 {
                     // over the limit, the rule's sentence says how hard it was; the rate is not said a second time
                     string verdict = rate > 600 && !overLimit ? " That counts as a hard landing." : "";
-                    string rule = overLimit ? " " + FsaPolicyExit.HardLandingRuleText(S.FsAirlinesHardLandingLimitFpm, PolicyExit.LastArmAddedReason) : "";
+                    string rule = overLimit ? " " + FsaPolicyExit.HardLandingRuleText(HardLandingLimitFpm, PolicyExit.LastArmAddedReason) : "";
                     Say($"FS Airlines touchdown rate {rate} feet per minute.{verdict}{rule}");
                 }
                 break;
@@ -870,8 +878,11 @@ public sealed partial class FsAirlinesService : IDisposable
                 if (PolicyExit.Active)
                 {
                     Log.Warn("fsairlines", $"policy exit: the report was uploaded while the rule was still waiting ({PolicyExit.Reason})");
+                    // it cannot be taken back: the pilot is told, so the airline's staff can be
+                    Say($"The FS Airlines report was uploaded although {PolicyExit.Reason}, so under the airline's policy this flight should not have been submitted. Tell the airline's staff.");
                     PolicyExit.Reset();
                 }
+                Hold.Clear();
                 Guard.EndFlight();
                 Recorder.Finish();
                 FiledTouchdownFpm = _touchdownFpm;
@@ -960,6 +971,12 @@ public sealed partial class FsAirlinesService : IDisposable
                 break;
             case FsaLogEventKind.SimConnectionLost:
                 if (Guard.FlightActive) _ = SaySimLostUnlessAbortedAsync();
+                break;
+            case FsaLogEventKind.FlightContinued:
+                if (Hold.Active) RearmFromHold();
+                break;
+            case FsaLogEventKind.FlightDeleted:
+                if (Hold.Active) HoldSettled(deleted: true);
                 break;
             case FsaLogEventKind.HighSpeedApproved:
                 Guard.ApproveHighSpeed();   // pressed by the pilot (here or in the client): nothing to announce
@@ -1300,13 +1317,14 @@ public sealed partial class FsAirlinesService : IDisposable
     /// <summary>Arms the rule when a touchdown is harder than the limit. True when it is over the limit.</summary>
     private bool ArmHardLandingIfOver(int touchdownFpm, bool speak)
     {
-        int limit = S.FsAirlinesHardLandingLimitFpm;
+        int limit = HardLandingLimitFpm;
         if (!FsaPolicyExit.OverLimit(touchdownFpm, limit)) return false;
         string reason = FsaPolicy.HardLandingReason(touchdownFpm, limit);
-        if (PolicyExit.Arm(reason, DateTime.UtcNow))
+        // at once, not after the landing roll: the client has been known to submit a report by itself
+        if (PolicyExit.Arm(reason, DateTime.UtcNow, immediate: true))
         {
-            Log.Info("fsairlines", $"policy: {reason}; the client will be exited");
-            if (speak) Say(ArmSpeech(reason, false));
+            Log.Info("fsairlines", $"policy: {reason}; the client will be exited at once");
+            if (speak) Say(ArmSpeech(reason, true));
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
         return true;
@@ -1328,7 +1346,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 Say(FsaLandingWeight.Notice(max, _touchdownKg));
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
-            if (!S.FsAirlinesExitOnPolicyPenalty || FsaPolicy.NeverSubmitPenalty(p) is not { } name) continue;
+            if (!ExitOnPolicyPenalty || FsaPolicy.NeverSubmitPenalty(p) is not { } name) continue;
             string reason = FsaPolicy.PenaltyReason(name);
             bool atOnce = FsaPolicy.ExitsAtOnce(name);
             if (!PolicyExit.Arm(reason, DateTime.UtcNow, atOnce)) continue;
@@ -1389,11 +1407,124 @@ public sealed partial class FsAirlinesService : IDisposable
     /// <summary>The rule's exit worked (the client closed, or aborted the flight): say so, keep the note, tell the window.</summary>
     private void PolicyExitDone()
     {
-        string text = FsaPolicyExit.ClosedText(PolicyExit.Reason, Booked?.Dep ?? "");
+        string dep = Booked?.Dep ?? "";
+        // from here until the flight can be flown again: the client back up, its saved flight deleted, never continued
+        Hold.Begin(PolicyExit.Reason, dep, DateTime.UtcNow);
+        string text = FsaPolicyExit.ClosedText(PolicyExit.Reason, dep, startsClient: S.FsAirlinesStartClient);
         PolicyExitNote = text;
         Log.Info("fsairlines", "policy exit: done, flight not submitted");
         // the window says it (a dialog when it is in front, else spoken); spoken here only with no window listening
         if (PolicyExitClientClosed is { } closed) closed(text); else Say(text);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>After a never-submit exit, until the flight can be flown again (see <see cref="FsaPolicyHold"/>).</summary>
+    public FsaPolicyHold Hold { get; } = new();
+
+    /// <summary>The hard-landing limit in force (BVI virtual's own for a BVI pilot; else the setting, 0 = off).</summary>
+    public static int HardLandingLimitFpm => FsaPolicy.HardLandingLimit(S.FsAirlinesHardLandingLimitFpm, Credentials().vaId);
+    private static bool ExitOnPolicyPenalty => FsaPolicy.ExitOnPenalty(S.FsAirlinesExitOnPolicyPenalty, Credentials().vaId);
+
+    /// <summary>This flight must not be ended or continued: the never-submit rule is at work, failed, or has exited
+    /// the client and the saved flight is not settled yet.</summary>
+    public bool SubmissionBlocked => PolicyExit.BlocksEndFlight || Hold.Active;
+    /// <summary>Why (<see cref="SubmissionBlocked"/>), as a clause.</summary>
+    public string SubmissionBlockReason => PolicyExit.BlocksEndFlight ? PolicyExit.Reason : Hold.Reason;
+
+    private bool _endFlightHeld, _continueHeld;
+
+    /// <summary>
+    /// The client's own End flight and Continue Flight buttons are greyed out in its window while they must not be
+    /// pressed, so the rule cannot be walked around by using the client itself. Repeated every second (the client
+    /// redraws its pages) and undone as soon as the reason has gone. Off the UI thread: it talks to the client's window.
+    /// </summary>
+    private void HoldClientButtons(IntPtr client)
+    {
+        // (the client keeps every button for its whole life and only shows or hides them, so one it greyed out stays
+        // greyed out until it is restored: both are set whether or not they are showing)
+        bool holdEnd = SubmissionBlocked, holdContinue = Hold.Active;
+        bool end = holdEnd || _endFlightHeld, cont = holdContinue || _continueHeld;
+        if (holdEnd != _endFlightHeld) Log.Info("fsairlines", $"policy: the client's End flight button {(holdEnd ? "greyed out" : "restored")}");
+        if (holdContinue != _continueHeld) Log.Info("fsairlines", $"policy: the client's Continue Flight button {(holdContinue ? "greyed out" : "restored")}");
+        _endFlightHeld = holdEnd;
+        _continueHeld = holdContinue;
+        if (!end && !cont) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (end) FsaClientWindow.SetEnabled(client, 9, !holdEnd);
+                if (cont) FsaClientWindow.SetEnabled(client, 31, !holdContinue);
+            }
+            catch (Exception ex) { Log.Info("fsairlines", $"policy buttons: {ex.Message}"); }
+        });
+    }
+
+    /// <summary>One step of the hold that follows a never-submit exit, from the 1 s loop.</summary>
+    private void StepPolicyHold(bool clientAlive, HashSet<int>? ids)
+    {
+        if (!Hold.Active || PolicyExit.Active) return;
+        bool Has(int id) => ids != null && ids.Contains(id);
+        var act = Hold.Step(DateTime.UtcNow, clientAlive, loginShowing: Has(101) && Has(102), savedFlightPage: Has(31),
+            flightShowing: Has(9), canStartClient: S.FsAirlinesStartClient);
+        switch (act)
+        {
+            case FsaPolicyHold.Act.StartClient:
+            {
+                var (started, note) = FsaClientLauncher.Start(S.FsAirlinesClientAutoLogin, S.FsAirlinesClientReadOnlyFuel, S.FsAirlinesClientAutosaveOff);
+                Log.Info("fsairlines", $"policy hold: starting the client again ({(started ? "started" : note ?? "still closing")})");
+                break;
+            }
+            case FsaPolicyHold.Act.PressDelete:
+                Log.Info("fsairlines", "policy hold: pressing the client's Delete Flight");
+                if (!FsaClientWindow.ClickButtonByText(_client, "Delete Flight")) Log.Warn("fsairlines", "policy hold: Delete Flight press was not delivered");
+                break;
+            case FsaPolicyHold.Act.Deleted:
+                HoldSettled(deleted: true);
+                break;
+            case FsaPolicyHold.Act.Ready:
+                HoldSettled(deleted: false);
+                break;
+            case FsaPolicyHold.Act.DeleteFailed:
+                Log.Warn("fsairlines", "policy hold: Delete Flight could not be pressed");
+                Say(FsaPolicyHold.DeleteFailedText);
+                break;
+            case FsaPolicyHold.Act.Rearm:
+                RearmFromHold();
+                break;
+        }
+        // the client's own "delete?" question after our Delete Flight press is ours to answer
+        if (Hold.Active && _dialog is { } dlg && DialogText(dlg).Contains("delete", StringComparison.OrdinalIgnoreCase)
+            && FsaPolicyExit.Affirmative(dlg.Buttons.Select(b => b.label).ToList()) is >= 0 and var yes)
+        {
+            Log.Info("fsairlines", $"policy hold: answering the client's question '{DialogText(dlg)}'");
+            AnswerDialog(yes);
+        }
+    }
+
+    /// <summary>The hold is over: the saved flight was deleted, or the client is back with nothing saved.</summary>
+    private void HoldSettled(bool deleted)
+    {
+        string dep = Hold.Departure;
+        Hold.Clear();
+        Log.Info("fsairlines", deleted ? "policy hold: the saved flight was deleted" : "policy hold: the client is back with no saved flight");
+        Say(deleted ? FsaPolicyHold.DeletedText(dep) : FsaPolicyHold.ReadyText);
+        PolicyExitNote = null;   // settled: the Flight tab goes back to the booking
+        Api.Gate.Forget(FsaApiClient.BookingState);
+        _ = RefreshBookingAfterResetAsync();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The flight a never-submit exit stopped is under way again (Continue Flight): the reason still
+    /// stands, so the client is exited again, at once.</summary>
+    private void RearmFromHold()
+    {
+        string reason = Hold.Reason;
+        Hold.Clear();
+        PolicyExit.Reset();
+        if (!PolicyExit.Arm(reason, DateTime.UtcNow, immediate: true)) return;
+        Log.Warn("fsairlines", $"policy hold: the flight was continued ({reason}); the client will be exited again");
+        Say(FsaPolicyHold.ContinuedText(reason));
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1512,8 +1643,8 @@ public sealed partial class FsAirlinesService : IDisposable
             b.IsCharter ? "charter" : b.Number, b.Dep, b.Arr, phase, penalties, _warnings.ToList(),
             dest, AirportName(db, dest), dist, brg,
             fresh ? f.FuelLbs * 0.45359237 : null, fresh ? f.SimRate : null, Guard.MaxSimRate,
-            touchdown, EndFlightAvailable && !PolicyExit.BlocksEndFlight, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
-            FsaPolicy.Check(touchdown, S.FsAirlinesHardLandingLimitFpm, penalties, _overweightLanding),
+            touchdown, EndFlightAvailable && !SubmissionBlocked, screenProblem, DateTime.UtcNow, PolicyExitRuleNote(),
+            FsaPolicy.Check(touchdown, HardLandingLimitFpm, penalties, _overweightLanding),
             myLive is { } mine ? FsaLiveFlights.MineLine(mine) : null,
             Live.Flights is { } all ? FsaLiveFlights.OthersLines(all.Where(p => !ReferenceEquals(p, myLive)).ToList(), MySimPosition()) : null,
             Stands.ArrivalLine, Weather: DestinationWeatherLine, Schedule: OnTimeLine(), ScheduleBrief: OnTimeBrief(),
