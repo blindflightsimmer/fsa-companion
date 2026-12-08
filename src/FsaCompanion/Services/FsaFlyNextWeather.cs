@@ -5,7 +5,7 @@ namespace FsaCompanion.Services;
 /// <summary>What an airport's weather is worth as a reason to fly there.</summary>
 public enum WeatherAppeal { Neither, Challenging, Calm }
 
-/// <summary>An airport's present weather judged for Where to fly next: its appeal and the weather in words
+/// <summary>An airport's present weather judged for Flight suggestions: its appeal and the weather in words
 /// ("wind 240 at 22 knots gusting 35, about 14 knots across runway 28L"); the words are empty for Neither.</summary>
 public sealed record FlyNextWeather(WeatherAppeal Appeal, string Words);
 
@@ -13,7 +13,7 @@ public sealed record FlyNextWeather(WeatherAppeal Appeal, string Words);
 public sealed record RunwayCrosswind(string Runway, int Knots);
 
 /// <summary>
-/// Pure: judges a METAR as a reason to fly somewhere, for Where to fly next. It reads the report with
+/// Pure: judges a METAR as a reason to fly somewhere, for Flight suggestions. It reads the report with
 /// <see cref="FsaWeatherCheck"/> (and the wind's direction with <see cref="FsaRunwayPicker"/>), so there is one METAR
 /// reader. The rules, every number a constant here:
 /// <list type="bullet">

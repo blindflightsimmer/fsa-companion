@@ -279,10 +279,7 @@ public sealed partial class FsAirlinesForm
     private async Task CharterToAsync(string? icao)
     {
         if (string.IsNullOrEmpty(icao)) { SayResult("Choose a destination first."); return; }
-        if (!ShowBook(CharterKind)) return;
-        _charterDest.Text = icao;
-        if (_charterList.Count == 0) await LoadCharterAircraftAsync();
-        if (!IsDisposed) _charterAircraft.Focus();
+        await CharterBetweenAsync(null, icao, "Charter");
     }
 
     // =====================================================================

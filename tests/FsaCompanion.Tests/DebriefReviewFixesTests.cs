@@ -5,7 +5,7 @@ using FsaCompanion.Services;
 namespace FsaCompanion.Tests;
 
 /// <summary>The reviewed fixes to the debrief, the share text, the competition lines, Wrapped goals, the race and
-/// Where to fly next.</summary>
+/// Flight suggestions.</summary>
 public class DebriefReviewFixesTests
 {
     private static readonly DateTime T0 = new(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);   // a Wednesday
@@ -204,7 +204,7 @@ public class DebriefReviewFixesTests
     }
 }
 
-/// <summary>Where to fly next leaves the training flights to pilots still in training.</summary>
+/// <summary>Flight suggestions leaves the training flights to pilots still in training.</summary>
 public class FlyNextTrainingFilterTests
 {
     private static readonly DateTime Now = new(2026, 11, 29, 18, 0, 0, DateTimeKind.Utc);

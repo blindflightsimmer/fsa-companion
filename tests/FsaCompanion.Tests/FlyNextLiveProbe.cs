@@ -6,7 +6,7 @@ using Xunit.Abstractions;
 namespace FsaCompanion.Tests;
 
 /// <summary>
-/// Manual: FSA_LIVE=1 prints "Where to fly next" from the data kept in %APPDATA%\FSACompanion\apicache (the route list
+/// Manual: FSA_LIVE=1 prints "Flight suggestions" from the data kept in %APPDATA%\FSACompanion\apicache (the route list
 /// and the airline log) and the navigation database. No network at all. The fleet is not kept on disk, so where each
 /// aircraft is comes from the arrival of its latest flight in the log (condition unknown, taken as 100). FSA_HERE sets
 /// the pilot's airport (default EKCH), FSA_PILOT_ID whose history counts as "yours".

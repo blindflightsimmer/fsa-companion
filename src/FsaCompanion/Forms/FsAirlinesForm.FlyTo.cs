@@ -21,7 +21,7 @@ public sealed partial class FsAirlinesForm
     private readonly TextBox _flyToStatus = StatusBox("Fly to an airport status");
     private readonly TextBox _flyToFrom = new() { Width = 90, CharacterCasing = CharacterCasing.Upper, MaxLength = 4, AccessibleName = "From, ICAO code" };
     private readonly TextBox _flyToDest = new() { Width = 90, CharacterCasing = CharacterCasing.Upper, MaxLength = 4, AccessibleName = "To, ICAO code" };
-    private readonly Button _flyToFind = new() { Text = "Fi&nd flights", AutoSize = true };
+    private readonly Button _flyToFind = new() { Text = "Fi&nd flights or charter", AutoSize = true };
     private readonly Button _flyToAircraft = new() { Text = "Aircraft that can fl&y there", AutoSize = true };
 
     /// <summary>What the app itself last put in the two boxes: text the pilot typed is never replaced.</summary>
@@ -74,10 +74,10 @@ public sealed partial class FsAirlinesForm
         {
             string age = plan.GeneratedUtc is { } g ? ", planned " + Ago(DateTime.UtcNow - g) : "";
             _flyToStatus.Text = $"{at}The destination is from your latest SimBrief plan, {plan.Origin} to {plan.Destination}{age}. " +
-                                "Press Find flights, or type another airport. FS Airlines sets the passengers and cargo when you book, so plan again in SimBrief after booking.";
+                                "Press Find flights or charter, or type another airport. FS Airlines sets the passengers and cargo when you book, so plan again in SimBrief after booking.";
         }
         else
-            _flyToStatus.Text = $"{at}Type the ICAO code of the airport you want to fly to and press Find flights. " +
+            _flyToStatus.Text = $"{at}Type the ICAO code of the airport you want to fly to and press Find flights or charter. " +
                                 "You get the airline's flights there, or a charter. Plan in SimBrief after booking, so the plan has the booked load.";
         if (speak) SayResult(_flyToStatus.Text);
     }
@@ -128,7 +128,7 @@ public sealed partial class FsAirlinesForm
     /// <summary>
     /// "How do I get to this airport?": the airline's free aircraft with the range to fly to the airport in To from
     /// where they are parked (<see cref="FsaWaysThere"/>), the pilot's own airport first. Choosing one puts its
-    /// airport in From and goes on as Find flights does, starting the aircraft choice on that type.
+    /// airport in From and goes on as Find flights or charter does, starting the aircraft choice on that type.
     /// </summary>
     private async Task AircraftThatCanFlyThereAsync()
     {

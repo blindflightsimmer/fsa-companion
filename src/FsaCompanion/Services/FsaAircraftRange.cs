@@ -2,7 +2,7 @@ namespace FsaCompanion.Services;
 
 /// <summary>
 /// Pure: roughly how far each type the airline flies can go, in nautical miles, with a typical airline load
-/// (manufacturer ranges, rounded down). Only for "Where to fly next", so a 757 is never offered Copenhagen to Bangkok;
+/// (manufacturer ranges, rounded down). Only for "Flight suggestions", so a 757 is never offered Copenhagen to Bangkok;
 /// an unknown type is sent no further than UnknownTypeMaxNm.
 /// </summary>
 public static class FsaAircraftRange

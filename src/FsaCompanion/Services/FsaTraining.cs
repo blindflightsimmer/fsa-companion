@@ -125,7 +125,7 @@ public static class FsaTraining
     /// <summary>The congratulations when the training flight that completes training comes in.</summary>
     public static string Congratulations(string firstName, string airline) =>
         $"Congratulations, {firstName}! That is your second training flight at 100 percent: you have completed {airline}'s training in FSA Companion. " +
-        "Please ask a manager to confirm your training is complete, so they can promote you on FS Airlines. Meanwhile the whole schedule is open to you here, and Where to fly next is a good place to start.";
+        "Please ask a manager to confirm your training is complete, so they can promote you on FS Airlines. Meanwhile the whole schedule is open to you here, and Flight suggestions is a good place to start.";
 
     /// <summary>
     /// Whether a rank is the airline's training rank: its number or name matches a rank whose name or short name says

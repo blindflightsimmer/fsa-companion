@@ -62,7 +62,7 @@ public sealed partial class FsAirlinesForm
     private static Func<string, FsaRunwayInfo?>? RosterRunways(NavData.IAirportDataProvider? db) =>
         db?.LongestRunways() is { } all ? icao => all.TryGetValue(icao, out var r) ? r : null : null;
 
-    private const int RosterKind = 5;
+    private const int RosterKind = 4;
     private readonly FlowLayoutPanel _rosterBookPanel = Section();
     private readonly Label _rosterBookText = new() { AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(3, 6, 3, 6) };
     private bool RosterShown => _bookKind.SelectedIndex == RosterKind;
@@ -290,7 +290,7 @@ public sealed partial class FsAirlinesForm
         if (history != null && FsaTraining.Progress(history, routes).NeedsTraining && await _svc.IsTraineeRankAsync() != false)
         {
             UpdateRosterUi();
-            SayResult("Rosters come after training. Fly your training flights first: Where to fly next lists them.");
+            SayResult("Rosters come after training. Fly your training flights first: Flight suggestions lists them.");
             return;
         }
         // the whole schedule is the pool; FS Airlines' bookable list holds only the flights from where the pilot is

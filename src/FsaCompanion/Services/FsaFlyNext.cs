@@ -39,7 +39,7 @@ public sealed record FlyNextReason(FlyNextKind Kind, string Lead, string Detail)
 public sealed record FlyNextOption(FsaRoute Route, FsaAircraft Aircraft, List<FlyNextReason> Reasons, bool NeedsMove,
     double EstimatedEarned, int Minutes, double DistanceNm);
 
-/// <summary>One line of Where to fly next's Real-world routes list: a scheduled flight from here that real airlines fly,
+/// <summary>One line of Flight suggestions's Real-world routes list: a scheduled flight from here that real airlines fly,
 /// and the airline's free aircraft here of the closest type, or null when none here can fly it (one can be moved).</summary>
 public sealed record RealWorldOption(FsaRoute Route, FsaAircraft? Aircraft, FsaRealWorldRoute Real, int Minutes, double DistanceNm);
 
@@ -64,7 +64,7 @@ public sealed record FlyNextInput(
     Func<string, FlyNextWeather?>? WeatherAt = null);
 
 /// <summary>
-/// Pure: "Where to fly next" — a short list of scheduled flights worth flying now, each with an aircraft and the
+/// Pure: "Flight suggestions" — a short list of scheduled flights worth flying now, each with an aircraft and the
 /// reasons, a light line first and then the facts. The rules (every number below is a constant in this class):
 /// <list type="bullet">
 /// <item><b>Money maker</b>: the two flights from here that earn most for each hour flown — the airline log's average
@@ -129,7 +129,7 @@ public static class FsaFlyNext
     public static int MinutesFor(double distanceNm) => distanceNm <= 0 ? 0 : (int)Math.Round(distanceNm / 440 * 60 + 25);
 
     /// <summary>
-    /// Where to fly next's Real-world routes list: EVERY scheduled flight from the pilot's airport, operating today and
+    /// Flight suggestions's Real-world routes list: EVERY scheduled flight from the pilot's airport, operating today and
     /// free to book, that real airlines fly (<see cref="FlyNextInput.RealWorld"/>), busiest first, within the length
     /// asked. Each with the airline's free aircraft here of the closest type to what really flies it (exact type, then
     /// family, then any that can fly it), best condition first; none when none here can, so Fly this one offers a move.
@@ -192,7 +192,7 @@ public static class FsaFlyNext
         Candidates(x).Select(c => c.Route.Arr.Trim().ToUpperInvariant()).Distinct().Take(WeatherAirportsChecked).ToList();
 
     /// <summary>
-    /// Where to fly next's Challenging weather and Calm weather lists: every destination that can be flown to from
+    /// Flight suggestions's Challenging weather and Calm weather lists: every destination that can be flown to from
     /// here whose weather now (<see cref="FlyNextInput.WeatherAt"/>) has that appeal, one flight for each (its best
     /// earner), best earner first. Empty for a pilot in training, and with no weather.
     /// </summary>

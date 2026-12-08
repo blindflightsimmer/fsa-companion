@@ -11,7 +11,7 @@ namespace FsaCompanion.Forms;
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
-    private const int ChallengesKind = 4;
+    private const int ChallengesKind = 3;
     private readonly FlowLayoutPanel _challengePanel = Section();
     private readonly TextBox _challengeStatus = StatusBox("Challenges status");
     private readonly ComboBox _challengeShow = Combo("Show challenges", 260);
@@ -160,7 +160,7 @@ public sealed partial class FsAirlinesForm
         _challengeDetail.AccessibleName = $"Challenge: {c.Title}";
         _challengeFlights.SetLines(new[] { FsaChallenges.IsAboutPlaces(c.Goal) || c.Goal.Aircraft != null || c.Goal.MinDistanceNm != null || c.Goal.MaxDistanceNm != null || c.Goal.MinHours != null
             ? "Press Find flights for this challenge (Alt+I) to look in the schedule."
-            : "Any flight can count towards this one: how you fly it is what matters. Book from the airline schedule or Where to fly next." });
+            : "Any flight can count towards this one: how you fly it is what matters. Book from the airline schedule or Flight suggestions." });
     }
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];

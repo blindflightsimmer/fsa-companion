@@ -198,6 +198,7 @@ public sealed partial class FsAirlinesForm
         // abort (IsFlying goes false) and when the client closes mid-flight
         bool underWay = flying && _svc.ClientRunning;
         if (_simBriefButton != null) _simBriefButton.Visible = !underWay;
+        if (_airframeButton != null) _airframeButton.Visible = !underWay;
         if (_readPlanAgainButton != null) _readPlanAgainButton.Visible = !underWay;
         // the package buttons only when there may be something to do: from what was already read, never a new read
         if (_loadPackagesButton != null) _loadPackagesButton.Visible = !underWay && PackagesMayBeWaiting();
@@ -490,8 +491,8 @@ public sealed partial class FsAirlinesForm
         await BookRouteAsync(route, there?.Icao ?? trip.AircraftIcao, there?.Id ?? t.AircraftId);
     }
 
-    /// <summary>Fills in the charter form from the trip (destination, the plan's loads as limits, its aircraft type),
-    /// for the pilot to check and book — the charter's own confirmation stays the one place a charter is booked.</summary>
+    /// <summary>A charter for the trip (its destination, the plan's loads as limits to start from, its aircraft
+    /// type), through the same steps as every charter: aircraft, limits, the summary to confirm, SimBrief.</summary>
     private async Task CharterTripAsync(TripActions t)
     {
         if (!BookingOpen()) return;
@@ -517,20 +518,14 @@ public sealed partial class FsAirlinesForm
             arrivedId = arrived.Id;
         }
         if (answer == MoveAnswer.Yes && !await PerformMoveAsync(trip.Origin)) return;
-        if (!ShowBook(CharterKind)) return;
-        _charterDest.Text = trip.Destination;
         _limitPax.Checked = trip.Passengers > 0;
         if (trip.Passengers > 0) _limitPaxValue.Value = Math.Clamp(trip.Passengers, (int)_limitPaxValue.Minimum, (int)_limitPaxValue.Maximum);
         _limitCargo.Checked = trip.CargoKg > 0;
         if (trip.CargoKg > 0) _limitCargoValue.Value = Math.Clamp((decimal)trip.CargoKg, _limitCargoValue.Minimum, _limitCargoValue.Maximum);
         _charterPreferIcao = trip.AircraftIcao.Length > 0 ? trip.AircraftIcao : null;
         _charterPreselect = arrivedId ?? t.AircraftId;
-        await LoadCharterAircraftAsync();
-        if (IsDisposed) return;
-        _charterStatus.Text = $"{from} is filled in: to {trip.Destination}" +
-                              (trip.Passengers > 0 ? FormattableString.Invariant($", up to {trip.Passengers} passengers and {FsaWeight.Text(trip.CargoKg)} of cargo") : "") +
-                              ". Check the aircraft and press Book charter. " + _charterStatus.Text;
-        _charterStatus.Focus();
+        // the plan's loads are the limits the limits step starts on; the pilot checks them there
+        await CharterAircraftAndBookAsync(trip.Origin, trip.Destination, t.IsReturn ? "The trip back" : "Charter");
     }
 
     private async Task AddTripToScheduleAsync(TripActions t)

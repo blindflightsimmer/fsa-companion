@@ -318,10 +318,10 @@ public sealed partial class FsAirlinesForm
             string here = login.Data!.Location;
             var routes = await _svc.RoutesAsync();
             if (routes == null) { SayResult("The airline's schedule could not be read. Try again in a moment."); return; }
-            // a pilot still in training flies the training flights first (Where to fly next has them)
+            // a pilot still in training flies the training flights first (Flight suggestions has them)
             if (await _svc.MyFlightsAsync() is { } history && FsaTraining.Progress(history, routes).NeedsTraining && await _svc.IsTraineeRankAsync() != false)
             {
-                SayResult("You are still in training: fly your training flights first. Where to fly next on the Flight tab shows them.");
+                SayResult("You are still in training: fly your training flights first. Flight suggestions on the Flight tab shows them.");
                 return;
             }
             var flights = VatsimFlights.Scheduled(routes, dep, arr, here, DateTime.UtcNow);
@@ -365,8 +365,9 @@ public sealed partial class FsAirlinesForm
     /// <summary>A charter: the move to the departure (an event's "into" leaves from where the pilot is), the destination
     /// asked for when the way chosen leaves it open, then the Charter booking with it filled in and the aircraft that
     /// can be chartered there; with none, the offer to move an aircraft there.</summary>
-    private async Task CharterBetweenAsync(string? dep, string? arr, string title, string? preferIcao = null, SimBriefPlan? plan = null)
+    private async Task CharterBetweenAsync(string? dep, string? arr, string title, string? preferIcao = null, SimBriefPlan? plan = null, int? preselectId = null)
     {
+        if (!BookingOpen()) return;
         using var chain = BeginChain();
         string at = dep ?? _svc.Pilot?.Location ?? "";
         // the destination first, and an aircraft at the departure, before anything costs money
@@ -391,24 +392,50 @@ public sealed partial class FsAirlinesForm
             arrivedId = arrived.Id;
         }
         if (answer == MoveAnswer.Yes && !await PerformMoveAsync(dep!)) return;
-        if (!ShowBook(CharterKind)) return;
-        _charterDest.Text = dest;
+        // a charter starts with no limits, unless a plan made for this flight gives them
+        _limitPax.Checked = _limitCargo.Checked = false;
         ApplyPlanLimitsToCharter(plan);
-        _charterPreselect = arrivedId;
+        _charterPreselect = arrivedId ?? preselectId;
         if (preferIcao != null) _charterPreferIcao = preferIcao;   // a challenge that needs a type: the list starts on it
+        await CharterAircraftAndBookAsync(at, dest, title);
+    }
+
+    /// <summary>
+    /// The rest of every charter, in one order: the aircraft, the limits, then the booking itself (the SimBrief
+    /// airframe, the summary to confirm, the packages) and the offer to plan it in SimBrief. The destination and any
+    /// limits to start from are set before this. There is no Charter page any more (2026-12-08): the list of
+    /// aircraft and the limit boxes it had are these two steps.
+    /// </summary>
+    private async Task CharterAircraftAndBookAsync(string at, string dest, string title)
+    {
+        _charterDest.Text = dest;
         await LoadCharterAircraftAsync();
+        if (IsDisposed) return;
         if (_charterList.Count == 0)
         {
-            // aircraft are free there, so the charter page itself could not be read (its words are in the status)
-            SayResult($"The charter aircraft at {at} could not be read: {_charterStatus.Text} Try Refresh charter aircraft list on the Flight tab.");
-            return;
+            // none listed: either FS Airlines' charter page could not be read, or nothing is free here (a move is offered)
+            if (_charterLoadFailed) { SayResult($"The aircraft you can charter at {at} could not be read: {_charterStatus.Text} Try again in a moment."); return; }
+            if (!await MoveAircraftForCharterAsync($"No aircraft can be chartered from {at}.") || _charterList.Count == 0) return;
         }
-        // step by step: the aircraft, then the charter's summary to confirm (BookCharterAsync), then SimBrief
         var names = _charterAircraft.Items.Cast<object>().Select(o => o.ToString() ?? "").ToList();
         using (var pick = new FsaPickDialog(Step($"Charter to {AirportLabel(dest)}: aircraft"), "Aircraft you can charter", names, "&Next", Math.Max(0, _charterAircraft.SelectedIndex), note: TakeNote()))
         {
             if (pick.ShowDialog(this) != DialogResult.OK || pick.ChosenIndex < 0) return;
             _charterAircraft.SelectedIndex = pick.ChosenIndex;
+        }
+        await ShowCharterCargoSpaceAsync();   // the most this type takes, for the cargo limit to start from
+        if (IsDisposed) return;
+        using (var limits = new FsaCharterLimitsDialog(Step($"Charter to {AirportLabel(dest)}: limits"),
+                   "FS Airlines fills a charter with as many passengers and as much cargo as the aircraft takes. Tick a limit to carry less; " +
+                   "leave both unticked for no limit. The load is then kept within your SimBrief airframe in the next steps.",
+                   _limitPax.Checked ? (int)_limitPaxValue.Value : null, _limitCargo.Checked ? (int)_limitCargoValue.Value : null,
+                   _limitCargoValue.Value, _limitCargoValue.AccessibleName ?? "Cargo limit in kilograms"))
+        {
+            if (limits.ShowDialog(this) != DialogResult.OK) return;
+            _limitPax.Checked = limits.PassengerLimit is int;
+            if (limits.PassengerLimit is int p) _limitPaxValue.Value = Math.Clamp(p, (int)_limitPaxValue.Minimum, (int)_limitPaxValue.Maximum);
+            _limitCargo.Checked = limits.CargoLimitKg is int;
+            if (limits.CargoLimitKg is int c) _limitCargoValue.Value = Math.Clamp(c, _limitCargoValue.Minimum, _limitCargoValue.Maximum);
         }
         await BookCharterAsync();
         if (_hasFlight && _svc.Booked is { IsCharter: true } &&

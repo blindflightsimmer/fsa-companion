@@ -9,7 +9,7 @@ internal static class FsaSteps
 }
 
 /// <summary>
-/// The booking chains (fly into, charter, move, Where to fly next, a challenge, a tour) ask several questions one
+/// The booking chains (fly into, charter, move, Flight suggestions, a challenge, a tour) ask several questions one
 /// after another, each in its own dialog. Each dialog's title starts with its step, so a pilot who was interrupted
 /// knows where they are; the screen reader reads the title itself, nothing is spoken for it. How many steps there will
 /// be depends on the answers (a move, an aircraft to move, a charter instead), so the titles say "Step N", never a

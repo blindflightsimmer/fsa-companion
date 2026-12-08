@@ -11,7 +11,7 @@ namespace FsaCompanion.Forms;
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
-    private const int MyToursKind = 6;
+    private const int MyToursKind = 5;
     private readonly FlowLayoutPanel _myToursPanel = Section();
     private readonly TextBox _myToursStatus = StatusBox("My tours status");
     private readonly DisplayListBox _myToursList = List("My tours", 150);

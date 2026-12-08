@@ -354,7 +354,7 @@ public static class VatsimFlights
         string today = ((int)nowUtc.DayOfWeek == 0 ? 7 : (int)nowUtc.DayOfWeek).ToString(CultureInfo.InvariantCulture);
         bool Same(string a, string? b) => b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         return routes
-            .Where(r => r.FlightType != 1)   // training flights are for training, offered in Where to fly next
+            .Where(r => r.FlightType != 1)   // training flights are for training, offered in Flight suggestions
             .Where(r => (dep == null || Same(r.Dep, dep)) && (arr == null || Same(r.Arr, arr)))
             .Where(r => dep != null || arr != null)
             .OrderByDescending(r => Same(r.Dep, here))

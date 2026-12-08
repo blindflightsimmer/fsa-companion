@@ -2,6 +2,13 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.37.0 - 8 December 2026
+- Charter is no longer a separate choice under How do you want to book. A charter is booked from Fly to an airport (Find flights, then Book a charter instead), and from Charter there and Charter with this aircraft, always through the same steps: aircraft, limits, SimBrief airframe, summary, packages, SimBrief. The passenger and cargo limits are now their own step; press Enter there for no limit.
+- Fly to an airport: the Find flights button is now Find flights or charter, so a charter is easy to find.
+- Where to fly next is now called Flight suggestions.
+- SimBrief airframe: when you book an aircraft you have flown before, the airframe you used with it last time is used without asking, and the booking says which. To change it, press Change SimBrief airframe in a charter's summary, or the new SimBrief airframe button on the Flight tab once the flight is booked. An aircraft you have not flown before still asks.
+- Fleet tab, Charter with this aircraft: a destination already typed in Fly to an airport is used; otherwise you are asked for it.
+
 ## 1.36.2 - 8 December 2026
 - Airline schedule: changing From, To or another filter no longer lags. Listing the whole schedule took over a second each time, and longer the first time while the airports were named one by one; it is now about ten times quicker.
 

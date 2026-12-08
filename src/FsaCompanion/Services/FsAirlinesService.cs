@@ -2925,7 +2925,7 @@ public sealed partial class FsAirlinesService : IDisposable
     }
 
     /// <summary>
-    /// The fleet for planning (Where to fly next, the training welcome): the website's export where this pilot may
+    /// The fleet for planning (Flight suggestions, the training welcome): the website's export where this pilot may
     /// download it — it sits under the Fleets page's Management Options, so an ordinary pilot may well not — else the
     /// API's list with each aircraft's fleet NAME filled in from the airline's fleet list (kept a week) and its status
     /// number in the export's words (FsaAircraft.StatusWords), so a non-manager gets the same suggestions: only the
@@ -2934,7 +2934,7 @@ public sealed partial class FsAirlinesService : IDisposable
     public Task<List<FsaAircraft>?> FleetForPlanningAsync() => FleetListAsync();
 
     /// <summary>
-    /// The airline's aircraft for the Fleet tab, Where to fly next and the training window, with fleet number AND name,
+    /// The airline's aircraft for the Fleet tab, Flight suggestions and the training window, with fleet number AND name,
     /// status words and (from the export) the last flight. The website's export where this pilot may download it (no
     /// API allowance; built live), its fleet names given their numbers from the fleet list so the Fleet tab's fleet
     /// filter works; else the API's list with names and status words filled in. <paramref name="refresh"/> reads it

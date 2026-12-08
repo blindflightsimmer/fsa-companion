@@ -4,7 +4,7 @@ using FsaCompanion.Services;
 namespace FsaCompanion.Forms;
 
 /// <summary>
-/// The Flight tab's "Where to fly next" (FsaFlyNext): a short list of scheduled flights worth flying now, each with its
+/// The Flight tab's "Flight suggestions" (FsaFlyNext): a short list of scheduled flights worth flying now, each with its
 /// reasons, and one button that does the rest — the move when the flight leaves from elsewhere (its cost asked
 /// first), the booking with the suggested aircraft chosen, then the offer to plan it in SimBrief. Built from what FSA
 /// Companion already keeps: the route list, the airline's log, the pilot's history, the Flight Monitor's live flights;
@@ -12,9 +12,9 @@ namespace FsaCompanion.Forms;
 /// </summary>
 public sealed partial class FsAirlinesForm
 {
-    private const int WhereNextKind = 3;
+    private const int WhereNextKind = 2;
     private readonly FlowLayoutPanel _flyNextPanel = Section();
-    private readonly TextBox _flyNextStatus = StatusBox("Where to fly next status");
+    private readonly TextBox _flyNextStatus = StatusBox("Flight suggestions status");
     private readonly ComboBox _flyNextShow = Combo("Show", 180);
     private readonly ComboBox _flyNextLength = Combo("How long", 160);
     private readonly DisplayListBox _flyNextList = List("Suggestions", 220);
@@ -318,14 +318,14 @@ public sealed partial class FsAirlinesForm
         }
         if (i < 0 || i >= _flyNext.Count) return;
         var o = _flyNext[i];
-        if (await FlyRouteAsync(o.Route, o.Aircraft, "Where to fly next", training: o.Route.FlightType == 1))
+        if (await FlyRouteAsync(o.Route, o.Aircraft, "Flight suggestions", training: o.Route.FlightType == 1))
             Log.Info("flynext", $"booked {o.Route.Number} {o.Route.Dep}-{o.Route.Arr} for {string.Join(", ", o.Reasons.Select(r => r.Kind))}");
     }
 
     /// <summary>
     /// A route from start to dispatch: the move when it leaves from somewhere else than the pilot (the move asks and
     /// gives its cost), the booking with this aircraft chosen in the aircraft list (any that can fly it is still
-    /// offered), then the offer to plan it in SimBrief. Shared by Where to fly next and the training welcome.
+    /// offered), then the offer to plan it in SimBrief. Shared by Flight suggestions and the training welcome.
     /// </summary>
     private Task<bool> FlyRouteAsync(FsaRoute route, FsaAircraft? aircraft, string title, bool training = false, string? preferIcao = null, string lead = "",
         bool aircraftJustLanded = false) =>
@@ -421,7 +421,7 @@ public sealed partial class FsAirlinesForm
             var before = FsaTraining.Progress(history, routes);
             if (!before.NeedsTraining && !before.JustCompleted && history.Count > 0)
             {
-                if (!onlyWhileTraining) SayResult("You have finished training. Where to fly next suggests flights from the whole schedule.");
+                if (!onlyWhileTraining) SayResult("You have finished training. Flight suggestions suggests flights from the whole schedule.");
                 return;
             }
             // possibly in training: the rank decides, and the training flights are read fresh (they are set on the website)
@@ -434,7 +434,7 @@ public sealed partial class FsAirlinesForm
             var progress = FsaTraining.Progress(history, routes, trainee);
             if (!progress.NeedsTraining)
             {
-                if (!onlyWhileTraining) SayResult("You have finished training. Where to fly next suggests flights from the whole schedule.");
+                if (!onlyWhileTraining) SayResult("You have finished training. Flight suggestions suggests flights from the whole schedule.");
                 return;
             }
             var choices = FsaTraining.Choices(routes, fleet, login.Data!.Location, progress.LastTraining);

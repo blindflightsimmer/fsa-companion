@@ -137,7 +137,7 @@ public class UserSettings
     /// <summary>Check the suggested stands against VATSIM's live traffic (and VATSIM UK's stand system at UK airports).</summary>
     public bool CheckVatsimStands { get; set; } = true;
 
-    /// <summary>Say which airports have a controller on VATSIM now: when a flight is booked, and in Where to fly next.</summary>
+    /// <summary>Say which airports have a controller on VATSIM now: when a flight is booked, and in Flight suggestions.</summary>
     public bool ShowVatsimAtc { get; set; } = true;
 
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
