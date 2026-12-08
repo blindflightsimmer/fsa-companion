@@ -16,6 +16,11 @@ public static class ComboTypeAhead
     {
         typed = typed.Trim();
         if (typed.Length == 0) return -1;
+        // a type's ICAO code in brackets wins outright: "b738" is "Boeing 737-800 (B738)", and "a320" is the A320
+        // even where "Airbus A320neo (A20N)" would be the first choice with a word starting A320
+        string code = $"({typed})";
+        for (int i = 0; i < items.Count; i++)
+            if (items[i].EndsWith(code, StringComparison.OrdinalIgnoreCase)) return i;
         for (int i = 0; i < items.Count; i++)
             if (items[i].StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return i;
         for (int i = 0; i < items.Count; i++)

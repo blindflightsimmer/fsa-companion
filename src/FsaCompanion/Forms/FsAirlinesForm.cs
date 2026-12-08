@@ -2396,10 +2396,6 @@ public sealed partial class FsAirlinesForm : Form
             var typeNames = new List<string> { "All types" };
             typeNames.AddRange(_fleet.Select(_svc.TypeName).Distinct().OrderBy(x => x));
             SetFilterChoices(_typeFilter, typeNames);
-            var places = new List<string> { "Anywhere" };
-            if (_svc.Pilot?.Location is { Length: > 0 } mine) places.Add($"At my airport ({mine})");
-            places.AddRange(_fleet.Select(a => a.Location).Where(l => l.Length > 0).Distinct().OrderBy(x => x));
-            SetFilterChoices(_locationFilter, places);
         }
         finally { _fillingFleet = false; }
         ApplyFleetFilter();
@@ -2448,14 +2444,17 @@ public sealed partial class FsAirlinesForm : Form
         string? fleetName = _fleetFilter.SelectedIndex > 0 ? _fleetFilter.SelectedItem as string : null;
         int? fleetId = fleetName != null ? _fleets.FirstOrDefault(f => f.Name == fleetName)?.Id : null;
         string? type = _typeFilter.SelectedIndex > 0 ? _typeFilter.SelectedItem as string : null;
-        string loc = _locationFilter.SelectedItem as string ?? "";
-        string? location = loc.StartsWith("Anywhere") || loc.Length == 0 ? null : loc.StartsWith("At my airport") ? _svc.Pilot?.Location : loc;
-        string q = _search.Text.Trim();
-        _shownAircraft = _fleet
+        var narrowed = _fleet
             .Where(a => fleetId == null || a.FleetId == fleetId)
             .Where(a => type == null || _svc.TypeName(a) == type)
-            .Where(a => location == null || a.Location == location)
             .Where(a => _conditionFilter.SelectedIndex switch { 1 => a.Condition >= 90, 2 => a.Condition < 90, _ => true })
+            .ToList();
+        // Location offers only the airports where those aircraft are now (a type chosen: just its airports)
+        SetLocationChoices(FsaFleetPlaces.Choices(narrowed, _svc.Pilot?.Location));
+        string? location = FsaFleetPlaces.AirportOf(_locationFilter.SelectedItem as string);
+        string q = _search.Text.Trim();
+        _shownAircraft = narrowed
+            .Where(a => location == null || string.Equals(a.Location, location, StringComparison.OrdinalIgnoreCase))
             .Where(a => q.Length == 0 || a.Registration.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                         || a.Location.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Icao.Contains(q, StringComparison.OrdinalIgnoreCase)
                         || _svc.TypeName(a).Contains(q, StringComparison.OrdinalIgnoreCase))
@@ -2468,6 +2467,29 @@ public sealed partial class FsAirlinesForm : Form
             FleetExtras(a)).ToList());
         _fleetList.AccessibleName = $"Aircraft, {_shownAircraft.Count} found";
         UpdateMoveButtons();
+    }
+
+    /// <summary>The Location filter's choices, changed only when they differ (a combo refilled under the focus is
+    /// read out again); the pilot's airport is kept when it is still offered, else it goes back to Anywhere.</summary>
+    private void SetLocationChoices(List<string> items)
+    {
+        var box = _locationFilter;
+        if (box.Items.Count == items.Count && box.Items.Cast<object>().Select(o => o as string).SequenceEqual(items))
+        {
+            if (box.SelectedIndex < 0 && items.Count > 0) { _fillingFleet = true; try { box.SelectedIndex = 0; } finally { _fillingFleet = false; } }
+            return;
+        }
+        string? keep = box.SelectedItem as string;
+        bool was = _fillingFleet;
+        _fillingFleet = true;
+        box.BeginUpdate();
+        try
+        {
+            box.Items.Clear();
+            box.Items.AddRange(items.Cast<object>().ToArray());
+            if (items.Count > 0) box.SelectedIndex = FsaFleetPlaces.KeepIndex(items, keep);
+        }
+        finally { box.EndUpdate(); _fillingFleet = was; }
     }
 
     /// <summary>What the export adds to an aircraft's line: its status when it is not free to book, and when it last

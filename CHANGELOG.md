@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.10 - 8 December 2026
+- Fleet tab: typing an aircraft type's ICAO code in the Type box lands on that type, for example b738 for the Boeing 737-800, even where another type's name starts with the same letters.
+- Fleet tab: Location now lists only the airports where the aircraft left by Fleet, Type and Condition are parked, with how many are there ("EGLL, 3 aircraft"). Choose a type and you get just the airports that have one. At my airport is offered only when one is at yours.
+
 ## 1.39.9 - 8 December 2026
 - Plan in SimBrief: a departure time that is already past, or less than 30 minutes away, becomes 30 minutes from now, so you have time to set up. FS Airlines gives a charter the minute it was booked as its departure, and a plan made straight after booking said "planned off blocks 5 minutes ago". A departure planned for later the same day is kept.
 - Packages tab: a Find box (Alt+D) narrows the destinations as you type an airport code or a city, and the list can be sorted by airport code or by city.
