@@ -25,6 +25,16 @@ namespace FsaCompanion.Forms
         /// Reconcile <paramref name="lb"/>'s items to <paramref name="lines"/> in place. No-ops when
         /// the content is identical (no flicker, no re-read). Safe on a disposed control.
         /// </summary>
+        /// <summary>From this many rows, a list whose row count changes is refilled in one go.</summary>
+        public const int BulkRows = 300;
+
+        private static object[] ToArray(IReadOnlyList<string> lines)
+        {
+            var a = new object[lines.Count];
+            for (int i = 0; i < a.Length; i++) a[i] = lines[i];
+            return a;
+        }
+
         public static void UpdateInPlace(ListBox lb, IReadOnlyList<string> lines)
         {
             if (lb == null || lb.IsDisposed || lines == null) return;
@@ -35,7 +45,7 @@ namespace FsaCompanion.Forms
             {
                 if (n == 0) return;
                 lb.BeginUpdate();
-                try { for (int i = 0; i < n; i++) lb.Items.Add(lines[i]); }
+                try { lb.Items.AddRange(ToArray(lines)); }   // one call: adding 3,600 rows one by one took over a second
                 finally { lb.EndUpdate(); }
                 return;
             }
@@ -58,12 +68,23 @@ namespace FsaCompanion.Forms
             lb.BeginUpdate();
             try
             {
-                // Grow/shrink the tail in place, then rewrite only the changed rows.
-                while (lb.Items.Count > n) lb.Items.RemoveAt(lb.Items.Count - 1);
-                while (lb.Items.Count < n) lb.Items.Add("");
-                for (int i = 0; i < n; i++)
-                    if (!string.Equals(lb.Items[i] as string, lines[i], StringComparison.Ordinal))
-                        lb.Items[i] = lines[i];
+                // A long list that changes size is another list (a filter changed): one clear and one AddRange.
+                // Row by row, the airline's whole schedule (3,600 routes) took about 1.4 seconds each time
+                // (measured 2026-12-08); the selection is put back by content below either way.
+                if (Math.Max(n, lb.Items.Count) >= BulkRows && lb.Items.Count != n)
+                {
+                    lb.Items.Clear();
+                    lb.Items.AddRange(ToArray(lines));
+                }
+                else
+                {
+                    // Grow/shrink the tail in place, then rewrite only the changed rows.
+                    while (lb.Items.Count > n) lb.Items.RemoveAt(lb.Items.Count - 1);
+                    while (lb.Items.Count < n) lb.Items.Add("");
+                    for (int i = 0; i < n; i++)
+                        if (!string.Equals(lb.Items[i] as string, lines[i], StringComparison.Ordinal))
+                            lb.Items[i] = lines[i];
+                }
             }
             finally
             {

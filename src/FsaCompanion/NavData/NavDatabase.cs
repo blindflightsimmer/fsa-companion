@@ -25,6 +25,10 @@ public interface IAirportDataProvider
     /// <summary>Every airport's position by ICAO code (and by ident), read in ONE query: for work over thousands of
     /// routes, where <see cref="GetAirport"/> is a full table scan each (11 ms on 84,000 airports). Null when not offered.</summary>
     IReadOnlyDictionary<string, (double lat, double lon)>? AllPositions() => null;
+
+    /// <summary>Every airport's name by ICAO code (and by ident), read in ONE query, for naming the airports of a
+    /// whole schedule (a <see cref="GetAirport"/> per airport froze the schedule list for seconds). Null when not offered.</summary>
+    IReadOnlyDictionary<string, string>? AllNames() => null;
 }
 
 /// <summary>
@@ -104,6 +108,37 @@ public sealed class NavDatabase : IAirportDataProvider
         catch (Exception ex)
         {
             Log.Warn("NavData", $"AllPositions: {ex.Message}");
+            return null;
+        }
+    }
+
+    private Dictionary<string, string>? _names;
+
+    public IReadOnlyDictionary<string, string>? AllNames()
+    {
+        if (_names != null) return _names;
+        if (!DatabaseExists) return null;
+        try
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            using var c = new SqliteConnection(_connectionString);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT ident, icao, name FROM airport";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                string name = r["name"] as string ?? "";
+                if (r["icao"] is string icao && icao.Length > 0) d.TryAdd(icao, name);
+                if (r["ident"] is string ident && ident.Length > 0) d[ident] = name;   // the ident's own airport wins, as GetAirport picks
+            }
+            foreach (var (old, now) in FormerCodes)
+                if (!d.ContainsKey(old) && d.TryGetValue(now, out var same)) d[old] = same;
+            return _names = d;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("NavData", $"AllNames: {ex.Message}");
             return null;
         }
     }

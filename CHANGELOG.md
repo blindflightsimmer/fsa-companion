@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.36.2 - 8 December 2026
+- Airline schedule: changing From, To or another filter no longer lags. Listing the whole schedule took over a second each time, and longer the first time while the airports were named one by one; it is now about ten times quicker.
+
 ## 1.36.1 - 8 December 2026
 - Airline schedule: with From on Any airport (or an airport you are not at), the whole schedule is now listed, so To has every destination. It used to list only the flights from your own airport while Only flights I can book now was ticked.
 - Kuwait International is known under its old code OKBK, which FS Airlines' schedule still uses, so flights there have a name, a distance and a believable flight time (Los Angeles to Kuwait read "flight time 50 minutes").

@@ -1409,9 +1409,11 @@ public sealed partial class FsAirlinesForm : Form
         string? keep = _from.SelectedItem as string;
         _from.Items.Clear();
         string? mine = _svc.Pilot?.Location;
+        _from.BeginUpdate();
         _from.Items.Add("Any airport");
         if (!string.IsNullOrEmpty(mine)) _from.Items.Add($"My airport ({mine})");
-        foreach (var d in RouteSource(null).Select(r => r.Dep).Distinct().OrderBy(x => x)) _from.Items.Add(d);
+        _from.Items.AddRange(RouteSource(null).Select(r => r.Dep).Distinct().OrderBy(x => x).Cast<object>().ToArray());
+        _from.EndUpdate();
         int idx = keep != null ? _from.Items.IndexOf(keep) : -1;
         _from.SelectedIndex = idx >= 0 ? idx : (!string.IsNullOrEmpty(mine) ? 1 : 0);
         _fillingBook = false;
@@ -1431,14 +1433,18 @@ public sealed partial class FsAirlinesForm : Form
         _fillingBook = true;
         string? from = FromIcao();
         var pool = RouteSource(from).Where(r => from == null || r.Dep == from).ToList();
+        _to.BeginUpdate();
         _to.Items.Clear();
         _to.Items.Add("Any destination");
-        foreach (var a in pool.Select(r => r.Arr).Distinct().OrderBy(x => x)) _to.Items.Add(a);
+        _to.Items.AddRange(pool.Select(r => r.Arr).Distinct().OrderBy(x => x).Cast<object>().ToArray());
         _to.SelectedIndex = 0;
+        _to.EndUpdate();
+        _country.BeginUpdate();
         _country.Items.Clear();
         _country.Items.Add("Any country");
-        foreach (var c in pool.Select(r => r.ArrCountry).Where(c => c.Length > 0).Distinct().OrderBy(x => x)) _country.Items.Add(c);
+        _country.Items.AddRange(pool.Select(r => r.ArrCountry).Where(c => c.Length > 0).Distinct().OrderBy(x => x).Cast<object>().ToArray());
         _country.SelectedIndex = 0;
+        _country.EndUpdate();
         _fillingBook = false;
     }
 

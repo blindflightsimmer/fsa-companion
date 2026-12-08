@@ -2472,8 +2472,13 @@ public sealed partial class FsAirlinesService : IDisposable
     {
         if (string.IsNullOrEmpty(icao)) return icao;
         if (AirportNames.TryGetValue(icao, out var known)) return known;
-        var a = db?.GetAirport(icao);
-        string name = a != null && !string.IsNullOrWhiteSpace(a.Name) ? $"{a.Name} ({icao})" : icao;
+        string name;
+        if (db?.AllNames() is { } names) name = names.TryGetValue(icao, out var n) && !string.IsNullOrWhiteSpace(n) ? $"{n} ({icao})" : icao;
+        else
+        {
+            var a = db?.GetAirport(icao);
+            name = a != null && !string.IsNullOrWhiteSpace(a.Name) ? $"{a.Name} ({icao})" : icao;
+        }
         if (db != null) AirportNames[icao] = name;
         return name;
     }
