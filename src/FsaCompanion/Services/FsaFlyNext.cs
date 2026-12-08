@@ -155,7 +155,8 @@ public static class FsaFlyNext
             if (x.MaxMinutes > 0 && (minutes == 0 || minutes > x.MaxMinutes)) continue;
             string?[] wanted = w.Types.OrderByDescending(kv => kv.Value).Select(kv => (string?)kv.Key).ToArray();
             var ac = parked.Where(a => Allowed(r, a) && FsaAircraftRange.CanFly(a.Icao, nm))
-                .OrderBy(a => FsaRealWorldRoutes.Closeness(a.Icao, wanted)).ThenByDescending(a => a.Condition).FirstOrDefault();
+                .OrderBy(a => FsaRealWorldRoutes.Closeness(a.Icao, wanted)).ThenBy(a => FsaRealWorldRoutes.SizeGap(a.Icao, w, nm))
+                .ThenByDescending(a => a.Condition).FirstOrDefault();
             list.Add(new RealWorldOption(r, ac, w, minutes, nm));
         }
         return list.OrderByDescending(o => o.Real.Flights).ThenBy(o => o.Route.Number, StringComparer.Ordinal).ToList();

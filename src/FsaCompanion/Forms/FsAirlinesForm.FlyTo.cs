@@ -61,8 +61,13 @@ public sealed partial class FsAirlinesForm
     {
         if (!BookingOpen()) return;
         ApplyTypedAirports();
-        if (CheckedAirport(_to, ToIcao(), "to") is not { } arr) return;
-        string? from = FromIcao() ?? _svc.Pilot?.Location?.ToUpperInvariant();
+        // a line chosen in the list gives the two airports (and, on the real-world list, the aircraft it named);
+        // otherwise the From and To boxes
+        var line = _routeListChosen ? SelectedRealWorld() : null;
+        var picked = _routeListChosen && line == null ? SelectedRoute() : null;
+        string? lineArr = line?.Arr ?? picked?.Arr, lineDep = line?.Dep ?? picked?.Dep;
+        if (CheckedAirport(_to, lineArr ?? ToIcao(), "to") is not { } arr) return;
+        string? from = lineDep ?? FromIcao() ?? _svc.Pilot?.Location?.ToUpperInvariant();
         if (CheckedAirport(_from, string.IsNullOrEmpty(from) ? null : from, "from") is not { } dep) return;
         if (Same(dep, arr)) { FocusThenSay(_to, $"That is {dep} itself. Choose another destination."); return; }
         using var chain = BeginChain();
@@ -76,7 +81,7 @@ public sealed partial class FsAirlinesForm
         var latest = await LatestPlanAsync();
         if (IsDisposed) return;
         var plan = latest != null && Same(latest.Origin, dep) && Same(latest.Destination, arr) ? latest : null;
-        await CharterBetweenAsync(dep, arr, FindTitle, plan?.AircraftIcao is { Length: > 0 } type ? type : null, plan);
+        await CharterBetweenAsync(dep, arr, FindTitle, line?.Aircraft?.Icao ?? (plan?.AircraftIcao is { Length: > 0 } type ? type : null), plan, line?.Aircraft?.Id);
     }
 
     /// <summary>

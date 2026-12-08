@@ -12,10 +12,14 @@ Environment:
   PREVIOUS                                  last night's file (kept airports and where the rotation stopped).
   OUT                                       where to write tonight's file.
   AIRCRAFT_DB                               OpenSky's aircraft database CSV (icao24 to type), downloaded when missing.
+  TAR1090_DB                                tar1090-db's aircraft.csv.gz (icao24;registration;type;...), downloaded when
+                                            missing. Updated far more often than OpenSky's, so it wins where both know an
+                                            aircraft: with OpenSky's alone 17 % of routes had no type (newer aircraft).
   FLIGHTS_FIXTURE                           tests only: a JSON file of {airport: [flights]} instead of OpenSky.
 """
 import csv
 import datetime
+import gzip
 import json
 import math
 import os
@@ -32,6 +36,7 @@ AIRCRAFT_DB_URLS = [
     "https://opensky-network.org/datasets/metadata/aircraftDatabase.csv",
     "https://s3.opensky-network.org/data-samples/metadata/aircraftDatabase.csv",
 ]
+TAR1090_DB_URL = "https://github.com/wiedehopf/tar1090-db/raw/csv/aircraft.csv.gz"
 FSA_ENDPOINT = "https://www.fsairlines.net/va_interface2.php"
 VA_ID = 47011
 PER_RUN = 160                   # tried a run; the daily allowance (4,000 credits, ~30 an airport) stops it at ~130
@@ -90,6 +95,41 @@ def aircraft_types(path):
                 if icao and re.fullmatch(r"[A-Z0-9]{2,4}", t):
                     types[icao] = t
     log(f"{len(types)} aircraft with a type")
+    return types
+
+
+def tar1090_types(path):
+    """icao24 (lower case) to ICAO type code, from tar1090-db (semicolon separated: icao24;registration;type;...)."""
+    if not os.path.exists(path):
+        try:
+            log(f"downloading the tar1090 aircraft database from {TAR1090_DB_URL}")
+            urllib.request.urlretrieve(TAR1090_DB_URL, path)
+        except (urllib.error.URLError, OSError) as ex:
+            log(f"  failed: {ex}")
+    types = {}
+    if os.path.exists(path):
+        try:
+            with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    p = line.split(";")
+                    if len(p) < 3:
+                        continue
+                    icao, t = p[0].strip().lower(), p[2].strip().upper()
+                    if re.fullmatch(r"[0-9a-f]{6}", icao) and re.fullmatch(r"[A-Z0-9]{2,4}", t):
+                        types[icao] = t
+        except (OSError, EOFError) as ex:
+            log(f"  could not read {path}: {ex}")
+    log(f"{len(types)} aircraft with a type in tar1090-db")
+    return types
+
+
+def all_types():
+    """Both databases: tar1090-db's type wins where both know an aircraft (it is the fresher one)."""
+    types = aircraft_types(os.environ.get("AIRCRAFT_DB", "aircraftDatabase.csv"))
+    fresh = tar1090_types(os.environ.get("TAR1090_DB", "tar1090-aircraft.csv.gz"))
+    added = sum(1 for k in fresh if k not in types)
+    types.update(fresh)
+    log(f"{len(types)} aircraft with a type in all ({added} only in tar1090-db)")
     return types
 
 
@@ -180,7 +220,7 @@ def main():
     begin = int(datetime.datetime(day.year, day.month, day.day, tzinfo=datetime.timezone.utc).timestamp())
     end = begin + 86399
     token = opensky_token(cid, secret) if fixture is None else ""
-    types = aircraft_types(os.environ.get("AIRCRAFT_DB", "aircraftDatabase.csv")) if fixture is None else {}
+    types = all_types() if fixture is None else {}
 
     kept = {k: v for k, v in previous.get("airports", {}).items() if k in sched or k in set(extras)}
     done = 0

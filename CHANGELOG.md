@@ -2,6 +2,16 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.0 - 8 December 2026
+- Find a flight: new **Show real-world routes** tick box (Alt+W). The list shows routes real airlines fly, narrowed by From, To and the other filters, and only those with one of the airline's aircraft at the departure that can fly them. Routes in the schedule book as usual; routes not in it say "Not in the schedule", and you add them to the schedule or book a charter.
+- With an airport in From, real flights leaving there now (at the stand, taxiing or just airborne) come first, with callsign, airline, type and destination.
+- A box beside it narrows the list: leaving now, in the schedule, or not in it. To and Country offer only what the list has.
+- The aircraft named for a real-world route is the closest match: same type, then family, then size. Flight suggestions' real-world list uses the same rule, so a turboprop route no longer picks an MD-11.
+- An aircraft too big for the destination's runway comes after every one that fits, and if it is the only one there the line says the runway is short for it. Where no real type is known for a route, its length decides the size (a short hop gets a narrow-body, a long-haul a wide-body).
+- Find a flight: when the real-world list is empty, it says why: the airport has no real-world routes yet, the airline has no free aircraft there, or none that can fly them.
+- Fleet: the Location box takes a typed airport code (Enter says how many aircraft are there, or none). Typing a code with no aircraft used to jump to an unrelated airport.
+- Book a charter uses the line you are on in the list, and the aircraft step starts on the aircraft the line named.
+
 ## 1.39.10 - 8 December 2026
 - Fleet tab: typing an aircraft type's ICAO code in the Type box lands on that type, for example b738 for the Boeing 737-800, even where another type's name starts with the same letters.
 - Fleet tab: Location now lists only the airports where the aircraft left by Fleet, Type and Condition are parked, with how many are there ("EGLL, 3 aircraft"). Choose a type and you get just the airports that have one. At my airport is offered only when one is at yours.

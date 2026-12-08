@@ -84,6 +84,54 @@ public static class FsaRealWorldRoutes
         return int.MaxValue;
     }
 
+    /// <summary>
+    /// A type's size, 1 to 6: 1 light aircraft and business jets, 2 turboprop airliners (ATR, Dash 8, Saab), 3 regional
+    /// jets (CRJ, E-Jet, A220), 4 narrow-bodies (A320 family, 737, 757), 5 wide-bodies (A300 to A350, 767, 777, 787,
+    /// MD-11), 6 the 747 and A380. A type not listed is judged from its range; null when nothing is known about it.
+    /// </summary>
+    public static int? Size(string icaoType)
+    {
+        string t = icaoType.Trim().ToUpperInvariant();
+        switch (Family(t))
+        {
+            case "ATR" or "Dash 8": return 2;
+            case "CRJ" or "E-Jet" or "A220": return 3;
+            case "A320 family" or "737" or "757": return 4;
+            case "A330" or "A340" or "A350" or "767" or "777" or "787" or "MD-11": return 5;
+            case "747" or "A380": return 6;
+        }
+        if (t is "SF34" or "SB20" or "JS41" or "B190" or "F50" or "D328") return 2;
+        if (t is "A306" or "A30B" or "A310" or "B74D" or "DC10") return 5;
+        if (t is "RJ85" or "RJ1H" or "B461" or "B462" or "B463" or "F70" or "F100" or "E135" or "E145") return 3;
+        return FsaAircraftRange.Of(t) switch
+        {
+            null => null,
+            < 1300 => 1,   // light aircraft and small turboprops: the range table's short end
+            _ => null,     // business jets reach airliner ranges, so range says nothing about their size
+        };
+    }
+
+    /// <summary>
+    /// How far an aircraft type is in size from what really flies the route, lower is closer: for ordering the
+    /// airline's aircraft when none is the same type or family as one seen on it. The types seen are weighted by
+    /// flights, so a route flown mostly by ATRs prefers an A320neo to an MD-11. Unknown sizes come last.
+    /// </summary>
+    /// <param name="distanceNm">The route's length: when no type seen on it has a known size, the size expected for
+    /// that distance stands in (EGNX to EGJB was recorded with no types, and the MD-11 won on condition).</param>
+    public static double SizeGap(string icao, FsaRealWorldRoute r, double distanceNm = 0)
+    {
+        if (Size(icao) is not int mine) return double.MaxValue;
+        double sum = 0, n = 0;
+        foreach (var kv in r.Types)
+            if (Size(kv.Key) is int s) { sum += s * kv.Value; n += kv.Value; }
+        if (n > 0) return Math.Abs(mine - sum / n);
+        return ExpectedSize(distanceNm) is int e ? Math.Abs(mine - e) : double.MaxValue;
+    }
+
+    /// <summary>The size an airline route of this length is usually flown with: regional under 300 nm, narrow-body
+    /// under 2,500 nm, wide-body beyond; null with no distance.</summary>
+    public static int? ExpectedSize(double distanceNm) => distanceNm <= 0 ? null : distanceNm < 300 ? 3 : distanceNm < 2500 ? 4 : 5;
+
     /// <summary>The type seen most on the route, or null.</summary>
     public static string? TopType(FsaRealWorldRoute r) => r.Types.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key).FirstOrDefault();
 

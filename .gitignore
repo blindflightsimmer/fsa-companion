@@ -9,3 +9,4 @@ TestResults/
 fsa_api_key.txt
 
 .wrangler/
+__pycache__/

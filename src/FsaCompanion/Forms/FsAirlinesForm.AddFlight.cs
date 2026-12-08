@@ -30,7 +30,7 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>Shown unless this pilot is known not to be allowed to add routes; while that is unknown the button
     /// shows and pressing it explains.</summary>
-    private void UpdateAddFlightButtons() => _addFlightSchedule.Visible = _svc.CanAddRoutes != false;
+    private void UpdateAddFlightButtons() => _addFlightSchedule.Visible = _svc.CanAddRoutes != false && !RealWorldShown;   // the real-world list adds per line
 
     /// <summary>
     /// Asks for the two airports (starting on the ones the schedule filter or the pilot's position gives), then:

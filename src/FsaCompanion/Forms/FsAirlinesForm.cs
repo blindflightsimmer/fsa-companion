@@ -1309,6 +1309,24 @@ public sealed partial class FsAirlinesForm : Form
     private List<FsaRoute>? _bookable;
     private List<FsaRoute> _shownRoutes = new();
     private bool _fillingBook;
+    // Show real-world routes (2026-12-08): the list shows the real-world file's routes the filters leave, scheduled or not
+    private readonly CheckBox _showRealWorld = new() { Text = "Show real-&world routes", AutoSize = true, FlatStyle = FlatStyle.System };
+    private Dictionary<string, FsaRealWorldRoute>? _findReal;
+    private List<FsaAircraft>? _findRealFleet;
+    private IReadOnlyDictionary<string, (double lat, double lon)>? _findPositions;
+    private IReadOnlyDictionary<string, FsaRunwayInfo>? _findRunways;
+    private bool _findRealLoading, _findRealTried;
+    private List<FindRealWorldEntry> _shownReal = new();
+    private bool RealWorldShown => _showRealWorld.Checked;
+    // what is leaving the From airport now (adsb.lol + adsbdb), kept a minute per airport; null list = could not be read
+    private readonly ComboBox _realWorldWhich = Combo("Which real-world routes", 200);
+    private readonly Dictionary<string, (DateTime at, List<LiveDeparture>? list)> _findLive = new(StringComparer.OrdinalIgnoreCase);
+    private Task? _findLiveTask;
+    private string? _findLiveFor;
+    /// <summary>The pilot has moved onto a line of the Flights list since it was last filled: Book a charter then
+    /// takes that line's airports (and aircraft), not a line that was only selected by default.</summary>
+    private bool _routeListChosen;
+    private bool LeavingNowOnly => RealWorldShown && _realWorldWhich.SelectedIndex == 1;
 
     // charter (the website's wizard)
     private readonly ComboBox _charterAircraft = Combo("Charter aircraft", 460);
@@ -1403,17 +1421,26 @@ public sealed partial class FsAirlinesForm : Form
         f2.Controls.Add(new Label { Text = "Length:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f2.Controls.Add(_length);
         f2.Controls.Add(new Label { Text = "Days:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f2.Controls.Add(_day);
         f2.Controls.Add(_bookableOnly);
+        f2.Controls.Add(_showRealWorld);
+        f2.Controls.Add(_realWorldWhich);
         col.Controls.Add(f1);
         col.Controls.Add(f2);
         col.Controls.Add(Heading("Flights"));
         col.Controls.Add(_routeList);
         var buttons = Row();
         var book = _bookSelected;
-        book.Click += async (_, _) => await BookSelectedAsync();
+        // on a real-world line not in the schedule this button is "Add to schedule" (Enter there still offers both ways)
+        book.Click += async (_, _) => { if (SelectedRealWorld() is { Scheduled: false }) await SafelyAsync(AddSelectedRealWorldAsync); else await BookSelectedAsync(); };
         var move = _moveToDeparture;
-        move.Click += async (_, _) => { await TransferAsync(SelectedRoute()?.Dep); UpdateMoveButtons(); if (!_moveToDeparture.Visible) _routeList.Focus(); };
+        move.Click += async (_, _) => { await TransferAsync(SelectedDeparture()); UpdateMoveButtons(); if (!_moveToDeparture.Visible) _routeList.Focus(); };
         var refresh = new Button { Text = "&Refresh", AutoSize = true };
-        refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadRoutesAsync(refresh: true); };
+        refresh.Click += async (_, _) =>
+        {
+            using var fresh = FsaCallGate.Fresh();
+            if (RealWorldShown) { _findRealTried = false; _findLive.Clear(); }
+            await LoadRoutesAsync(refresh: true);
+            if (RealWorldShown) await LoadFindRealWorldAsync();
+        };
         var earnings = _estimateEarnings;
         earnings.Click += async (_, _) => await SafelyAsync(EstimateSelectedRouteAsync);
         _findCharter.Click += async (_, _) => await SafelyAsync(CharterFromPageAsync);
@@ -1497,13 +1524,25 @@ public sealed partial class FsAirlinesForm : Form
                         using var fresh = FsaCallGate.Fresh();
                         await LoadRoutesAsync(refresh: true);
                     }
+                    if (RealWorldShown && FromIcao() is { } liveAt && UnknownAirport(liveAt) == null) await EnsureLiveAsync(liveAt);
                     if (!IsDisposed) SayResult(_bookStatus.Text);
                 });
             };
         }
         _bookableOnly.CheckedChanged += async (_, _) => { if (!_quietBookableToggle) await LoadRoutesAsync(); };
+        _realWorldWhich.Items.AddRange(new object[] { "All real-world routes", "Leaving now only", "In the schedule only", "Not in the schedule only" });
+        _realWorldWhich.SelectedIndex = 0;
+        _realWorldWhich.Visible = false;
+        _realWorldWhich.SelectedIndexChanged += (_, _) => { if (RealWorldShown) ApplyRouteFilter(); };
+        _showRealWorld.CheckedChanged += async (_, _) => await SafelyAsync(async () =>
+        {
+            _realWorldWhich.Visible = RealWorldShown;
+            if (!RealWorldShown) FillToAndCountry();   // the schedule's destinations and countries again
+            if (RealWorldShown && !_findRealTried) await LoadFindRealWorldAsync();
+            else ApplyRouteFilter();
+        });
         _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await BookSelectedAsync(); } };
-        _routeList.SelectedIndexChanged += (_, _) => UpdateMoveButtons();
+        _routeList.SelectedIndexChanged += (_, _) => { if (_routeList.Focused) _routeListChosen = true; UpdateMoveButtons(); };
     }
 
     private readonly Button _moveToDeparture = new() { Text = "&Move me to the departure airport", AutoSize = true, Visible = false };
@@ -1517,12 +1556,236 @@ public sealed partial class FsAirlinesForm : Form
         string? here = _svc.Pilot?.Location;
         static bool Away(string? there, string? here) =>
             !string.IsNullOrEmpty(there) && (string.IsNullOrEmpty(here) || !string.Equals(there, here, StringComparison.OrdinalIgnoreCase));
-        _moveToDeparture.Visible = Away(SelectedRoute()?.Dep, here);
+        _moveToDeparture.Visible = Away(SelectedDeparture(), here);
+        UpdateFindButtons();
         _moveToAircraft.Visible = Away(SelectedAircraft()?.Location, here);
     }
 
-    private FsaRoute? SelectedRoute() =>
-        _routeList.SelectedIndex >= 0 && _routeList.SelectedIndex < _shownRoutes.Count ? _shownRoutes[_routeList.SelectedIndex] : null;
+    /// <summary>The page's buttons follow the line chosen. On the real-world list: a scheduled line is booked, a line
+    /// not in the schedule is added to it (or chartered); Estimate earnings and Add to roster only for a scheduled
+    /// line; Aircraft that can fly there and Add a new flight are hidden, because every line already has an aircraft
+    /// there and its own way to add the route. On the schedule list everything is as before.</summary>
+    private void UpdateFindButtons()
+    {
+        if (!RealWorldShown)
+        {
+            _bookSelected.Text = "&Book selected flight";
+            _flyToAircraft.Visible = true;
+            UpdateAddFlightButtons();
+            _rosterAddSelected.Visible = _roster != null;
+            return;
+        }
+        var sel = SelectedRealWorld();
+        bool unscheduled = sel is { Scheduled: false };
+        _bookSelected.Text = unscheduled ? "&Add to schedule" : "&Book selected flight";
+        _bookSelected.Visible = _shownReal.Count > 0 && (!unscheduled || _svc.CanAddRoutes != false);
+        _estimateEarnings.Visible = sel is { Scheduled: true };
+        _rosterAddSelected.Visible = _roster != null && sel is { Scheduled: true };
+        _flyToAircraft.Visible = false;
+        _addFlightSchedule.Visible = false;
+    }
+
+    /// <summary>Add to schedule on a real-world line not in the schedule: the Add to schedule window for its two
+    /// airports, then the move, the booking (starting on the aircraft the line named) and SimBrief.</summary>
+    private async Task AddSelectedRealWorldAsync()
+    {
+        if (!BookingOpen() || SelectedRealWorld() is not { Scheduled: false } e) return;
+        if (_svc.CanAddRoutes == false) { SayResult(FsaRouteInsertParser.NoPermission + ". Book it as a charter instead."); return; }
+        using var chain = BeginChain();
+        await AddBetweenAsync(e.Dep, e.Arr, FindTitle, null, e.Aircraft);
+        if (IsDisposed) return;
+        NoteBookedFromPage(e.Dep, e.Arr);
+        UpdateAddFlightButtons();
+    }
+
+    private FsaRoute? SelectedRoute() => RealWorldShown ? SelectedRealWorld()?.Route
+        : _routeList.SelectedIndex >= 0 && _routeList.SelectedIndex < _shownRoutes.Count ? _shownRoutes[_routeList.SelectedIndex] : null;
+
+    /// <summary>The real-world list's selected line, when that list is shown.</summary>
+    private FindRealWorldEntry? SelectedRealWorld() =>
+        RealWorldShown && _routeList.SelectedIndex >= 0 && _routeList.SelectedIndex < _shownReal.Count ? _shownReal[_routeList.SelectedIndex] : null;
+
+    /// <summary>Where the selected line departs: its scheduled flight's, or an unscheduled real-world route's.</summary>
+    private string? SelectedDeparture() => RealWorldShown ? SelectedRealWorld()?.Dep : SelectedRoute()?.Dep;
+
+    /// <summary>The real-world routes file, the airline's aircraft and the airports' positions, for Show real-world
+    /// routes; then the list. None of FS Airlines' allowance beyond the fleet list the other pages share.</summary>
+    private async Task LoadFindRealWorldAsync()
+    {
+        if (_findRealLoading) return;
+        _findRealLoading = true;
+        try
+        {
+            _bookStatus.Text = "Loading the real-world routes...";
+            _findReal = await _svc.RealWorldRoutesAsync();
+            _findRealFleet = await _svc.FleetForPlanningAsync();
+            var db = _svc.Airports;
+            _findPositions ??= db == null ? null : await Task.Run(() => db.AllPositions());
+            _findRunways ??= db == null ? null : await Task.Run(() => db.LongestRunways());
+            _findRealTried = true;
+        }
+        finally { _findRealLoading = false; }
+        if (IsDisposed) return;
+        ApplyRouteFilter();
+        if (_showRealWorld.Focused || _routeList.Focused) SayResult(_bookStatus.Text);
+    }
+
+    private bool LiveFresh(string icao) => _findLive.TryGetValue(icao, out var v) && DateTime.UtcNow - v.at < TimeSpan.FromMinutes(1);
+
+    /// <summary>What is leaving <paramref name="icao"/> now, read when not read within the last minute (one look at a
+    /// time per airport); the list is filled again when it comes.</summary>
+    private Task EnsureLiveAsync(string icao)
+    {
+        if (LiveFresh(icao)) return Task.CompletedTask;
+        if (_findLiveTask != null && Same(_findLiveFor ?? "", icao)) return _findLiveTask;
+        _findLiveFor = icao;
+        return _findLiveTask = FetchLiveAsync(icao);
+    }
+
+    private async Task FetchLiveAsync(string icao)
+    {
+        try
+        {
+            var db = _svc.Airports;
+            (double lat, double lon)? at = _findPositions != null && _findPositions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p
+                : db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null;
+            var list = at is { } pos ? await FsaLiveTraffic.DeparturesAsync(icao, pos.lat, pos.lon) : null;
+            _findLive[icao] = (DateTime.UtcNow, list);
+            Log.Info("live", $"leaving {icao} now: {(list == null ? "not read" : string.Join(", ", list.Select(d => $"{d.Callsign}>{d.Arr} {d.Phase}")))}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("live", ex.ToString());
+            _findLive[icao] = (DateTime.UtcNow, null);
+        }
+        finally
+        {
+            if (Same(_findLiveFor ?? "", icao)) { _findLiveTask = null; _findLiveFor = null; }
+        }
+        if (!IsDisposed && RealWorldShown && Same(FromIcao() ?? "", icao)) ApplyRouteFilter();
+    }
+
+    /// <summary>Show real-world routes: the list filled from the real-world file through the page's filters
+    /// (FsaFindRealWorld): scheduled routes and routes not in the schedule, each with an aircraft of the airline there
+    /// that can fly it.</summary>
+    private void ApplyRealWorldFilter(string? from, string? to, string? country)
+    {
+        var db = _svc.Airports;
+        char today = (char)('0' + ((int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek));
+        string? bad = UnknownAirport(from) ?? UnknownAirport(to);
+        int total = 0;
+        // what is leaving From now: the list waits for it (a minute's look), so lines do not move under the pilot
+        IReadOnlyList<LiveDeparture>? live = null;
+        string liveNote = "";
+        bool liveChecking = false;
+        if (bad == null && from == null) liveNote = "Type an airport in From to see what is leaving there now.";
+        else if (bad == null && from != null)
+        {
+            if (LiveFresh(from)) { live = _findLive[from].list; if (live == null) liveNote = $"What is leaving {from} right now could not be read."; }
+            else { liveChecking = true; _ = EnsureLiveAsync(from); }
+        }
+        if (_findRealLoading || liveChecking)
+        {
+            _shownReal = new();
+            string wait = _findRealLoading ? "Loading the real-world routes..." : $"Checking what is leaving {from} now...";
+            _routeList.SetLines(new List<string> { wait });
+            _bookSelected.Visible = _estimateEarnings.Visible = false;
+            _routeList.AccessibleName = "Real-world routes, loading";
+            _bookStatus.Text = wait;
+            UpdateMoveButtons();
+            return;
+        }
+        else if (bad == null && _findReal != null && _findRealFleet != null)
+        {
+            // an airport's country from the schedule (the navigation database has none)
+            var countries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in _routes ?? new List<FsaRoute>())
+            {
+                if (r.DepCountry.Length > 0) countries.TryAdd(r.Dep.Trim(), r.DepCountry);
+                if (r.ArrCountry.Length > 0) countries.TryAdd(r.Arr.Trim(), r.ArrCountry);
+            }
+            string? CountryOf(string icao) => countries.TryGetValue(icao.Trim(), out var c) ? c : null;
+            var positions = _findPositions;
+            // every line from From, To and Country left open: the To and Country choices come from these, then narrowed
+            int which = _realWorldWhich.SelectedIndex;
+            var all = FsaFindRealWorld.List(_findReal, RouteSource(from), _routes ?? new List<FsaRoute>(), _findRealFleet,
+                    // one query for every airport (a GetAirport per airport froze lists for seconds); per airport only without it
+                    icao => positions != null ? (positions.TryGetValue(icao.Trim().ToUpperInvariant(), out var p) ? p : null)
+                        : db?.GetAirport(icao) is { } a ? (a.Latitude, a.Longitude) : null,
+                    CountryOf, new FindRealWorldFilter(from, null, null, _length.SelectedIndex, _day.SelectedIndex == 1), today, out _, live, cap: int.MaxValue,
+                    runwayOf: _findRunways is { } rw ? icao => rw.TryGetValue(icao.Trim().ToUpperInvariant(), out var ri) ? ri : null : null)
+                // the one box: leaving now, in the schedule, or not in it
+                .Where(e => which switch { 1 => e.Live != null, 2 => e.Scheduled, 3 => !e.Scheduled, _ => true }).ToList();
+            FillRealWorldChoices(all, CountryOf);
+            var kept = all.Where(e => (to == null || Same(e.Arr, to)) && (country == null || CountryOf(e.Arr) == country)).ToList();
+            total = kept.Count;
+            _shownReal = kept.Take(FsaFindRealWorld.MaxLines + kept.Count(e => e.Live != null)).ToList();
+        }
+        else _shownReal = new();
+        bool canAdd = _svc.CanAddRoutes != false;
+        int leavingNow = _shownReal.Count(e => e.Live != null);
+        // nothing from the airport in From: say why (no routes in the file, no free aircraft there, or none that can fly them)
+        string? emptyReason = null;
+        if (_shownReal.Count == 0 && from != null && bad == null && _findReal != null && _findRealFleet != null)
+        {
+            var free = _findRealFleet.Where(a => a.FreeForBooking && Same(a.Location, from)).ToList();
+            emptyReason = FsaFindRealWorld.EmptyReason(from, _findReal.Values.Count(w => Same(w.Dep, from)), free.Count,
+                free.Count(a => a.Condition >= FsaFlyNext.MinCondition));
+        }
+        string found = bad != null
+            ? $"{bad} is not an airport code" + (bad.Length == 4 ? " in your navigation database" : "") + ". Type the four-letter ICAO code, or choose from the list."
+            : _findRealLoading ? "Loading the real-world routes..."
+            : _findRealFleet == null && _findReal != null ? "The airline's aircraft list could not be read, so the real-world routes cannot be matched to aircraft. Try Refresh in a moment."
+            : LeavingNowOnly ? FsaFindRealWorld.LeavingNowStatus(leavingNow, from, live != null, _shownReal.Count(e => e.Scheduled), live?.Count ?? -1)
+            : FsaFindRealWorld.Status(_shownReal.Count, total, _shownReal.Count(e => e.Scheduled), from, to, _findReal != null, live == null ? null : leavingNow, liveNote, live?.Count ?? -1, emptyReason);
+        _routeList.SetLines(_shownReal.Count == 0 ? new List<string> { found } : _shownReal.Select(e =>
+            FsaFindRealWorld.Line(e, icao => FsAirlinesService.AirportName(db, icao), ScheduleLine, FsaLiveTracker.ShortTypeName, canAdd)).ToList());
+        _routeList.AccessibleName = $"Real-world routes, {_shownReal.Count} found";
+        UpdateMoveButtons();
+        _bookStatus.Text = _bookNote + found;
+    }
+
+    /// <summary>While real-world routes are shown, To and Country offer only the destinations and countries in that
+    /// list (From's real-world routes), not the schedule's; rebuilt only when what they offer changes, keeping the choice.</summary>
+    private void FillRealWorldChoices(List<FindRealWorldEntry> lines, Func<string, string?> countryOf)
+    {
+        var dests = lines.Select(e => e.Arr.ToUpperInvariant()).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var lands = lines.Select(e => countryOf(e.Arr)).OfType<string>().Where(c => c.Length > 0).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        bool was = _fillingBook;
+        _fillingBook = true;
+        try
+        {
+            if (!_to.Items.Cast<object>().Skip(1).Select(o => o.ToString()).SequenceEqual(dests))
+            {
+                string keep = _to.Text;
+                _to.BeginUpdate();
+                _to.Items.Clear();
+                _to.Items.Add(FsaFindFlight.AnyTo);
+                _to.Items.AddRange(dests.Cast<object>().ToArray());
+                _to.EndUpdate();
+                if (FsaFindFlight.Airport(keep, null) is { } t) _to.Text = t; else _to.SelectedIndex = 0;
+            }
+            if (!_country.Items.Cast<object>().Skip(1).Select(o => o.ToString()).SequenceEqual(lands))
+            {
+                string? keep = _country.SelectedIndex > 0 ? _country.SelectedItem as string : null;
+                _country.BeginUpdate();
+                _country.Items.Clear();
+                _country.Items.Add("Any country");
+                _country.Items.AddRange(lands.Cast<object>().ToArray());
+                _country.EndUpdate();
+                int k = keep != null ? _country.Items.IndexOf(keep) : -1;
+                _country.SelectedIndex = k > 0 ? k : 0;
+            }
+        }
+        finally { _fillingBook = was; }
+    }
+
+    /// <summary>A schedule flight as the Flights list says it: "BVI0949, Newcastle to Heathrow, 1 hour 35 minutes, daily".</summary>
+    private string ScheduleLine(FsaRoute r)
+    {
+        var db = _svc.Airports;
+        return $"{r.Number}, {FsAirlinesService.AirportName(db, r.Dep)} to {FsAirlinesService.AirportName(db, r.Arr)}, {FlightTime(r)}, {DaysText(r.Days)}";
+    }
 
     /// <summary>The text of From and To put into effect, when it changed since last time: a new From refills To's
     /// choices (keeping a destination already there), and the list is filtered.</summary>
@@ -1645,6 +1908,8 @@ public sealed partial class FsAirlinesForm : Form
         _appliedFrom = _from.Text.Trim();
         _appliedTo = _to.Text.Trim();
         string? country = _country.SelectedIndex > 0 ? _country.SelectedItem as string : null;
+        _routeListChosen = false;
+        if (RealWorldShown) { ApplyRealWorldFilter(from, to, country); return; }
         int len = _length.SelectedIndex;
         string today = ((int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek).ToString(CultureInfo.InvariantCulture);
         _shownRoutes = RouteSource(from)
@@ -1669,9 +1934,7 @@ public sealed partial class FsAirlinesForm : Form
             ? $"{bad} is not an airport code" + (bad.Length == 4 ? " in your navigation database" : "") + ". Type the four-letter ICAO code, or choose from the list."
             : FsaFindFlight.Status(_shownRoutes.Count, from, to, inSchedule, bookableNow, _svc.CanAddRoutes != false);
         // an empty list says nothing to a screen reader: with no flight, its one line is what was found (not a choice)
-        _routeList.SetLines(_shownRoutes.Count == 0 ? new List<string> { found } : _shownRoutes.Select(r =>
-            $"{r.Number}, {FsAirlinesService.AirportName(db, r.Dep)} to {FsAirlinesService.AirportName(db, r.Arr)}, " +
-            $"{FlightTime(r)}, {DaysText(r.Days)}").ToList());
+        _routeList.SetLines(_shownRoutes.Count == 0 ? new List<string> { found } : _shownRoutes.Select(ScheduleLine).ToList());
         // with no flight listed, what is left is the charter, the aircraft that can fly there and adding the flight
         _bookSelected.Visible = _estimateEarnings.Visible = _shownRoutes.Count > 0;
         _routeList.AccessibleName = $"Flights, {_shownRoutes.Count} found";
@@ -1682,6 +1945,7 @@ public sealed partial class FsAirlinesForm : Form
 
     private async Task BookSelectedAsync()
     {
+        if (RealWorldShown) { await BookSelectedRealWorldAsync(); return; }
         if (_shownRoutes.Count == 0) { SayResult(_bookStatus.Text); return; }   // the list's one line is what was found, not a flight
         if (SelectedRoute() is not { } route) { SayResult("Choose a flight first."); return; }
         using var chain = BeginChain();
@@ -1694,6 +1958,28 @@ public sealed partial class FsAirlinesForm : Form
         if (!ready) return;   // said No, or nothing can fly it from there: already said
         await BookRouteAsync(route, preferAircraftId: there?.Id ?? _preferAircraftId);
         if (!IsDisposed) NoteBookedFromPage(route.Dep, route.Arr);
+    }
+
+    /// <summary>Book from the real-world list: a scheduled flight the usual way, starting on the aircraft there that the
+    /// line named; a route not in the schedule goes to the usual choice of adding it to the schedule or a charter.</summary>
+    private async Task BookSelectedRealWorldAsync()
+    {
+        if (_shownReal.Count == 0) { SayResult(_bookStatus.Text); return; }
+        if (SelectedRealWorld() is not { } e) { SayResult("Choose a route first."); return; }
+        using var chain = BeginChain();
+        if (e.Route is { } route)
+        {
+            // the aircraft the line named is the one the aircraft step starts on
+            var (ready, there) = await PrepareDepartureAsync(route, e.Aircraft, $"{route.Number} departs {route.Dep}.", preferIcao: e.Aircraft?.Icao);
+            if (!ready) return;
+            await BookRouteAsync(route, preferIcao: e.Aircraft?.Icao, preferAircraftId: there?.Id ?? e.Aircraft?.Id);
+            if (!IsDisposed) NoteBookedFromPage(route.Dep, route.Arr);
+            return;
+        }
+        await FlyBetweenAsync(e.Dep, e.Arr, FindTitle, preferIcao: e.Aircraft?.Icao, preferAircraft: e.Aircraft);
+        if (IsDisposed) return;
+        NoteBookedFromPage(e.Dep, e.Arr);
+        UpdateAddFlightButtons();
     }
 
     /// <summary>"D-AVDN is in maintenance, so it cannot be booked now." — the Fleet tab's book and charter buttons.</summary>
@@ -2172,7 +2458,8 @@ public sealed partial class FsAirlinesForm : Form
 
     private readonly ComboBox _fleetFilter = Combo("Fleet", 200);
     private readonly ComboBox _typeFilter = Combo("Aircraft type", 200);
-    private readonly ComboBox _locationFilter = Combo("Location", 200);
+    // typed codes too: the choices are only airports with aircraft, so typing ESSA in a list box landed on another airport
+    private readonly ComboBox _locationFilter = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 200, MaxLength = 30, AccessibleName = "Location: choose, or type an ICAO code" };
     private readonly ComboBox _conditionFilter = Combo("Condition", 160);
     private readonly TextBox _search = new() { Width = 200, AccessibleName = "Search registration, name, type or airport" };
     private readonly TextBox _fleetStatus = StatusBox("Fleet status");
@@ -2282,6 +2569,17 @@ public sealed partial class FsAirlinesForm : Form
         foreach (var c in new[] { _fleetFilter, _typeFilter, _locationFilter, _conditionFilter })
             c.SelectedIndexChanged += (_, _) => { if (!_fillingFleet) ApplyFleetFilter(); };
         _search.TextChanged += (_, _) => ApplyFleetFilter();
+        _locationFilter.KeyPress += (_, e) => e.KeyChar = char.ToUpperInvariant(e.KeyChar);
+        _locationFilter.Leave += (_, _) => { if (!_fillingFleet) ApplyFleetFilter(); };
+        _locationFilter.KeyDown += (_, e) =>
+        {
+            // Enter on a typed code: the list is filled and what was found is said (the search's result)
+            if (e.KeyCode != Keys.Enter || e.Modifiers != Keys.None || _locationFilter.DroppedDown) return;
+            e.Handled = e.SuppressKeyPress = true;
+            ApplyFleetFilter();
+            if (LocationChoice() is { } at)
+                SayResult(_shownAircraft.Count == 0 ? $"No aircraft at {at} with these filters." : $"{_shownAircraft.Count} aircraft at {at}.");
+        };
         _fleetList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await ShowAircraftDetailsAsync(); } };
         return page;
     }
@@ -2451,7 +2749,7 @@ public sealed partial class FsAirlinesForm : Form
             .ToList();
         // Location offers only the airports where those aircraft are now (a type chosen: just its airports)
         SetLocationChoices(FsaFleetPlaces.Choices(narrowed, _svc.Pilot?.Location));
-        string? location = FsaFleetPlaces.AirportOf(_locationFilter.SelectedItem as string);
+        string? location = LocationChoice();
         string q = _search.Text.Trim();
         _shownAircraft = narrowed
             .Where(a => location == null || string.Equals(a.Location, location, StringComparison.OrdinalIgnoreCase))
@@ -2474,9 +2772,11 @@ public sealed partial class FsAirlinesForm : Form
     private void SetLocationChoices(List<string> items)
     {
         var box = _locationFilter;
+        // a code typed into the box (not one of the choices) is kept as typed
+        string typed = box.SelectedIndex < 0 ? box.Text.Trim() : "";
         if (box.Items.Count == items.Count && box.Items.Cast<object>().Select(o => o as string).SequenceEqual(items))
         {
-            if (box.SelectedIndex < 0 && items.Count > 0) { _fillingFleet = true; try { box.SelectedIndex = 0; } finally { _fillingFleet = false; } }
+            if (box.SelectedIndex < 0 && typed.Length == 0 && items.Count > 0) { _fillingFleet = true; try { box.SelectedIndex = 0; } finally { _fillingFleet = false; } }
             return;
         }
         string? keep = box.SelectedItem as string;
@@ -2487,9 +2787,19 @@ public sealed partial class FsAirlinesForm : Form
         {
             box.Items.Clear();
             box.Items.AddRange(items.Cast<object>().ToArray());
-            if (items.Count > 0) box.SelectedIndex = FsaFleetPlaces.KeepIndex(items, keep);
+            int i = typed.Length > 0 ? items.FindIndex(x => string.Equals(FsaFleetPlaces.AirportOf(x), FsaFleetPlaces.AirportOf(typed), StringComparison.OrdinalIgnoreCase)) : -2;
+            if (i >= 0) box.SelectedIndex = i;
+            else if (i == -1) box.Text = typed;
+            else if (items.Count > 0) box.SelectedIndex = FsaFleetPlaces.KeepIndex(items, keep);
         }
         finally { box.EndUpdate(); _fillingFleet = was; }
+    }
+
+    /// <summary>The airport the Location box stands for: the choice, or a code typed into it; null for Anywhere.</summary>
+    private string? LocationChoice()
+    {
+        string text = _locationFilter.SelectedIndex >= 0 ? _locationFilter.SelectedItem as string ?? "" : _locationFilter.Text.Trim();
+        return FsaFleetPlaces.AirportOf(text)?.Trim().ToUpperInvariant() is { Length: > 0 } a ? a : null;
     }
 
     /// <summary>What the export adds to an aircraft's line: its status when it is not free to book, and when it last

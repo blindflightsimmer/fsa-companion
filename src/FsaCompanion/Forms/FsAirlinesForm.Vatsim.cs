@@ -307,7 +307,7 @@ public sealed partial class FsAirlinesForm
     /// <param name="plan">The pilot's SimBrief plan for these two airports, when there is one: a charter takes its
     /// loads as limits and a new schedule route its times and route.</param>
     private async Task FlyBetweenAsync(string? dep, string? arr, string title, string? preferIcao = null,
-        (DateTime start, DateTime end)? eventHours = null, bool into = true, SimBriefPlan? plan = null)
+        (DateTime start, DateTime end)? eventHours = null, bool into = true, SimBriefPlan? plan = null, FsaAircraft? preferAircraft = null)
     {
         using var chain = BeginChain();
         try
@@ -343,9 +343,10 @@ public sealed partial class FsAirlinesForm
                 answer = pick.ShowDialog(this);
                 k = pick.ChosenIndex;
             }
-            if (answer == DialogResult.OK && k >= 0 && k < flights.Count) await FlyRouteAsync(flights[k], null, title, preferIcao: preferIcao);
-            else if (answer == DialogResult.Retry) await CharterBetweenAsync(dep, arr, title, preferIcao, plan);
-            else if (answer == DialogResult.Ignore) await AddBetweenAsync(dep!, arr!, title, plan);
+            // an aircraft suggested for this trip (Find a flight's real-world list): the aircraft step starts on it
+            if (answer == DialogResult.OK && k >= 0 && k < flights.Count) await FlyRouteAsync(flights[k], preferAircraft, title, preferIcao: preferIcao);
+            else if (answer == DialogResult.Retry) await CharterBetweenAsync(dep, arr, title, preferIcao, plan, preferAircraft?.Id);
+            else if (answer == DialogResult.Ignore) await AddBetweenAsync(dep!, arr!, title, plan, preferAircraft);
         }
         catch (Exception ex)
         {
@@ -446,7 +447,7 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>A new schedule route for a pilot who may add routes: the usual Add to schedule window with the two
     /// airports, today's next hour and a time from the distance, then the move, the booking and SimBrief.</summary>
-    private async Task AddBetweenAsync(string dep, string arr, string title, SimBriefPlan? plan = null)
+    private async Task AddBetweenAsync(string dep, string arr, string title, SimBriefPlan? plan = null, FsaAircraft? preferAircraft = null)
     {
         using var chain = BeginChain();
         var (form, error) = await _svc.RouteFormAsync(refresh: true);
@@ -461,7 +462,7 @@ public sealed partial class FsAirlinesForm
         // a plan already made for these two airports gives the times and the route; otherwise the next hour and the distance
         var initial = plan != null && plan.DepTimeUtc >= 0 ? FsaPlanMatch.NewRoute(plan, form)
             : new FsaNewRoute(form.SuggestedNumber, dep, arr, depTime, arrive.Hour * 100 + arrive.Minute, "1234567", "", "", "", null, 16, null);
-        using var dlg = new FsaAddRouteDialog(form, initial, plan?.AircraftIcao is { Length: > 0 } planType ? planType : _svc.SimAircraftIcao ?? "", await _svc.FleetListAsync() ?? new List<FsaAircraft>());
+        using var dlg = new FsaAddRouteDialog(form, initial, plan?.AircraftIcao is { Length: > 0 } planType ? planType : preferAircraft?.Icao ?? _svc.SimAircraftIcao ?? "", await _svc.FleetListAsync() ?? new List<FsaAircraft>());
         dlg.Text = Step(dlg.Text);
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result is not { } nr) return;
         var (added, message) = await _svc.InsertRouteAsync(nr);
@@ -471,7 +472,7 @@ public sealed partial class FsAirlinesForm
         var fresh = await _svc.RoutesAsync(refresh: true);
         var route = fresh?.FirstOrDefault(r => r.Number == nr.Number.ToUpperInvariant() && Same(r.Dep, nr.Dep) && Same(r.Arr, nr.Arr));
         if (!dlg.BookNow || route == null) { SayResult(lead + (dlg.BookNow ? "It is not in the schedule list yet; book it from Find a flight in a moment." : "").Trim()); return; }
-        await FlyRouteAsync(route, null, title);
+        await FlyRouteAsync(route, preferAircraft, title);
     }
 
     /// <summary>
