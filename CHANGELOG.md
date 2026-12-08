@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.5 - 8 December 2026
+- Standings: a flight that FS Airlines filed with far too many hours after a long pause (10 hours 43 minutes filed as 16 hours) is now corrected for every pilot, not only on the computer of the pilot who flew it. The corrections are a short list the airline keeps; this week's long flight is on it.
+
 ## 1.39.4 - 8 December 2026
 - Share flight now opens a window saying the link is copied to the clipboard, with the link and a button to open the page.
 - The shared flight page shows a photo of the aircraft type, and its route line is easier to see.

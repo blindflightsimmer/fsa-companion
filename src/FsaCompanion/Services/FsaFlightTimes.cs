@@ -48,6 +48,36 @@ public static class FsaFlightTimes
         return list;
     }
 
+    /// <summary>
+    /// The airline's shared corrections (flight-corrections.json on FSA Companion's GitHub repository: report id and
+    /// the block time really flown) applied to ANY pilot's flight, so every pilot's standings show the same hours for
+    /// a flight FS Airlines filed too long. Applied before the pilot's own recordings, which then stand for their flights.
+    /// </summary>
+    public static List<FsaAirlineFlight> ApplyShared(IEnumerable<FsaAirlineFlight> flights, IReadOnlyDictionary<int, int> minutesByReportId)
+    {
+        var list = flights.ToList();
+        if (minutesByReportId.Count == 0) return list;
+        for (int i = 0; i < list.Count; i++)
+            if (minutesByReportId.TryGetValue(list[i].Id, out int minutes) && minutes > 0) list[i] = list[i] with { Hours = minutes / 60.0 };
+        return list;
+    }
+
+    /// <summary>{"reports":[{"id":4741568,"minutes":643}]} → report id to minutes; empty when it is not that.</summary>
+    public static Dictionary<int, int> ParseShared(string json)
+    {
+        var map = new Dictionary<int, int>();
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            if (d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("reports", out var rs) && rs.ValueKind == JsonValueKind.Array)
+                foreach (var r in rs.EnumerateArray())
+                    if (r.TryGetProperty("id", out var id) && id.TryGetInt32(out int rid) && r.TryGetProperty("minutes", out var m) && m.TryGetInt32(out int min) && min is > 0 and < 3000)
+                        map[rid] = min;
+        }
+        catch (JsonException) { }
+        return map;
+    }
+
     public static List<FsaFlightTimeEntry> Load(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<List<FsaFlightTimeEntry>>(File.ReadAllText(path)) ?? new() : new(); }

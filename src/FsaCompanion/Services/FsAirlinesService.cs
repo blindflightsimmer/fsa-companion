@@ -146,7 +146,8 @@ public sealed partial class FsAirlinesService : IDisposable
         // free: forget them then, and trust them otherwise (FsaCallGate.WatchedTtl)
         Api.Gate.WatchedSince = () => Live.Watching ? Live.CoverageSince : null;
         Api.AirlineLogStillCurrent = AirlineLogStillCurrentAsync;
-        Api.AdjustFlights = flights => FsaFlightTimes.Apply(flights, Pilot?.PilotId ?? 0, FsaFlightTimes.Load(FlightTimesFile));
+        Api.AdjustFlights = flights => FsaFlightTimes.Apply(FsaFlightTimes.ApplyShared(flights, SharedCorrections()), Pilot?.PilotId ?? 0, FsaFlightTimes.Load(FlightTimesFile));
+        _ = RefreshSharedCorrectionsAsync();
         Live.MyLivePhase = () => Guard.FlightActive ? _lastPhase : null;
         // a landing whose report will be read out (OnOtherFlightsEnded) is said by that report, not twice
         Live.ReportFollows = () => Enabled && S.SpeakCompetitionNews && HasLogin;
