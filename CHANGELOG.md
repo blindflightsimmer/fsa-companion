@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.2 - 8 December 2026
+- Flight suggestions never offer a light aircraft any more: the general aviation fleet, and types such as a Cessna, Mooney or TBM wherever they are. A TBM parked for years used to come up as a "Lonely aircraft". Rosters already left them out. Training flights are unchanged.
+
 ## 1.40.1 - 8 December 2026
 - Find a flight, real-world routes: with an airport in To and From left empty, real flights arriving there now (landing, taxiing in or just on the stand) come first, with callsign, airline, type and where they came from. Each line is that route from the airport the flight came from, and is listed only when one of the airline's aircraft there can fly it.
 - The box beside Show real-world routes now says "Leaving or arriving now only".

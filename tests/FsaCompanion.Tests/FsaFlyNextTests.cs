@@ -331,4 +331,14 @@ public class FsaFlyNextTests
         Assert.Empty(FsaFlyNext.WeatherList(x, WeatherAppeal.Challenging));
         Assert.DoesNotContain(FsaFlyNext.Suggest(x), o => o.Reasons.Any(r => r.Kind is FlyNextKind.ChallengingWeather or FlyNextKind.CalmWeather));
     }
+
+    [Fact]
+    public void A_light_aircraft_is_never_suggested_even_the_loneliest()
+    {
+        // EI-KQL at EGNX: a TBM parked 1,338 days, the longest idle there — the airline does not fly its GA fleet
+        var fleet = Fleet.Append(A(107, "TBM9", "EI-KQL", "EKCH")).Append(A(108, "C172", "N172GA", "KDTW")).ToList();
+        var opts = FsaFlyNext.Suggest(Input(fleet: fleet));
+        Assert.DoesNotContain(opts, o => o.Aircraft.Icao is "TBM9" or "C172");
+        Assert.Equal("N738LO", opts.First(o => o.Reasons.Any(r => r.Kind == FlyNextKind.LonelyAircraft)).Aircraft.Registration);
+    }
 }

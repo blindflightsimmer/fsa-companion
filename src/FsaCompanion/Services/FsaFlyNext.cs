@@ -142,7 +142,8 @@ public static class FsaFlyNext
         char today = (char)('0' + ((int)x.NowUtc.DayOfWeek == 0 ? 7 : (int)x.NowUtc.DayOfWeek));
         var booked = new HashSet<string>(x.BookedNow ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var herePos = x.Position?.Invoke(here);
-        var parked = x.Fleet.Where(a => a.FreeForBooking && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
+        // light aircraft are not airline flying (the roster's rule): never suggested
+        var parked = x.Fleet.Where(a => a.FreeForBooking && !FsaRoster.IsGeneralAviation(a) && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
         // training flights (flight type 1) are for a pilot still in training only
         bool training = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank).NeedsTraining;
         foreach (var r in x.Routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && r.State == 0 && (training || r.FlightType != 1)
@@ -264,7 +265,10 @@ public static class FsaFlyNext
         if (!progress.NeedsTraining) routes = routes.Where(r => r.FlightType != 1).ToList();
         // only aircraft free to book (the website's export says; the API's list does not, and counts as free)
         var fleet = x.Fleet.Where(a => a.FreeForBooking).ToList();
-        var byAirport = fleet.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
+        // light aircraft (the general aviation fleet, a Cessna or TBM wherever it is) are not airline flying, so no
+        // suggestion offers one — the roster's rule (FsaRoster.IsGeneralAviation); training keeps the whole fleet
+        var airliners = fleet.Where(a => !FsaRoster.IsGeneralAviation(a)).ToList();
+        var byAirport = airliners.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
             .ToDictionary(g => g.Key, g => g.ToList());
 
         // ---- what the logs say ----
@@ -513,7 +517,7 @@ public static class FsaFlyNext
 
         // ---- homesick aircraft elsewhere: the flight home, after a move ----
         int home = 0;
-        foreach (var a in fleet.Where(a => a.Condition >= MinCondition && a.Location.Length > 0 && !a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)
+        foreach (var a in airliners.Where(a => a.Condition >= MinCondition && a.Location.Length > 0 && !a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)
                                              && baseOf.TryGetValue(a.Id, out var b) && !b.icao.Equals(a.Location, StringComparison.OrdinalIgnoreCase)
                                              && (!lastFlown.TryGetValue(a.Id, out var w) || (x.NowUtc - w).TotalDays >= AwayDays))
                      .OrderBy(a => lastFlown.TryGetValue(a.Id, out var w) ? w : DateTime.MinValue))
