@@ -94,4 +94,33 @@ public class TodayFixesTests
         using var zero = JsonDocument.Parse("""{"flight_details":{"current_flight":{"flight_destination":"EDDF","assigned_gate_lat":0,"assigned_gate_lon":0}}}""");
         Assert.Null(SayIntentionsStand.Parse(zero.RootElement).GateLatitude);
     }
+
+    [Fact]
+    public void A_departure_already_past_or_minutes_away_becomes_half_an_hour_from_now()
+    {
+        var now = new DateTime(2026, 12, 8, 18, 29, 0, DateTimeKind.Utc);
+        const string charter = "http://www.simbrief.com/system/dispatch.php?orig=EGNX&dest=EFRO&deph=18&depm=26&steh=21&stem=16&pax=161";
+        string url = FsaPlanMatch.WithSetupTime(charter, now);
+        Assert.Contains("deph=19&depm=0", url);
+        Assert.Contains("date=08DEC26", url);
+        Assert.DoesNotContain("depm=26", url);
+        Assert.Contains("steh=21&stem=16&pax=161", url);
+        // ten minutes away is not time to set up either; a link with no time gets one
+        Assert.Contains("deph=19&depm=0", FsaPlanMatch.WithSetupTime(charter.Replace("depm=26", "depm=39"), now));
+        Assert.Contains("deph=19&depm=0", FsaPlanMatch.WithSetupTime("https://x/dispatch.php?orig=EGNX&dest=EFRO", now));
+        // planned for later today, or just after midnight: kept as it is
+        string later = charter.Replace("deph=18&depm=26", "deph=21&depm=0");
+        Assert.Equal(later, FsaPlanMatch.WithSetupTime(later, now));
+        string night = charter.Replace("deph=18&depm=26", "deph=0&depm=30");
+        Assert.Equal(night, FsaPlanMatch.WithSetupTime(night, new DateTime(2026, 12, 8, 23, 40, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
+    public void Package_destinations_are_found_by_code_or_city()
+    {
+        Assert.True(FsaCompanion.Forms.FsaPackageFind.Matches("EFKT", "Kittila", "efk"));
+        Assert.True(FsaCompanion.Forms.FsaPackageFind.Matches("EFKT", "Kittila", "kitt"));
+        Assert.True(FsaCompanion.Forms.FsaPackageFind.Matches("EFKT", "Kittila", ""));
+        Assert.False(FsaCompanion.Forms.FsaPackageFind.Matches("EFKT", "Kittila", "EFRO"));
+    }
 }

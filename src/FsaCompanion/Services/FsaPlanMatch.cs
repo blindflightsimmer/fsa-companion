@@ -144,6 +144,36 @@ public static class FsaPlanMatch
         return head + "?" + string.Join("&", pairs);
     }
 
+    /// <summary>
+    /// Time to set up: a dispatch link whose departure is already past, or less than <see cref="SetupMinutes"/>
+    /// minutes away, leaves <see cref="NewPlanDeparture"/> instead (30 minutes from now), with today's date. FS
+    /// Airlines gives a charter the minute it was booked as its departure, so a plan made straight after booking
+    /// said "planned off blocks 5 minutes ago" before the pilot had loaded the aircraft (EGNX to EFRO, 2026-12-08).
+    /// A departure further ahead (a flight planned for later today) is kept; a link with no time gets one.
+    /// </summary>
+    public static string WithSetupTime(string dispatchUrl, DateTime nowUtc)
+    {
+        int q = dispatchUrl.IndexOf('?');
+        string head = q < 0 ? dispatchUrl : dispatchUrl[..q];
+        var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
+        int? Value(string name) => pairs.Select(p => p.Split('=', 2)).Where(kv => kv.Length == 2 && kv[0].Equals(name, StringComparison.OrdinalIgnoreCase))
+            .Select(kv => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out int v) ? v : (int?)null).FirstOrDefault();
+        if (Value("deph") is int h && Value("depm") is int m && h is >= 0 and < 24 && m is >= 0 and < 60)
+        {
+            // minutes until that time of day comes round next; more than 12 hours "ahead" is a time already past today
+            double ahead = ((h * 60 + m) - (nowUtc.Hour * 60 + nowUtc.Minute) + 1440) % 1440;
+            if (ahead >= SetupMinutes && ahead <= 720) return dispatchUrl;
+        }
+        var t = NewPlanDeparture(nowUtc);
+        pairs.RemoveAll(p => p.Split('=')[0].ToLowerInvariant() is "deph" or "depm" or "date");
+        pairs.Add("date=" + t.ToString("ddMMMyy", CultureInfo.InvariantCulture).ToUpperInvariant());
+        pairs.Add("deph=" + t.Hour.ToString(CultureInfo.InvariantCulture));
+        pairs.Add("depm=" + t.Minute.ToString(CultureInfo.InvariantCulture));
+        return head + "?" + string.Join("&", pairs);
+    }
+
+    public const int SetupMinutes = 30;
+
     /// <summary>The departure a new plan gets when the old one is for another date: 30 minutes from now, rounded up
     /// to the next 5 minutes (time to set up), in UTC.</summary>
     public static DateTime NewPlanDeparture(DateTime nowUtc)

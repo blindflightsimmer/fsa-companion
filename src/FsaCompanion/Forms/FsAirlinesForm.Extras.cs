@@ -14,6 +14,8 @@ public sealed partial class FsAirlinesForm
     private readonly TextBox _pkgStatus = StatusBox("Packages status");
     private readonly ComboBox _pkgWithin = Combo("Within distance", 160);
     private readonly ComboBox _pkgSort = Combo("Sort", 200);
+    private readonly TextBox _pkgFind = new() { Width = 160, AccessibleName = "Find destination", AccessibleDescription = "Type an airport code or a city to narrow the destinations." };
+    private readonly System.Windows.Forms.Timer _pkgFindTimer = new() { Interval = 350 };
     private readonly DisplayListBox _pkgDestList = List("Destinations", 220);
     private readonly DisplayListBox _pkgList = List("Packages to the destination", 180);
     private List<FsaPackageDestination>? _pkgDestinations;
@@ -30,6 +32,7 @@ public sealed partial class FsAirlinesForm
         var f = Row();
         f.Controls.Add(new Label { Text = "Within:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f.Controls.Add(_pkgWithin);
         f.Controls.Add(new Label { Text = "Sort:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f.Controls.Add(_pkgSort);
+        f.Controls.Add(new Label { Text = "Fin&d:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); f.Controls.Add(_pkgFind);
         col.Controls.Add(f);
         col.Controls.Add(Heading("Destinations with packages waiting at your airport (Enter shows them)"));
         col.Controls.Add(_pkgDestList);
@@ -46,7 +49,19 @@ public sealed partial class FsAirlinesForm
 
         _pkgWithin.Items.AddRange(new object[] { "Any distance", "500 nautical miles", "1,000 nautical miles", "2,000 nautical miles", "3,000 nautical miles", "5,000 nautical miles" });
         _pkgWithin.SelectedIndex = 0;
-        _pkgSort.Items.AddRange(new object[] { "Most weight first", "Most packages first", "Nearest first" });
+        _pkgSort.Items.AddRange(new object[] { "Most weight first", "Most packages first", "Nearest first", "Airport code, A to Z", "City, A to Z" });
+        // the list is over a thousand destinations: typing a code or a city narrows it (a moment after the last key)
+        _pkgFindTimer.Tick += (_, _) => { _pkgFindTimer.Stop(); ApplyPackageFilter(); };
+        _pkgFind.TextChanged += (_, _) => { _pkgFindTimer.Stop(); _pkgFindTimer.Start(); };
+        _pkgFind.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Down && e.KeyCode != Keys.Enter) return;
+            e.Handled = e.SuppressKeyPress = true;
+            _pkgFindTimer.Stop();
+            ApplyPackageFilter();
+            _pkgDestList.Focus();
+        };
+        Disposed += (_, _) => _pkgFindTimer.Dispose();
         _pkgSort.SelectedIndex = 0;
         _pkgWithin.SelectedIndexChanged += (_, _) => ApplyPackageFilter();
         _pkgSort.SelectedIndexChanged += (_, _) => ApplyPackageFilter();
@@ -79,11 +94,14 @@ public sealed partial class FsAirlinesForm
     {
         if (_pkgDestinations == null) return;
         double max = _pkgWithin.SelectedIndex switch { 1 => 500, 2 => 1000, 3 => 2000, 4 => 3000, 5 => 5000, _ => double.MaxValue };
-        var q = _pkgDestinations.Where(d => d.DistanceNm <= max);
+        string find = _pkgFind.Text.Trim();
+        var q = _pkgDestinations.Where(d => d.DistanceNm <= max && FsaPackageFind.Matches(d.Icao, d.City, find));
         q = _pkgSort.SelectedIndex switch
         {
             1 => q.OrderByDescending(d => d.Count),
             2 => q.OrderBy(d => d.DistanceNm),
+            3 => q.OrderBy(d => d.Icao, StringComparer.OrdinalIgnoreCase),
+            4 => q.OrderBy(d => d.City, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Icao, StringComparer.OrdinalIgnoreCase),
             _ => q.OrderByDescending(d => d.TotalKg),
         };
         _shownDestinations = q.ToList();
@@ -91,6 +109,9 @@ public sealed partial class FsAirlinesForm
             FormattableString.Invariant($"{d.Icao} {d.City}, {d.DistanceNm:N0} nautical miles, bearing {d.Bearing:000}: {d.Count} packages, {FsaWeight.Text(d.TotalKg)}") +
             (d.BySize.Count > 1 ? " (" + string.Join(", ", d.BySize.OrderBy(s => s.Key).Select(s => FormattableString.Invariant($"{s.Value} of {FsaWeight.Text(s.Key)}"))) + ")" : "")).ToList());
         _pkgDestList.AccessibleName = $"Destinations, {_shownDestinations.Count} found";
+        if (_shownDestinations.Count == 0 && find.Length > 0)
+            _pkgDestList.SetLines(new[] { $"No packages are waiting here for a destination matching {find}." });
+        else if (_pkgDestList.SelectedIndex < 0 && _shownDestinations.Count > 0) _pkgDestList.SelectedIndex = 0;
     }
 
     private async Task ShowPackagesForSelectedAsync()
@@ -390,5 +411,16 @@ public sealed partial class FsAirlinesForm
             SayResult($"{icao} entered. Press Confirm Divert to divert.");
         };
         _clientControls.Controls.Add(use);
+    }
+}
+
+/// <summary>Pure: whether a package destination matches what was typed in Find (every word in the code or the city).</summary>
+internal static class FsaPackageFind
+{
+    public static bool Matches(string icao, string city, string find)
+    {
+        foreach (string word in find.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            if (!icao.Contains(word, StringComparison.OrdinalIgnoreCase) && !city.Contains(word, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
     }
 }

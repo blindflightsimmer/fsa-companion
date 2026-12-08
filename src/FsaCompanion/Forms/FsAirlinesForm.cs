@@ -1234,6 +1234,8 @@ public sealed partial class FsAirlinesForm : Form
             url = FsaPlanMatch.WithPlanRouteAndTime(url, latest, b.Dep, b.Arr, out bool used, DateTime.UtcNow);
             if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan (a plan for another date: 30 minutes from now)");
         }
+        // never a departure already past or minutes away: the pilot gets half an hour to set up
+        url = FsaPlanMatch.WithSetupTime(url, DateTime.UtcNow);
         // our own link (no briefing link) gets the booking's load; FS Airlines' link already has it and is left alone
         url = FsaPlanMatch.WithLoad(url, b.Passengers, b.CargoKg);
         // freight the pilot's airframe cannot carry is left off the plan, so SimBrief's weights and fuel are for the
@@ -2725,9 +2727,11 @@ internal sealed class FsaPickDialog : Form
     internal const string NoMatches = "No matches";
 
     private readonly DisplayListBox _list;
-    private readonly IReadOnlyList<string> _items;
-    private readonly string _listName;
+    private IReadOnlyList<string> _items;
+    private string _listName;
     private readonly string? _note;
+    private readonly Button _ok;
+    private readonly Func<int, string>? _okTextFor;
     private readonly TextBox? _find;
     private readonly System.Windows.Forms.Timer? _findTimer;
     /// <summary>For each row shown, its index in the items given; -1 for a row that is not a choice (the note, "No matches").</summary>
@@ -2741,9 +2745,17 @@ internal sealed class FsaPickDialog : Form
     /// just a message).</param>
     /// <param name="note">A sentence to read before choosing: the list's first line (not a choice), and read with
     /// the list's name when the dialog opens.</param>
+    /// <param name="sort">A Sort combo box under the Find box: its choices, the one in force, and what the list
+    /// becomes for a choice (the lines, in the new order, and the list's name). The list is changed in place.</param>
+    /// <param name="okTextFor">The main button's text for the line the cursor is on (its index in the items now
+    /// shown), when it depends on the line.</param>
     public FsaPickDialog(string title, string listName, IReadOnlyList<string> items, string okText, int initialIndex = 0,
-        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true, string cancelText = "Cancel", string? note = null)
+        IReadOnlyList<(string text, DialogResult result)>? extra = null, bool showOk = true, string cancelText = "Cancel", string? note = null,
+        (IReadOnlyList<string> choices, int selected, Func<int, (IReadOnlyList<string> items, string listName)> apply)? sort = null,
+        Func<int, string>? okTextFor = null)
     {
+        _okTextFor = okTextFor;
+        _ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom, Visible = showOk };
         Text = title;
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(640, 360);
@@ -2752,9 +2764,29 @@ internal sealed class FsaPickDialog : Form
         _note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         _list = new DisplayListBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10f) };
         ShowRows(Enumerable.Range(0, items.Count).ToList(), initialIndex >= 0 && initialIndex < items.Count ? initialIndex : 0);
-        var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Dock = DockStyle.Bottom, Visible = showOk };
+        var ok = _ok;
         var cancel = new Button { Text = cancelText, DialogResult = DialogResult.Cancel, Dock = DockStyle.Bottom };
         Controls.Add(_list);
+        if (sort is { } so)
+        {
+            // straight after the list in the Tab order, drawn between the Find box and the list
+            var sortLabel = new Label { Text = "&Sort:", AutoSize = true, Dock = DockStyle.Left, Padding = new Padding(4, 6, 4, 0), TabIndex = 0 };
+            var sortBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, AccessibleName = "Sort", TabIndex = 1 };
+            sortBox.Items.AddRange(so.choices.Cast<object>().ToArray());
+            sortBox.SelectedIndex = Math.Clamp(so.selected, 0, so.choices.Count - 1);
+            sortBox.SelectedIndexChanged += (_, _) =>
+            {
+                (_items, _listName) = so.apply(sortBox.SelectedIndex);
+                _findTimer?.Stop();
+                ShowRows(_find != null ? FsaPickFilter.Matches(_items, _find.Text) : Enumerable.Range(0, _items.Count).ToList(), -1);
+            };
+            var sortRow = new Panel { Dock = DockStyle.Top, Height = sortBox.PreferredHeight + 6, Padding = new Padding(0, 2, 4, 2) };
+            sortRow.Controls.Add(sortBox);
+            sortRow.Controls.Add(sortLabel);
+            Controls.Add(sortRow);
+        }
+        _list.SelectedIndexChanged += (_, _) => UpdateOkText();
+        UpdateOkText();
         Controls.Add(ok);
         foreach (var (text, result) in extra ?? Array.Empty<(string, DialogResult)>())
             Controls.Add(new Button { Text = text, DialogResult = result, Dock = DockStyle.Bottom });
@@ -2802,6 +2834,13 @@ internal sealed class FsaPickDialog : Form
             if (keyData == Keys.Enter) ApplyFind();
         }
         return base.ProcessDialogKey(keyData);
+    }
+
+    private void UpdateOkText()
+    {
+        if (_okTextFor == null || ChosenIndex < 0) return;
+        string text = _okTextFor(ChosenIndex);
+        if (_ok.Text != text) _ok.Text = text;
     }
 
     /// <summary>The main button on a line that is not a choice (the note, "No matches") does not close the dialog.</summary>

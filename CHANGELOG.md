@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.39.9 - 8 December 2026
+- Plan in SimBrief: a departure time that is already past, or less than 30 minutes away, becomes 30 minutes from now, so you have time to set up. FS Airlines gives a charter the minute it was booked as its departure, and a plan made straight after booking said "planned off blocks 5 minutes ago". A departure planned for later the same day is kept.
+- Packages tab: a Find box (Alt+D) narrows the destinations as you type an airport code or a city, and the list can be sorted by airport code or by city.
+- Aircraft that can fly there: the Sort button is now a Sort combo box, and it re-orders the list without closing the window. The main button reads Fly this aircraft on an aircraft at the airport you are already at.
+
 ## 1.39.8 - 8 December 2026
 - After a flight, the competition news no longer asks FS Airlines for your whole flight history again. Your new flight is taken from the airline's logbook, which the app has just read, so there is one request fewer for every flight and the news can no longer miss a report that FS Airlines had not listed yet.
 

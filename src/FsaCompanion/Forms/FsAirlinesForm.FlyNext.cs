@@ -333,7 +333,7 @@ public sealed partial class FsAirlinesForm
         string? preferIcao = null;
         if (from == null)
         {
-            NoteForNextDialog($"{m.Why} {m.Task} You can fly this from any airport. These are the airline's aircraft that can reach {AirportLabel(m.To)}, nearest you first; the Sort button puts those nearest the destination first. The aircraft you choose sets where you leave from.");
+            NoteForNextDialog($"{m.Why} {m.Task} You can fly this from any airport. These are the airline's aircraft that can reach {AirportLabel(m.To)}, nearest you first; the Sort box puts those nearest the destination first. The aircraft you choose sets where you leave from.");
             if (_svc.Airports == null) from = null;   // no navigation database: the flights into the airport, and a charter from here
             else
             {
