@@ -341,4 +341,11 @@ public class FsaFlyNextTests
         Assert.DoesNotContain(opts, o => o.Aircraft.Icao is "TBM9" or "C172");
         Assert.Equal("N738LO", opts.First(o => o.Reasons.Any(r => r.Kind == FlyNextKind.LonelyAircraft)).Aircraft.Registration);
     }
+    [Fact]
+    public void A_training_aircraft_is_never_suggested_for_a_regular_flight()
+    {
+        // RA-ELL, an A320 of the training fleet at EGLL, was offered for EGLL-EDDM: those aircraft wait for trainees
+        var fleet = Fleet.Select(a => a with { FleetName = "training fleet" }).ToList();
+        Assert.Empty(FsaFlyNext.Suggest(Input(fleet: fleet)));
+    }
 }

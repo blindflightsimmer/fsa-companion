@@ -31,6 +31,17 @@ public class FindRealWorldTests
         FsaFindRealWorld.List(real, schedule, schedule, fleet, P, _ => "France", f ?? Any, '1', out _);
 
     [Fact]
+    public void A_training_aircraft_is_never_offered()
+    {
+        // RA-ELL at EGLL (training fleet) was offered for the real-world EGLL-EDDM route
+        var real = Real(W("EGNX", "LFPG", 10));
+        var schedule = new List<FsaRoute> { R("BVI1", "EGNX", "LFPG") };
+        Assert.Empty(Run(real, schedule, new() { Ac(1, "A320", "EGNX") with { FleetName = "training fleet" } }));
+        Assert.Empty(Run(real, new(), new() { Ac(1, "A320", "EGNX") with { FleetName = "training fleet" } }));
+        Assert.Single(Run(real, new(), new() { Ac(1, "A320", "EGNX") with { FleetName = "European domestics" } }));
+    }
+
+    [Fact]
     public void A_scheduled_route_needs_an_aircraft_there_that_may_fly_it()
     {
         var real = Real(W("EGNX", "LFPG", 10));

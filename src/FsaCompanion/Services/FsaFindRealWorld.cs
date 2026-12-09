@@ -76,7 +76,8 @@ public static class FsaFindRealWorld
             _ => true,
         };
 
-        var parkedAt = fleet.Where(a => a.FreeForBooking && a.Condition >= FsaFlyNext.MinCondition && a.Location.Trim().Length > 0)
+        // the training fleet is kept for trainees' training flights: never offered for a real-world route
+        var parkedAt = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && a.Condition >= FsaFlyNext.MinCondition && a.Location.Trim().Length > 0)
             .ToLookup(a => a.Location.Trim().ToUpperInvariant());
 
         // scheduled flights real airlines fly, as the page's own list would show them

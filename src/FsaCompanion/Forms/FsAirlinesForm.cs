@@ -1741,7 +1741,7 @@ public sealed partial class FsAirlinesForm : Form
         string? emptyReason = null;
         if (_shownReal.Count == 0 && from != null && bad == null && _findReal != null && _findRealFleet != null)
         {
-            var free = _findRealFleet.Where(a => a.FreeForBooking && Same(a.Location, from)).ToList();
+            var free = _findRealFleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && Same(a.Location, from)).ToList();
             emptyReason = FsaFindRealWorld.EmptyReason(from, _findReal.Values.Count(w => Same(w.Dep, from)), free.Count,
                 free.Count(a => a.Condition >= FsaFlyNext.MinCondition));
         }

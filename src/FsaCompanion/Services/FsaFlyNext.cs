@@ -142,8 +142,8 @@ public static class FsaFlyNext
         char today = (char)('0' + ((int)x.NowUtc.DayOfWeek == 0 ? 7 : (int)x.NowUtc.DayOfWeek));
         var booked = new HashSet<string>(x.BookedNow ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var herePos = x.Position?.Invoke(here);
-        // light aircraft are not airline flying (the roster's rule): never suggested
-        var parked = x.Fleet.Where(a => a.FreeForBooking && !FsaRoster.IsGeneralAviation(a) && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
+        // light aircraft are not airline flying, and the training fleet is kept for trainees (the roster's rules): never suggested
+        var parked = x.Fleet.Where(a => a.FreeForBooking && !FsaRoster.IsGeneralAviation(a) && !FsaTraining.InTrainingFleet(a) && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
         // training flights (flight type 1) are for a pilot still in training only
         bool training = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank).NeedsTraining;
         foreach (var r in x.Routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && r.State == 0 && (training || r.FlightType != 1)
@@ -266,8 +266,10 @@ public static class FsaFlyNext
         // only aircraft free to book (the website's export says; the API's list does not, and counts as free)
         var fleet = x.Fleet.Where(a => a.FreeForBooking).ToList();
         // light aircraft (the general aviation fleet, a Cessna or TBM wherever it is) are not airline flying, so no
-        // suggestion offers one — the roster's rule (FsaRoster.IsGeneralAviation); training keeps the whole fleet
-        var airliners = fleet.Where(a => !FsaRoster.IsGeneralAviation(a)).ToList();
+        // suggestion offers one — the roster's rule (FsaRoster.IsGeneralAviation). Nor does a flight that is not a training
+        // flight offer a training-fleet aircraft (RA-ELL at EGLL was suggested for EGLL-EDDM): those wait for trainees.
+        // The training choices below keep the whole fleet.
+        var airliners = fleet.Where(a => !FsaRoster.IsGeneralAviation(a) && !FsaTraining.InTrainingFleet(a)).ToList();
         var byAirport = airliners.Where(a => a.Location.Length > 0 && a.Condition >= MinCondition).GroupBy(a => a.Location.ToUpperInvariant())
             .ToDictionary(g => g.Key, g => g.ToList());
 
