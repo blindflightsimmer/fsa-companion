@@ -175,4 +175,21 @@ public class FsaTrainingTests
         Assert.False(opts[0].NeedsMove);
         Assert.All(opts, o => Assert.Equal(FlyNextKind.Training, o.Reasons[0].Kind));
     }
+
+    [Fact]
+    public void The_training_fleet_flies_training_flights_only()
+    {
+        var training = new FsaAircraft(1, "A320", "RA-ELL", "", "EGLL", 99, 0, 0, 0, null) { FleetName = "training fleet" };
+        var regular = new FsaAircraft(2, "A320", "G-EUUA", "", "EGLL", 99, 0, 0, 0, null) { FleetName = "European domestics " };
+        Assert.True(FsaTraining.FitsFlight(training, trainingFlight: true));
+        Assert.False(FsaTraining.FitsFlight(training, trainingFlight: false));
+        Assert.True(FsaTraining.FitsFlight(regular, trainingFlight: false));
+        Assert.False(FsaTraining.FitsFlight(regular, trainingFlight: true));
+        Assert.True(FsaTraining.IsTrainingRoute(Routes[0]));
+        Assert.False(FsaTraining.IsTrainingRoute(Routes[4]));
+        // the no-aircraft reason never names a training aircraft as "free there" for another flight
+        var typed = new FsaRoute(9, "BVI0367", "EGLL", "", "GCLP", "", 900, 1300, 16, "1234567", 300, 0, 0, "8");
+        string why = FsaFlyNext.NoAircraftWords(typed, "EGLL", new[] { training with { Manufacturer = "Airbus", TypeName = "A320" } });
+        Assert.DoesNotContain("A320", why);
+    }
 }

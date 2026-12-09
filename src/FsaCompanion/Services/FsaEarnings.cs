@@ -282,7 +282,8 @@ public static class FsaEarningsReport
         if (model == null) { lines.Add("No estimate: the airline's flights could not be read to learn from."); return lines; }
 
         var free = (fleet ?? Array.Empty<FsaAircraft>())
-            .Where(a => a.Location.Equals(route.Dep, StringComparison.OrdinalIgnoreCase) && a.FreeForBooking && FsaFlyNext.Allowed(route, a))
+            .Where(a => a.Location.Equals(route.Dep, StringComparison.OrdinalIgnoreCase) && a.FreeForBooking && FsaFlyNext.Allowed(route, a)
+                        && FsaTraining.FitsFlight(a, FsaTraining.IsTrainingRoute(route)))
             .GroupBy(a => a.Icao, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.OrderByDescending(a => a.Condition).First()).ToList();
         var shown = new List<(string label, FsaEarningsEstimate e)>();

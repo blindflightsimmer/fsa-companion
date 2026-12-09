@@ -2010,27 +2010,33 @@ public sealed partial class FsAirlinesForm : Form
 
     private async Task<bool> BookRouteCoreAsync(FsaRoute route, string? preferIcao, int? preferAircraftId, string lead, bool trainingAircraftOnly)
     {
+        trainingAircraftOnly = trainingAircraftOnly || FsaTraining.IsTrainingRoute(route);
+        // getBookableAircraft does not reliably carry the fleet (Andreas, 2026-11-30: three training jets at EGLL, all
+        // refused as "not training"), so the fleet comes from the fleet list by aircraft id first
+        var fleetById = (await _svc.FleetListAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
+        var names = (await _svc.FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
+        // the training fleet flies training flights only (his rule, 2026-12-09): never offered for any other flight
+        List<FsaAircraft> ForThisFlight(List<FsaAircraft>? list) => (list ?? new()).Where(a => trainingAircraftOnly
+            || FsaTraining.IsTrainingAircraft(a, fleetById.GetValueOrDefault(a.Id), names) != true).ToList();
         var acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
-        if (!acs.Ok || acs.Data is not { Count: > 0 })
+        if (!acs.Ok && acs.Status != "NOT FOUND") { SayResult(lead + acs.Explain()); return false; }
+        var aircraft = ForThisFlight(acs.Ok ? acs.Data : null);
+        if (aircraft.Count == 0)
         {
-            bool none = acs.Ok || acs.Status == "NOT FOUND";
-            if (!none) { SayResult(lead + acs.Explain()); return false; }
             // none free there: offer to move one of the airline's aircraft, then carry on with it
-            string why = FsaFlyNext.NoAircraftWords(route, route.Dep, await _svc.FleetListAsync(), _svc.TypeNameById);
+            string why = acs.Ok && acs.Data is { Count: > 0 }
+                ? $"The only aircraft free at {route.Dep} for {route.Number} are training aircraft, and they fly training flights only."
+                : FsaFlyNext.NoAircraftWords(route, route.Dep, fleetById.Values, _svc.TypeNameById);
             var (handled, arrived) = trainingAircraftOnly ? (false, null) : await OfferAircraftMoveAsync(route.Dep, route, route.Arr, why);
             if (arrived == null) { if (!handled) SayResult(lead + why); return false; }
             using (FsaCallGate.Fresh()) acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
-            if (!acs.Ok || acs.Data is not { Count: > 0 }) { SayResult(lead + $"{arrived.Registration} is at {route.Dep}, but FS Airlines does not offer it for {route.Number} yet. Try booking again in a moment."); return false; }
+            aircraft = ForThisFlight(acs.Ok ? acs.Data : null);
+            if (aircraft.Count == 0) { SayResult(lead + $"{arrived.Registration} is at {route.Dep}, but FS Airlines does not offer it for {route.Number} yet. Try booking again in a moment."); return false; }
             preferAircraftId = arrived.Id;
         }
-        var aircraft = acs.Data!;
-        var fleetById = (await _svc.FleetListAsync())?.ToDictionary(x => x.Id) ?? new Dictionary<int, FsaAircraft>();
         if (trainingAircraftOnly)
         {
-            // a training flight is flown in the training fleet (the airline's rule): only those are offered.
-            // getBookableAircraft does not reliably carry the fleet (Andreas, 2026-11-30: three training jets at EGLL,
-            // all refused as "not training"), so the fleet comes from the fleet list by aircraft id first.
-            var names = (await _svc.FleetsAsync())?.ToDictionary(f => f.Id, f => f.Name) ?? new Dictionary<int, string>();
+            // a training flight is flown in the training fleet (the airline's rule): only those are offered
             var known = new List<FsaAircraft>();
             var training = new List<FsaAircraft>();
             foreach (var a in aircraft)
@@ -2079,7 +2085,7 @@ public sealed partial class FsAirlinesForm : Form
                 preferIcao: preferIcao ?? aircraft.FirstOrDefault()?.Icao, ask: false);
             if (arrived == null) { if (!handled) SayResult($"None of the airline's other free aircraft can fly {route.Number}."); continue; }
             using (FsaCallGate.Fresh()) acs = await _svc.PilotCallAsync(p => _svc.Api.GetBookableAircraftAsync(p, route.Id));
-            if (acs.Ok && acs.Data is { Count: > 0 } fresh)
+            if (acs.Ok && ForThisFlight(acs.Data) is { Count: > 0 } fresh)
                 aircraft = fresh.Select(x => fleetById.TryGetValue(x.Id, out var full) && x.TypeId == 0 ? x with { TypeId = full.TypeId, Icao = x.Icao.Length > 0 ? x.Icao : full.Icao } : x).ToList();
             if (aircraft.All(a => a.Id != arrived.Id)) aircraft = aircraft.Append(arrived).ToList();   // FS Airlines may take a moment to list it
             preferAircraftId = arrived.Id;
@@ -2186,6 +2192,14 @@ public sealed partial class FsAirlinesForm : Form
         var (dep, list, error) = await _svc.CharterAircraftAsync();
         if (IsDisposed) return;
         _charterLoadFailed = list == null && error != null;   // could not be read, as against none to charter
+        var fleet = list is { Count: > 0 } ? (await _svc.FleetListAsync())?.ToDictionary(a => a.Id) ?? new Dictionary<int, FsaAircraft>() : new Dictionary<int, FsaAircraft>();
+        if (IsDisposed) return;
+        // the training fleet flies training flights only (his rule, 2026-12-09): never chartered
+        if (list is { Count: > 0 })
+        {
+            list = list.Where(a => !(fleet.TryGetValue(a.Id, out var f) && FsaTraining.InTrainingFleet(f))).ToList();
+            if (list.Count == 0) error = $"The only aircraft at {dep ?? "your airport"} are training aircraft, and they fly training flights only";
+        }
         if (list == null || list.Count == 0)
         {
             _charterStatus.Text = (error ?? "No aircraft can be chartered from your airport") + ".";
@@ -2195,7 +2209,6 @@ public sealed partial class FsAirlinesForm : Form
             if (speak) SayResult(_charterStatus.Text);
             return;
         }
-        var fleet = (await _svc.FleetListAsync())?.ToDictionary(a => a.Id) ?? new Dictionary<int, FsaAircraft>();
         if (_svc.HasLogin) await _svc.TypesAsync();
         if (IsDisposed) return;
         _charterList = list;
@@ -2534,6 +2547,8 @@ public sealed partial class FsAirlinesForm : Form
         {
             if (await CurrentAircraftAsync() is not { } a) return;
             if (!a.FreeForBooking) { SayResult(NotBookableWords(a)); return; }
+            // the training fleet flies training flights only, and a charter never is one
+            if (FsaTraining.InTrainingFleet(a)) { SayResult($"{a.Registration} is a training aircraft, and it flies training flights only, so it cannot be chartered."); return; }
             if (_svc.Pilot is { } p && p.Location.Length > 0 && a.Location != p.Location)
             {
                 SayResult($"{a.Registration} is at {a.Location} and you are at {p.Location}. Move to {a.Location} first.");

@@ -375,7 +375,7 @@ public sealed partial class FsAirlinesForm
         string? dest = arr ?? AskAirport(title, $"Where to from {at}? Type the destination's ICAO code.");
         if (dest == null) return;
         if (Same(dest, at)) { SayResult($"The charter would leave from and land at {at}. Choose another destination."); return; }
-        bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && Same(a.Location, at)) ?? true;
+        bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && Same(a.Location, at)) ?? true;
         // the pilot's own move agreed first, then an aircraft moved there if none is free, then the pilot's move
         var answer = dep != null ? await AskMoveAsync(dep, $"The charter leaves from {dep}.") : MoveAnswer.There;
         if (answer is MoveAnswer.No or MoveAnswer.Failed) return;
@@ -496,7 +496,8 @@ public sealed partial class FsAirlinesForm
         (double lat, double lon)? Pos(string icao) => positions != null && positions.TryGetValue(icao.ToUpperInvariant(), out var p) ? p : null;
         var here = Pos(at);
         double trip = here is { } h && to != null && Pos(to) is { } dest ? FlightDebrief.Metres(h.lat, h.lon, dest.lat, dest.lon) / 1852 : 0;
-        var candidates = fleet.Where(a => a.FreeForBooking && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)) && (only == null || only(a)))
+        // the training fleet flies training flights only, which never move an aircraft: never offered to move here
+        var candidates = fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && !Same(a.Location, at) && FsaAircraftRange.CanFly(a.Icao, trip) && (route == null || FsaFlyNext.Allowed(route, a)) && (only == null || only(a)))
             .Select(a => (a, nm: here is { } hh && Pos(a.Location) is { } p ? FlightDebrief.Metres(p.lat, p.lon, hh.lat, hh.lon) / 1852 : double.MaxValue))
             .OrderBy(x => FsaRealWorldRoutes.Closeness(x.a.Icao, preferIcao, _svc.SimAircraftIcao)).ThenBy(x => x.nm).Take(30).ToList();
         if (candidates.Count == 0) return (false, null);

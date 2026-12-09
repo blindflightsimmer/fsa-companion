@@ -142,8 +142,8 @@ public static class FsaFlyNext
         char today = (char)('0' + ((int)x.NowUtc.DayOfWeek == 0 ? 7 : (int)x.NowUtc.DayOfWeek));
         var booked = new HashSet<string>(x.BookedNow ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var herePos = x.Position?.Invoke(here);
-        // light aircraft are not airline flying, and the training fleet is kept for trainees (the roster's rules): never suggested
-        var parked = x.Fleet.Where(a => a.FreeForBooking && !FsaRoster.IsGeneralAviation(a) && !FsaTraining.InTrainingFleet(a) && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
+        // light aircraft are not airline flying (the roster's rule): never suggested; the training fleet flies training flights only
+        var parked = x.Fleet.Where(a => a.FreeForBooking && !FsaRoster.IsGeneralAviation(a) && a.Condition >= MinCondition && a.Location.Equals(here, StringComparison.OrdinalIgnoreCase)).ToList();
         // training flights (flight type 1) are for a pilot still in training only
         bool training = FsaTraining.Progress(x.MyHistory, x.Routes, x.TraineeRank).NeedsTraining;
         foreach (var r in x.Routes.Where(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && r.State == 0 && (training || r.FlightType != 1)
@@ -155,7 +155,7 @@ public static class FsaFlyNext
             if (x.MinMinutes > 0 && (minutes == 0 || minutes < x.MinMinutes)) continue;
             if (x.MaxMinutes > 0 && (minutes == 0 || minutes > x.MaxMinutes)) continue;
             string?[] wanted = w.Types.OrderByDescending(kv => kv.Value).Select(kv => (string?)kv.Key).ToArray();
-            var ac = parked.Where(a => Allowed(r, a) && FsaAircraftRange.CanFly(a.Icao, nm))
+            var ac = parked.Where(a => Allowed(r, a) && FsaTraining.FitsFlight(a, FsaTraining.IsTrainingRoute(r)) && FsaAircraftRange.CanFly(a.Icao, nm))
                 .OrderBy(a => FsaRealWorldRoutes.Closeness(a.Icao, wanted)).ThenBy(a => FsaRealWorldRoutes.SizeGap(a.Icao, w, nm))
                 .ThenByDescending(a => a.Condition).FirstOrDefault();
             list.Add(new RealWorldOption(r, ac, w, minutes, nm));
@@ -605,7 +605,8 @@ public static class FsaFlyNext
             : names.Count <= 3 ? "the " + Join(names)
             : $"the {string.Join(", ", names.Take(3))} and {names.Count - 3} more types";
         string text = $"{r.Number} is only flown with {only}, and none is free at {at}.";
-        var others = fleet?.Where(a => a.FreeForBooking && string.Equals(a.Location, at, StringComparison.OrdinalIgnoreCase) && !Allowed(r, a))
+        var others = fleet?.Where(a => a.FreeForBooking && string.Equals(a.Location, at, StringComparison.OrdinalIgnoreCase) && !Allowed(r, a)
+                                       && FsaTraining.FitsFlight(a, FsaTraining.IsTrainingRoute(r)))
             .Select(a => $"{a.Manufacturer} {a.TypeName}".Trim()).Where(n => n.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (others is { Count: > 0 })

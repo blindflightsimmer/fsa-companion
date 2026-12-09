@@ -28,6 +28,15 @@ public static class FsaTraining
     public static bool InTrainingFleet(FsaAircraft a) => a.FleetName.Contains("training", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Whether an aircraft may fly a flight: the training fleet flies training flights only, and a training flight is
+    /// flown only in the training fleet (his rule, 2026-12-09: RA-ELL, a training A320, was offered for EGLL-EDDM).
+    /// </summary>
+    public static bool FitsFlight(FsaAircraft a, bool trainingFlight) => trainingFlight == InTrainingFleet(a);
+
+    /// <summary>A training flight: the schedule's flight type 1.</summary>
+    public static bool IsTrainingRoute(FsaRoute r) => r.FlightType == 1;
+
+    /// <summary>
     /// Whether a bookable aircraft is in the training fleet, from whatever names its fleet: the fleet list's row for
     /// the same aircraft (<paramref name="fromFleetList"/>), else its own fleet name or fleet id. Null when nothing
     /// says (no row, no name, no known fleet id) — never guessed as "not training".

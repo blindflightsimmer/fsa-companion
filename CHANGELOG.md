@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.4 - 9 December 2026
+- The training fleet's aircraft now fly training flights only, everywhere: they are no longer offered when you book any other flight, in the charter aircraft list, in Aircraft that can fly there, or to be moved to an airport for a flight. If they are the only aircraft at the airport, you hear that they fly training flights only. Training flights are still flown only in training aircraft, as before.
+
 ## 1.40.3 - 9 December 2026
 - Flight suggestions and Find a flight's real-world routes never offer an aircraft of the training fleet any more. Those aircraft are kept for new pilots' training flights; an A320 of the training fleet at Heathrow used to come up for Heathrow to Munich. Training flights are unchanged.
 

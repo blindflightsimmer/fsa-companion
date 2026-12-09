@@ -22,7 +22,8 @@ public static class FsaWaysThere
         var options = new List<Option>();
         if (position(destination) is not { } dest) return options;
         var me = pilotAt.Length > 0 ? position(pilotAt) : null;
-        foreach (var group in fleet.Where(a => a.FreeForBooking && a.Location.Length > 0 && !Same(a.Location, destination))
+        // the training fleet flies training flights only (FsaTraining.FitsFlight): never a way there
+        foreach (var group in fleet.Where(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && a.Location.Length > 0 && !Same(a.Location, destination))
                      .GroupBy(a => (Airport: a.Location.ToUpperInvariant(), Type: a.Icao.ToUpperInvariant())))
         {
             if (position(group.Key.Airport) is not { } at) continue;

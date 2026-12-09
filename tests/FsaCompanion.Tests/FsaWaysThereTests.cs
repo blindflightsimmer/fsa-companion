@@ -48,4 +48,12 @@ public class FsaWaysThereTests
         Assert.EndsWith("1 free. At EGNX.", FsaWaysThere.Line(o with { Count = 1, AwayNm = 0 }, "Boeing 737-800", "East Midlands, EGNX", "EFRO", "EGNX"));
         Assert.EndsWith("40 nautical miles from EGNX.", FsaWaysThere.Line(o with { Count = 1, AwayNm = 40 }, "Boeing 737-800", "Birmingham, EGBB", "EFRO", "EGNX"));
     }
+
+    [Fact]
+    public void A_training_aircraft_is_never_a_way_there()
+    {
+        // the training fleet flies training flights only (RA-ELL at EGLL, 2026-12-09)
+        var fleet = new[] { Ac(1, "A320", "EGLL") with { FleetName = "training fleet" }, Ac(2, "B738", "EIDW") };
+        Assert.Equal(new[] { "EIDW" }, FsaWaysThere.Aircraft(fleet, P, "EFRO", "EGLL").Select(o => o.Airport));
+    }
 }

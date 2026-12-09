@@ -508,7 +508,7 @@ public sealed partial class FsAirlinesForm
         if (trip == null) return;
         string from = t.IsReturn ? "The trip back" : "Your plan";
         // an aircraft to charter at the departure is settled before the pilot's move is paid for
-        bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && Same(a.Location, trip.Origin)) ?? true;
+        bool freeThere = (await _svc.FleetListAsync())?.Any(a => a.FreeForBooking && !FsaTraining.InTrainingFleet(a) && Same(a.Location, trip.Origin)) ?? true;
         var answer = await AskMoveAsync(trip.Origin, $"A charter leaves from where you are, and {from.ToLowerInvariant()} departs {trip.Origin}.");
         if (answer is MoveAnswer.No or MoveAnswer.Failed) return;
         int? arrivedId = null;
