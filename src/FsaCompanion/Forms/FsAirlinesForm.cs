@@ -1316,6 +1316,12 @@ public sealed partial class FsAirlinesForm : Form
     private IReadOnlyDictionary<string, (double lat, double lon)>? _findPositions;
     private IReadOnlyDictionary<string, FsaRunwayInfo>? _findRunways;
     private bool _findRealLoading, _findRealTried;
+
+    /// <summary>When the real-world list's aircraft were read: older than 10 minutes, they are read again when the
+    /// list is next shown (other pilots move aircraft too; BIKF 2026-12-10 kept a copy from mid-flight).</summary>
+    private DateTime _findRealAt = DateTime.MinValue;
+
+    private bool FindRealStale => !_findRealTried || (DateTime.UtcNow - _findRealAt).TotalMinutes >= 10;
     private List<FindRealWorldEntry> _shownReal = new();
     private bool RealWorldShown => _showRealWorld.Checked;
     // what is leaving the From airport now (adsb.lol + adsbdb), or arriving at To when From is empty (keyed "ARR:" + To),
@@ -1540,7 +1546,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             _realWorldWhich.Visible = RealWorldShown;
             if (!RealWorldShown) FillToAndCountry();   // the schedule's destinations and countries again
-            if (RealWorldShown && !_findRealTried) await LoadFindRealWorldAsync();
+            if (RealWorldShown && FindRealStale) await LoadFindRealWorldAsync();
             else ApplyRouteFilter();
         });
         _routeList.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; await BookSelectedAsync(); } };
@@ -1625,6 +1631,7 @@ public sealed partial class FsAirlinesForm : Form
             _findPositions ??= db == null ? null : await Task.Run(() => db.AllPositions());
             _findRunways ??= db == null ? null : await Task.Run(() => db.LongestRunways());
             _findRealTried = true;
+            _findRealAt = DateTime.UtcNow;
         }
         finally { _findRealLoading = false; }
         if (IsDisposed) return;
@@ -1697,6 +1704,8 @@ public sealed partial class FsAirlinesForm : Form
             if (LiveFresh(key)) { live = _findLive[key].list; if (live == null) liveNote = $"What is {liveWords} right now could not be read."; }
             else { liveChecking = true; _ = EnsureLiveAsync(liveAt, arriving); }
         }
+        // an aircraft list older than 10 minutes is read again (the one just flown is free by now, and others move)
+        if (bad == null && FindRealStale && !_findRealLoading) _ = SafelyAsync(LoadFindRealWorldAsync);
         if (_findRealLoading || liveChecking)
         {
             _shownReal = new();

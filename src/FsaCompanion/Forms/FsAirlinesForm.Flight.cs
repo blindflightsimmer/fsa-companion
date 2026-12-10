@@ -105,6 +105,10 @@ public sealed partial class FsAirlinesForm
             // the flight just filed: the service clears Booked as the report uploads, before this event is raised
             var flown = _svc.LastFlownBooking ?? _svc.Booked;
             _svc.ForgetFleetExport();
+            // the real-world list keeps its own copy of the aircraft: the one just flown is free now, and where it landed
+            _findRealTried = false;
+            _findLive.Clear();
+            if (RealWorldShown) await LoadFindRealWorldAsync();
             await RefreshFlightAsync();
             await Task.Delay(3000);   // the report reaches the airline's list a moment after the client's upload
             _lastReport = null;

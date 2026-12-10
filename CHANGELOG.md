@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.7 - 10 December 2026
+- Show real-world routes now reads the airline's aircraft again after your flight report goes up, and whenever its copy is more than 10 minutes old. It kept the copy it read during your flight, so at the airport you had just landed at it said no aircraft was free, though the one you flew was.
+
 ## 1.40.6 - 10 December 2026
 - The arrival report now waits until you are on blocks: parked, parking brake set and every engine shut down. FS Airlines says "On blocks" whenever you stop with the parking brake set after landing, a hold on the taxiway included, so the report and its "On blocks" announcement used to come while you were still taxiing. If the flight report goes up before the engines are shut down, the arrival report goes with it, as before.
 - The fuel differences in the ACARS reports now add up: each is the two figures you hear, subtracted, in your weight unit. In pounds, "12,809 pounds, plan 13,014 pounds" was followed by "220 pounds less" because the difference was worked out in kilograms.
