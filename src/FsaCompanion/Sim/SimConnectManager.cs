@@ -57,6 +57,11 @@ public sealed class SimConnectManager : IDisposable
         public double ZuluDayOfYear;
         // the upset guard's (FsaUpsetGuard)
         public double StallWarning;
+        // on blocks waits for the engines to be shut down (the client says "On blocks" at any stop with the brake set)
+        public double Eng1Combustion;
+        public double Eng2Combustion;
+        public double Eng3Combustion;
+        public double Eng4Combustion;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
@@ -154,6 +159,8 @@ public sealed class SimConnectManager : IDisposable
                 ("AMBIENT WIND DIRECTION", "degrees"), ("AMBIENT WIND VELOCITY", "knots"), ("GPS GROUND TRUE TRACK", "degrees"),
                 ("ZULU TIME", "seconds"), ("ZULU DAY OF YEAR", "number"),
                 ("STALL WARNING", "Bool"),
+                ("GENERAL ENG COMBUSTION:1", "Bool"), ("GENERAL ENG COMBUSTION:2", "Bool"),
+                ("GENERAL ENG COMBUSTION:3", "Bool"), ("GENERAL ENG COMBUSTION:4", "Bool"),
             };
             for (int i = 0; i < fields.Length; i++)
                 sc.AddToDataDefinition(Definitions.Guard, fields[i].name, fields[i].units, SIMCONNECT_DATATYPE.FLOAT64, 0.0f, (uint)i);

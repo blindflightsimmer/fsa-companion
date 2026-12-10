@@ -60,8 +60,17 @@ public sealed partial class FsAirlinesService
     /// <summary>When, by the flight's clock, the aircraft last stopped with the parking brake set after landing; null while moving.</summary>
     private DateTime? _onTimeParkedSince;
 
+    /// <summary>The client said "On blocks" with an engine still running: the client says it at ANY stop with the
+    /// parking brake set after landing, a hold on the taxiway included, so the arrival report waits until the aircraft
+    /// is parked with every engine shut down (or the report goes up).</summary>
+    private bool _onBlocksWaiting;
+
+    /// <summary>Any engine burning fuel, on a frame under 10 s old; false when nothing is known.</summary>
+    private bool EnginesRunningNow => LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10
+        && FsaOnBlocks.AnyEngineRunning(f.Eng1Combustion, f.Eng2Combustion, f.Eng3Combustion, f.Eng4Combustion);
+
     /// <summary>A client phase, after the phase itself was handled.</summary>
-    private void OnTimePhase(string phase)
+    private void OnTimePhase(string phase, bool force = false)
     {
         if (EnsureOnTime() is not { } t) return;
         var now = OnTimeNow();
@@ -83,7 +92,12 @@ public sealed partial class FsAirlinesService
                     _acarsAirborneUnsaid = DateTime.UtcNow;
                 break;
             // the client's On Block is End flight itself: on blocks is when the aircraft stopped with the brake set
+            case "On blocks" when t.In == null && !force && EnginesRunningNow:
+                if (!_onBlocksWaiting) Log.Info("ontime", "on blocks: the client says On blocks with an engine running; waiting for the engines to be shut down");
+                _onBlocksWaiting = true;
+                break;
             case "On blocks" when t.In == null:
+                _onBlocksWaiting = false;
                 string? inSaid = t.OnBlocks(now, _onTimeParkedSince);
                 int? lateIn = t.Plan is { } p && t.In is { } inn ? (int)Math.Round((inn - p.InUtc).TotalMinutes, MidpointRounding.AwayFromZero) : null;
                 bool askIn = FsaOnTime.AsksForReason(lateIn) && !t.PlanLooksStale && _acars is { DelayAsked: false };
@@ -106,7 +120,7 @@ public sealed partial class FsAirlinesService
     {
         if (_onTime is not { On: not null, In: null }) return;
         Log.Info("ontime", $"on blocks: the client gave no On Block phase; taken from the report being filed (parked since {_onTimeParkedSince?.ToString("HH:mm:ss") ?? "not seen"})");
-        OnTimePhase("On blocks");
+        OnTimePhase("On blocks", force: true);
     }
 
     /// <summary>The app's own cruise check (<see cref="FsaCruiseDetector"/>) found cruise: the schedule report, and the
@@ -232,6 +246,11 @@ public sealed partial class FsAirlinesService
             bool parked = LastFrame is { } f && (DateTime.UtcNow - _lastFrameUtc).TotalSeconds <= 10
                           && f.OnGround > 0.5 && f.ParkingBrake > 0.5 && f.GroundSpeedKts < 1;
             _onTimeParkedSince = parked ? _onTimeParkedSince ?? now : null;
+            if (_onBlocksWaiting && parked && !EnginesRunningNow)
+            {
+                Log.Info("ontime", "on blocks: parked with the engines shut down");
+                OnTimePhase("On blocks", force: true);
+            }
         }
         else _onTimeParkedSince = null;
         // the en-route word only in cruise, once the cruise summary has set its starting point; on an averaged ground
@@ -398,6 +417,7 @@ public sealed partial class FsAirlinesService
     {
         _onTime = null;
         _onTimeParkedSince = null;
+        _onBlocksWaiting = false;
         try { if (File.Exists(OnTimeFile)) File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }

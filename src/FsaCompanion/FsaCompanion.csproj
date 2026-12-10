@@ -13,7 +13,7 @@
     <RootNamespace>FsaCompanion</RootNamespace>
     <Product>FSA Companion</Product>
     <Description>A screen-reader companion for the FS Airlines client and website</Description>
-    <Version>1.40.5</Version>
+    <Version>1.40.6</Version>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <!-- No trimming: WinForms and the SimConnect C++/CLI assembly are not trim-safe. -->
     <PublishTrimmed>false</PublishTrimmed>

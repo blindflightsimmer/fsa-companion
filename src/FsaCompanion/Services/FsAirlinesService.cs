@@ -846,7 +846,10 @@ public sealed partial class FsAirlinesService : IDisposable
                     if (Hold.Active && Hold.SawSavedFlight) RearmFromHold();
                 }
                 // Climb/Cruise/Descent only once settled (FsaPhaseSpeech): the client flickers between them when level
-                if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak) Say($"FS Airlines: {said}.");
+                // the client says "On blocks" at any stop with the brake set after landing: while an engine still runs
+                // it is not on blocks yet, so it is not said (the arrival report says it once the engines are shut down)
+                bool notOnBlocksYet = e.Text == "On blocks" && EnginesRunningNow;
+                if (_phaseSpeech.OnPhase(e.Text, DateTime.UtcNow) is { } said && speak && !notOnBlocksYet) Say($"FS Airlines: {said}.");
                 OnTimePhase(e.Text);
                 break;
             case FsaLogEventKind.Touchdown when e.Value is int vs:

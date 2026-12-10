@@ -37,12 +37,25 @@ public class FsaAcarsArrivalTests
 
     private static FsaOfpSummary Plan() => new("", 37000, "", "", 700, 100, 0, "", "", new(), 700, 11985, 1689, 3214, 1326, 0, 23682, 5306, 24382);
 
+    // A pilot set to pounds, 2026-12-10: "12,809 pounds, plan 13,014 pounds: 220 pounds less" — each difference is
+    // now the two figures said, subtracted, in the unit they are said in.
+    [Fact]
+    public void In_pounds_each_difference_is_the_two_figures_said_subtracted()
+    {
+        var plan = new FsaOfpSummary("", 37000, "", "", 700, 100, 0, "", "", new(), 700, 13014 / FsaWeight.PoundsPerKg, 1689, 3214, 1326, 0, 23682,
+            6561 / FsaWeight.PoundsPerKg, 24382);
+        var l = FsaAcars.FuelReport(null, 9000, 9000 - 5810, null, plan, lb: true);
+        Assert.Equal("Trip fuel, take-off to landing: 12,810 pounds, plan 13,014 pounds: 204 pounds less than planned.", l[0]);
+        var land = FsaAcars.FuelReport(null, null, 2920, null, plan, lb: true);
+        Assert.Equal("Landing fuel: 6,440 pounds, plan 6,561 pounds: 121 pounds less than planned.", land[0]);
+    }
+
     [Fact]
     public void The_fuel_report_compares_the_trip_and_landing_fuel_with_the_plan()
     {
         var l = FsaAcars.FuelReport(24300, 23600, 11400, 11100, Plan());
-        Assert.Equal("Trip fuel, take-off to landing: 12,200 kg, plan 11,985 kg: 220 kg more than planned.", l[0]);
-        Assert.Equal("Landing fuel: 11,400 kg, plan 5,306 kg: 6,090 kg more than planned.", l[1]);
+        Assert.Equal("Trip fuel, take-off to landing: 12,200 kg, plan 11,985 kg: 215 kg more than planned.", l[0]);
+        Assert.Equal("Landing fuel: 11,400 kg, plan 5,306 kg: 6,094 kg more than planned.", l[1]);
         Assert.Equal("Fuel used gate to gate: 13,200 kg.", l[2]);
     }
 
@@ -62,7 +75,7 @@ public class FsaAcarsArrivalTests
         var l = FsaAcars.AirborneFuel(24500, 23300, Plan());
         Assert.Equal(new[]
         {
-            "Take-off fuel: 23,300 kg, plan 23,682 kg: 380 kg less than planned.",
+            "Take-off fuel: 23,300 kg, plan 23,682 kg: 382 kg less than planned.",
             "Taxi fuel used: 1,200 kg, plan 700 kg: 500 kg more than planned.",
             "Landing fuel if the trip burns as planned: about 11,300 kg, plan 5,306 kg.",
         }, l);
