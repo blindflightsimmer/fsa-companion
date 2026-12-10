@@ -27,6 +27,28 @@ public class FsaAcarsPackageTests
     }
 
     [Fact]
+    public void A_snowtam_is_read_runway_by_runway_in_words()
+    {
+        Assert.Equal("Runway conditions (SNOWTAM), observed 10 December 11:45 UTC. Runways 01 and 10: wet along their whole length, braking good (condition code 5).",
+            FsaNotams.Snowtam("SWBI1194 BIKF 12101145 (SNOWTAM 1194 BIKF 12101145 01 5/5/5 100/100/100 NR/NR/NR WET/WET/WET 12101145 10 5/5/5 100/100/100 NR/NR/NR WET/WET/WET )"));
+        Assert.Equal("Runway conditions (SNOWTAM), observed 10 December 14:36 UTC. Runway 09: wet along its whole length, braking good (condition code 5). Runway 09 chemically treated.",
+            FsaNotams.Snowtam("SWEG0255 EGNX 12101436 (SNOWTAM 0255 EGNX 12101436 09 5/5/5 100/100/100 NR/NR/NR WET/WET/WET RWY 09 CHEMICALLY TREATED.)"));
+        Assert.Equal("Runway conditions (SNOWTAM), observed 3 January 06:20 UTC. Runway 22L: first third slush over 50 percent, 4 millimetres deep, braking medium (condition code 3); "
+            + "middle third wet, braking good (condition code 5); last third dry, condition code 6.",
+            FsaNotams.Snowtam("SNOWTAM 0012 EKCH 01030620 22L 3/5/6 50/100/NR 04/NR/NR SLUSH/WET/DRY"));
+        Assert.Null(FsaNotams.Snowtam("TWY H1 CLSD"));
+        Assert.Null(FsaNotams.Snowtam("SNOWTAM 0012 EKCH 01030620 SOMETHING ELSE"));
+    }
+
+    [Fact]
+    public void Navaid_names_and_reasons_read_as_english()
+    {
+        Assert.Equal("Locator EMW (East Midlands) 393 kHz unserviceable.", FsaNotams.Words("LOCATOR EMW/EAST MIDLANDS 393KHZ U/S."));
+        Assert.Equal("Taxiway K2 between taxiway C and taxiway M closed because of work in progress.", FsaNotams.Words("TWY K2 BTN TWY C AND TWY M CLSD DUE WIP."));
+        Assert.Equal("Frequencies changed because of 8.33 kHz", FsaNotams.Words("FREQUENCIES CHANGED DUE TO 8.33KHZ"));
+    }
+
+    [Fact]
     public void What_does_not_matter_to_an_airliner_is_left_out()
     {
         Assert.Equal(0, FsaNotams.Rank(N("TEMP OBST CRANE ERECTED", "Obstacle", "Erected", "QOBCE", obstacle: true)));

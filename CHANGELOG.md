@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.5 - 10 December 2026
+- SNOWTAMs in the NOTAM messages are now read in plain English, runway by runway: what is on the runway, how good the braking is, and its condition code, for example "Runway 09: wet along its whole length, braking good (condition code 5)". Where the runway differs along its length, each third is read. Remarks after it, such as "Runway 09 chemically treated", follow in words.
+- Other NOTAMs read more naturally: "due to" becomes "because of", a navaid's name reads as "locator EMW (East Midlands)", and more abbreviations are written out (apron, touchdown zone, stopway, holding, radial and others).
+
 ## 1.40.4 - 9 December 2026
 - The training fleet's aircraft now fly training flights only, everywhere: they are no longer offered when you book any other flight, in the charter aircraft list, in Aircraft that can fly there, or to be moved to an airport for a flight. If they are the only aircraft at the airport, you hear that they fly training flights only. Training flights are still flown only in training aircraft, as before.
 
