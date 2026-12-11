@@ -331,6 +331,51 @@ public static class FsaPlanMatch
         return dispatchUrl[..q] + "?" + string.Join("&", pairs);
     }
 
+    /// <summary>
+    /// The briefing room's choices on a dispatch link, applied last (SimBrief's API parameters): extra fuel as minutes
+    /// ("addedfuel" with "addedfuel_units=min"), a longer taxi out ("taxiout", SimBrief's normal 15 minutes plus the
+    /// extra), the alternate ("altn"), the departure ("date", "deph", "depm": it replaces whatever
+    /// <see cref="WithSetupTime"/> set) and the dispatcher remark ("manualrmk"). A parameter of the same name is
+    /// replaced where it stands, never duplicated; a new one goes on the end; everything else keeps its place. Zero
+    /// minutes, no alternate, no departure or no remark leaves that part of the link as it is.
+    /// </summary>
+    public static string WithBriefing(string url, int extraFuelMinutes, int extraTaxiMinutes, string? alternate, DateTime? departureUtc, string? remark)
+    {
+        int q = url.IndexOf('?');
+        string head = q < 0 ? url : url[..q];
+        var pairs = (q < 0 ? "" : url[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
+        bool changed = false;
+        void Set(string k, string v)
+        {
+            string pair = k + "=" + Uri.EscapeDataString(v);
+            int i = pairs.FindIndex(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) pairs.Add(pair);
+            else
+            {
+                pairs[i] = pair;
+                // a link that already had the name twice keeps one
+                for (int j = pairs.Count - 1; j > i; j--)
+                    if (pairs[j].Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase)) pairs.RemoveAt(j);
+            }
+            changed = true;
+        }
+        if (extraFuelMinutes > 0)
+        {
+            Set("addedfuel", extraFuelMinutes.ToString(CultureInfo.InvariantCulture));
+            Set("addedfuel_units", "min");
+        }
+        if (extraTaxiMinutes > 0) Set("taxiout", (FsaBriefingFuel.NormalTaxiOutMinutes + extraTaxiMinutes).ToString(CultureInfo.InvariantCulture));
+        if (!string.IsNullOrWhiteSpace(alternate)) Set("altn", alternate.Trim().ToUpperInvariant());
+        if (departureUtc is { } t)
+        {
+            Set("date", t.ToString("ddMMMyy", CultureInfo.InvariantCulture).ToUpperInvariant());
+            Set("deph", t.Hour.ToString(CultureInfo.InvariantCulture));
+            Set("depm", t.Minute.ToString(CultureInfo.InvariantCulture));
+        }
+        if (!string.IsNullOrWhiteSpace(remark)) Set("manualrmk", remark.Trim());
+        return changed ? head + "?" + string.Join("&", pairs) : url;
+    }
+
     /// <summary>A route using an organised track published for one day: a North Atlantic track ("NATA") or a
     /// Pacific one ("PACOTS"/"PACF").</summary>
     public static bool HasDailyTrack(string? route) =>
