@@ -14,6 +14,7 @@ FSA Companion never changes the FSAirlines client and never sends anything in it
 - [Training for new pilots](#training-for-new-pilots)
 - [What you will hear](#what-you-will-hear)
 - [The window](#the-window)
+- [The briefing room](#the-briefing-room)
 - [Stand suggestions](#stand-suggestions)
 - [Challenges](#challenges)
 - [Rosters](#rosters)
@@ -312,7 +313,8 @@ The buttons are:
 
 - **Say flight summary**: speaks the flight in one sentence, with the suggested departure stand;
 - **Weather at both airports**;
-- **Plan in SimBrief**: opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (when that plan is for another date, more than 12 hours from now, the departure is set to 30 minutes from now instead; see [On time](#on-time)) (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in. Passengers and cargo come from the booking, packages included (see [Packages, cargo and your weights](#packages-cargo-and-your-weights)). SimBrief keeps them only when the link names your own saved airframe, not just the aircraft type, so FSA Companion names the airframe you last planned that type with (it remembers one per type from every plan it reads). For a type you have never planned, it uses the airframe you added from the same maker when that maker publishes only one of that type, for example iniBuilds' A350-1000; otherwise SimBrief opens on its own default airframe for the type, and FSA Companion tells you the passengers and freight to enter. A freighter airframe you planned is remembered apart from the passenger one, and only used for a freight booking. An old plan's North Atlantic or Pacific track route is not copied to a plan for another date, because those tracks change every day. The detailed navlog is always switched on, because FSA Companion uses it for the expected landing time, the fuel checks and the position reports. The freight is sent in the weight unit you chose in Settings (with the account's unit chosen, the unit of your SimBrief plans), because the link's unit switches the whole plan to it.
+- **Briefing room**: opens [the briefing room](#the-briefing-room) for the booked flight. In the air it can still be read, without the planning choices;
+- **Plan in SimBrief**: goes through the briefing room first (unless you turned that off in Settings), then opens SimBrief with the booked flight filled in. If your latest SimBrief plan is for the same two airports, its route and departure time are filled in too (when that plan is for another date, more than 12 hours from now, the departure is set to 30 minutes from now instead; see [On time](#on-time)) (FS Airlines' own link has no route and uses the schedule's time). A plan that was only flown direct ("DCT") does not count as a route, so it is not copied forward, and the route is left for SimBrief to fill in. Passengers and cargo come from the booking, packages included (see [Packages, cargo and your weights](#packages-cargo-and-your-weights)). SimBrief keeps them only when the link names your own saved airframe, not just the aircraft type, so FSA Companion names the airframe you last planned that type with (it remembers one per type from every plan it reads). For a type you have never planned, it uses the airframe you added from the same maker when that maker publishes only one of that type, for example iniBuilds' A350-1000; otherwise SimBrief opens on its own default airframe for the type, and FSA Companion tells you the passengers and freight to enter. A freighter airframe you planned is remembered apart from the passenger one, and only used for a freight booking. An old plan's North Atlantic or Pacific track route is not copied to a plan for another date, because those tracks change every day. The detailed navlog is always switched on, because FSA Companion uses it for the expected landing time, the fuel checks and the position reports. The freight is sent in the weight unit you chose in Settings (with the account's unit chosen, the unit of your SimBrief plans), because the link's unit switches the whole plan to it.
 - **Read SimBrief plan again**: reads your SimBrief plan now, for when you have just made a new plan or generated it again. The Briefing's SimBrief route and the Ready list are done again, and you hear what was read, for example *"SimBrief plan read: EGLL to LFPG, planned just now. It matches the booking."* When the plan does not fit the booking, it says so, and the Ready list has the details;
 - **Suggest landing runway**: the runway ATC is landing aircraft on at your destination, when it is known: first SayIntentions' ATIS (while SayIntentions is running), then a VATSIM arrival ATIS. When ATC names more than one, or none is known, it takes the runway with the most headwind from the current weather; an ILS breaks a tie, and with a calm wind it picks the ILS or longest runway. It says where the runway came from, for example *"Runway 16R, the arrival runway on the SayIntentions ATIS."* The wind alone cannot choose between parallel runways, which is why ATC comes first. This needs a navigation database;
 - **Load packages for this flight** (left out when the Packages tab, read at your departure in the last 15 minutes, shows no packages for your destination): the best paying packages that fit, priority ones first, never more than keeps the aircraft within its maximum zero fuel weight (see [Packages, cargo and your weights](#packages-cargo-and-your-weights)). You hear what it will load and why it stops there before anything is loaded;
@@ -501,6 +503,48 @@ Below them, three buttons open your whole FS Airlines record, one line at a time
 - **Passport** (Alt+P): how many airports and countries you have flown to, then each country in the order you first went there, with the date and its airports, for example *"Portugal: first visit 3 March 2024, 2 airports: Lisbon (LPPT), Faro (LPFR)."* Countries are counted the way the country challenges count them.
 - **Airports visited** (Alt+V): every airport you have flown to or from, in the order you first went there, with how many of your flights used it.
 - **Aircraft types** (Alt+T): your hours and flights on each type, most hours first, and when you last flew it.
+
+## The briefing room
+
+Before SimBrief opens, FSA Companion looks at the flight ahead and tells you what it found, so you can decide what to carry before you plan. It opens by itself after you book a flight, when you press **Plan in SimBrief**, and from the **Briefing room** button on the Flight tab. It never asks FS Airlines for anything: it reads public weather and forecast services, the wind forecast, VATSIM, and your navigation database.
+
+Nothing is spoken when it opens. Focus is on the verdict, and Tab moves from part to part:
+
+- **Verdict**: *Good to go*, *Go, with two things to know*, or *Think twice*, then each thing in a line of its own, when you leave and land, and what dispatch suggests.
+- **Leaving**: when you mean to be off the stand, 30 minutes from now to start with. Choose another time and the whole briefing is worked out again for the new landing time; you hear its first line when it is ready.
+- **Flying on VATSIM**: a tick box, asked as a question the first time and remembered after that. Ticked, VATSIM is checked (see below). Unticked, VATSIM is not read or mentioned.
+- **Extra fuel**: a box that starts on what the airline's dispatchers suggest. Each choice gives the minutes of holding, the weight, and what it costs the airline to buy.
+- **Dispatch**: says whether the figure in the Extra fuel box is signed off.
+- **Suggestions**: tick boxes, all ticked to start with: extra taxi fuel, an alternate, a later departure. Untick what you do not want.
+- **Departure**, **Arrival**, **En route** and **How the fuel was worked out**: one list each.
+- **Plan in SimBrief with these**, **Plan without the suggestions**, **Refresh** and **Close**.
+
+### What it checks
+
+- **Departure**: the forecast for the time you leave, the likely runway, and whether de-icing is likely.
+- **Arrival**: the forecast for the time you land, not the weather now. Changes forecast "at times" or with a 30 or 40 percent chance are given as that. Then the likely runway, the crosswind on it, and whether it has an ILS. Where an airport has no written forecast, the weather model's hour stands in for it.
+- **En route**: the average headwind or tailwind at a likely cruise level and what it does to the flight time, on the straight line between the airports (the plan's own route is checked after SimBrief), and warnings for thunderstorms, turbulence, icing, volcanic ash or a cyclone where your route goes through them.
+- **On VATSIM**: events at your departure, your arrival, nearby and along the route, at the times you are there, with how big each is; how many arrivals are due when you land; the aircraft waiting at your departure; controllers online now and booked for later. The arrivals can be counted only when you land within about two and a half hours. For a longer flight the briefing says so, and says whether an event is listed for your landing time, which is known days ahead.
+
+Low visibility and low cloud are told in one line (*"an autoland will be needed"*) and never weigh in the verdict or add fuel.
+
+### Extra fuel and dispatch
+
+Dispatch suggests extra fuel only when something calls for it, and says what. The largest reason at the destination counts in full, and half of the largest reason of the other kind (weather or traffic) is added, so a thunderstorm and a busy event together are more than either alone, but never the two added up. Some examples: thunderstorms at times at your landing time, 30 minutes; a 30 percent chance of them, 15; snow, 30; a crosswind near the limit, 15; busy VATSIM traffic, 20; a regional VATSIM event at your arrival, 30; a network-wide one, 45. Past 60 minutes the briefing says more fuel is not the answer and points to an alternate or a later departure. A queue or event at the departure, or de-icing, is extra taxi fuel instead.
+
+The fuel section gives the cost to the airline: what buying it costs at the airline's last fuel price there (what you do not burn stays in the aircraft), and what is burned just by carrying it, which does not come back.
+
+- Take what dispatch suggests, or up to 10 minutes more (the captain's allowance), and the Dispatch line reads *"Signed off by BVI dispatch"*.
+- Take more than that, or less than suggested, and it reads *"Not signed off"*. When you press Plan, dispatch asks whether you are sure, with what the extra costs or what you are leaving behind. No is the default; Yes plans with your figure.
+
+**Plan in SimBrief with these** opens SimBrief with your choices filled in: the extra fuel as minutes, the longer taxi, the alternate, your departure time, and a dispatcher remark that says *DISPATCH SIGNED OFF* or *CAPTAINS DECISION*. Check the fuel section of the plan SimBrief makes: these are SimBrief's own options, and an airframe or layout of yours may override them.
+
+### After SimBrief, and in flight
+
+- The **Ready list** says whether the extra fuel the plan carries is signed off by dispatch, and gives the winds on the plan's own route when the forecast now differs from what the plan used.
+- In flight on VATSIM, about two hours before landing, an **Arrival traffic check** message arrives if the traffic or an event at your landing time calls for holding fuel. It says how much, and whether your plan's extra fuel covers it. A quiet arrival sends nothing.
+
+Wind forecast by Open-Meteo.com.
 
 ## Stand suggestions
 
@@ -861,6 +905,7 @@ Open Settings with **File, Settings** or Ctrl+Comma.
 
 ### General tab
 
+- **Open the briefing room before SimBrief**: on by default. Off, Plan in SimBrief opens SimBrief directly and booking asks whether to plan now, as before. The Briefing room button still opens it.
 - **Speech output**: **Screen reader (NVDA, JAWS and others)** or **Windows speech (used only when no screen reader is running)**. While a screen reader is running, FSA Companion always speaks through it, whichever is chosen; Windows speech is what you hear when none is running.
 - **Use the global hotkeys**: on by default. Below it, choose the **Hotkey modifier keys** (Ctrl+Alt+Shift, Ctrl+Alt, Ctrl+Shift or Alt+Shift) and the **Key that shows this window**, **Key that speaks the status** and **Key that reads ACARS messages** (a letter, a number or F1 to F12). The standard keys are Ctrl+Alt+Shift+A, Ctrl+Alt+Shift+S and Ctrl+Alt+Shift+R, which are least likely to clash with the simulator, MSFS Blind Assist or your screen reader. On some keyboards Ctrl+Alt is the AltGr key, so a Ctrl+Alt hotkey can stop you typing a character. If another program already uses a key you chose, FSA Companion tells you.
 - **Check for a new version when FSA Companion starts**: on by default. The offer lists what is new; **Help, What's new** shows the whole changelog at any time. When a newer version is out, FSA Companion asks whether to update now; Yes downloads it, closes FSA Companion and starts the new version. Nothing is sent about you; it only asks GitHub for the latest release. **Help, Check for updates** checks at any time and offers the same. If FSA Companion cannot write to its own folder (for example in Program Files), it offers the download page instead.

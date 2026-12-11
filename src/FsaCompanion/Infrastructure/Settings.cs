@@ -140,6 +140,13 @@ public class UserSettings
     /// <summary>Say which airports have a controller on VATSIM now: when a flight is booked, and in Flight suggestions.</summary>
     public bool ShowVatsimAtc { get; set; } = true;
 
+    /// <summary>Open the briefing room before SimBrief: the weather at both ends at the times the flight is there,
+    /// VATSIM events and traffic, the winds on the way, and the extra fuel the airline's dispatchers suggest.</summary>
+    public bool BriefingRoom { get; set; } = true;
+
+    /// <summary>The briefing room's "Flying on VATSIM" box as last left; null until the pilot has been asked once.</summary>
+    public bool? BriefingOnVatsim { get; set; }
+
     /// <summary>Optional: a navigation database (the one MSFS Blind Assist builds). Blank = find it automatically.</summary>
     public string NavDatabasePath { get; set; } = "";
 

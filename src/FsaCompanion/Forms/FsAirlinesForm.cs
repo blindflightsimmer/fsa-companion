@@ -823,6 +823,7 @@ public sealed partial class FsAirlinesForm : Form
         _shareButton.AccessibleDescription = "Gives you a link to a web page that shows this flight live, in text and on a map, to whoever you send it to. It shows only this flight, until it ends.";
         buttons.Controls.Add(B("Say flight su&mmary", BriefAsync));
         buttons.Controls.Add(B("&Weather at both airports", WeatherAsync));
+        buttons.Controls.Add(B("Briefing r&oom", () => SafelyAsync(() => BriefingRoomAsync(null))));
         buttons.Controls.Add(_simBriefButton = B("Plan in &SimBrief", PlanInSimBriefAsync));
         buttons.Controls.Add(_airframeButton = B("SimBrief airframe", () => SafelyAsync(ChangeSimBriefAirframeAsync)));
         buttons.Controls.Add(_readPlanAgainButton = B("Read SimBrief plan a&gain", ReadPlanAgainAsync));
@@ -1207,7 +1208,48 @@ public sealed partial class FsAirlinesForm : Form
             : "SimBrief airframe changed" + (w != null ? FormattableString.Invariant($": maximum zero fuel weight {FsaWeight.Text(w.MzfwKg)}") : "") + ". Plan in SimBrief uses it; a plan already made is not changed.");
     }
 
-    private async Task PlanInSimBriefAsync()
+    /// <summary>
+    /// The briefing room for the booked flight (the Briefing room button, and the way into SimBrief while the
+    /// setting is on): closes into Plan in SimBrief with what the pilot chose. In the air it is only read.
+    /// </summary>
+    private async Task BriefingRoomAsync(string? stepTitle)
+    {
+        if (_svc.Booked == null) await RefreshFlightAsync();
+        if (_svc.Booked is not { } b) { SayResult("Load your booked flight first."); return; }
+        bool planning = !(IsFlying() && _svc.ClientRunning) && b.InProgressState == null;
+        string title = $"Briefing room: {(b.IsCharter ? "charter" : b.Number)}, {b.Dep} to {b.Arr}";
+        // asked once; after that the window's own box, as it was last left, says whether this is a VATSIM flight
+        var s = SettingsManager.Current;
+        if (s.BriefingOnVatsim == null)
+        {
+            s.BriefingOnVatsim = MessageBox.Show(this, "Are you flying this on VATSIM? The briefing room then checks VATSIM's events, traffic and controllers. You can change the answer in the briefing room at any time.",
+                "Briefing room", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+            SettingsManager.Save();
+        }
+        using var room = new FsaBriefingRoomDialog(stepTitle != null ? Step("Briefing room", stepTitle) : title,
+            (departureUtc, fresh, onVatsim) => _svc.Briefings.BriefingRoomAsync(b, departureUtc, fresh, onVatsim), SayResult, s.BriefingOnVatsim == true, planning);
+        var result = room.ShowDialog(this);
+        if (room.OnVatsim != s.BriefingOnVatsim) { s.BriefingOnVatsim = room.OnVatsim; SettingsManager.Save(); }
+        if (result != DialogResult.OK || !planning || _svc.Booked != b) return;
+        _svc.Briefings.KeepBriefingChoice(b, room.Choice);
+        await PlanInSimBriefCoreAsync(room.Choice, room.DepartureUtc);
+    }
+
+    /// <summary>After a booking: the briefing room (which ends in SimBrief), or with that setting off the plain
+    /// question whether to plan now.</summary>
+    private async Task OfferPlanAsync(string bookedWords, string title)
+    {
+        if (Settings.BriefingRoom) { await BriefingRoomAsync(title); return; }
+        if (MessageBox.Show(this, $"{bookedWords} Plan it in SimBrief now?", Step("Plan in SimBrief", title),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            await PlanInSimBriefCoreAsync(null, null);
+    }
+
+    private Task PlanInSimBriefAsync() => Settings.BriefingRoom ? BriefingRoomAsync(null) : PlanInSimBriefCoreAsync(null, null);
+
+    /// <param name="choice">What the pilot chose in the briefing room (null: no suggestions taken).</param>
+    /// <param name="leavingUtc">The departure the briefing was worked out for (null: not through the briefing room).</param>
+    private async Task PlanInSimBriefCoreAsync(BriefingChoice? choice, DateTime? leavingUtc)
     {
         if (_svc.Booked == null) await RefreshFlightAsync();
         if (_svc.Booked is not { } b) { SayResult("Load your booked flight first."); return; }
@@ -1250,6 +1292,14 @@ public sealed partial class FsAirlinesForm : Form
         Log.Info("fsairlines", "Plan in SimBrief link: " + url);
         // a schedule arrival that cannot be right ("steh=50&stem=20") goes to SimBrief as the estimate instead
         if (b.Route is { TimesEstimated: true } est) url = FsaPlanMatch.WithScheduledArrival(url, est.ArrTime);
+        // the briefing room's answer goes on last: the departure the briefing was worked out for (so the plan's
+        // weather and the briefing's are for the same hours), and what the pilot chose of fuel, taxi and alternate
+        if (choice != null || leavingUtc != null)
+        {
+            url = FsaPlanMatch.WithBriefing(url, choice?.ExtraFuelMinutes ?? 0, choice?.ExtraTaxiMinutes ?? 0, choice?.Alternate,
+                choice?.DepartureUtc ?? leavingUtc, choice?.Remark);
+            Log.Info("fsairlines", "Plan in SimBrief link with the briefing room's choices: " + url);
+        }
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         // SimBrief keeps the load only for a saved airframe (2026-12-07): without one, say what to enter, or the
         // plan comes back on Auto with a load the booking does not have, and nothing says so

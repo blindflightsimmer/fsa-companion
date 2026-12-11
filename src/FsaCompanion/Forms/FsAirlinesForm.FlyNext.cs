@@ -471,9 +471,7 @@ public sealed partial class FsAirlinesForm
             if (!ready) return false;
             aircraft = there ?? aircraft;
             if (!await BookRouteAsync(route, aircraft?.Icao ?? preferIcao, aircraft?.Id, lead, trainingAircraftOnly: training || FsaTraining.IsTrainingRoute(route))) return false;
-            if (MessageBox.Show(this, $"{route.Number} is booked. Plan it in SimBrief now?", Step("Plan in SimBrief", title),
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                await PlanInSimBriefAsync();
+            await OfferPlanAsync($"{route.Number} is booked.", title);
             return true;
         }
         catch (Exception ex)

@@ -2980,6 +2980,10 @@ public sealed partial class FsAirlinesService : IDisposable
 
     /// <summary>VATSIM's events and live traffic (VATSIM's public data, none of the FS Airlines allowance).</summary>
     public VatsimActivity Vatsim { get; } = new();
+
+    /// <summary>The briefing room's gathering and what its last briefing suggested.</summary>
+    private FsaBriefingGatherer? _briefings;
+    public FsaBriefingGatherer Briefings => _briefings ??= new FsaBriefingGatherer(_airports, Vatsim, () => Api.ParseKeptAirlineLog());
     // (its AirportAt is set in the constructor: the navigation database says where a departure airport is)
 
     /// <summary>The website's quote for moving an aircraft to <paramref name="icao"/> (nothing changes yet).</summary>

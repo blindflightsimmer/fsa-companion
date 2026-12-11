@@ -394,6 +394,14 @@ public sealed partial class FsAirlinesForm
             if (IsDisposed || _svc.Booked != b) return;
         }
         if (overMzfw != null) { lines.Add(overMzfw); toCheck++; }
+        // the plan against the briefing room: dispatch's sign-off of the extra fuel, and the winds on its own route
+        if (_readyPlan != null && Settings.BriefingRoom)
+        {
+            var planNow = _readyPlan;
+            try { lines.AddRange(await _svc.BriefingSecondPassAsync(b, planNow)); }
+            catch (Exception ex) { Log.Warn("fsairlines", $"ready list briefing: {ex.Message}"); }
+            if (IsDisposed || _svc.Booked != b) return;
+        }
         // the maximum landing weight is always on the list before Fly!, not only when the plan is over it
         double? fsaMaxLanding = await _svc.FsaMaxLandingKgAsync(b);
         if (IsDisposed || _svc.Booked != b) return;

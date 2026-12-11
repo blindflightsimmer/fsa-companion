@@ -440,9 +440,8 @@ public sealed partial class FsAirlinesForm
             if (limits.CargoLimitKg is int c) _limitCargoValue.Value = Math.Clamp(c, _limitCargoValue.Minimum, _limitCargoValue.Maximum);
         }
         await BookCharterAsync();
-        if (_hasFlight && _svc.Booked is { IsCharter: true } &&
-            MessageBox.Show(this, $"The charter to {dest} is booked. Plan it in SimBrief now?", Step("Plan in SimBrief", title), MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-            await PlanInSimBriefAsync();
+        if (_hasFlight && _svc.Booked is { IsCharter: true })
+            await OfferPlanAsync($"The charter to {dest} is booked.", title);
     }
 
     /// <summary>A new schedule route for a pilot who may add routes: the usual Add to schedule window with the two

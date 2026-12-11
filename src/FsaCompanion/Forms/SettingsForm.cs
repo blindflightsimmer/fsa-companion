@@ -29,6 +29,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _competition = new() { Text = "Speak and show the friendly competition: places climbed, personal bests, firsts and milestones after a flight, and the Monday recap and who passed you when FSA Companion starts, in a window as well", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _messages = new() { Text = "Show new crew-centre messages in a window when they arrive (spoken when FSA Companion is not in front)", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _stands = new() { Text = "Suggest a stand the booked aircraft fits, at departure and on arrival", AutoSize = true, FlatStyle = FlatStyle.System };
+    private readonly CheckBox _briefingRoom = new() { Text = "Open the briefing room before SimBrief: weather at your landing time, VATSIM events and traffic, winds on the way, and the extra fuel dispatch suggests", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimAtc = new() { Text = "Say which airports have ATC online on VATSIM when I book, and suggest flights to them in Flight suggestions", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _vatsimStands = new() { Text = "Check suggested stands against VATSIM, so a stand another pilot is parked on is not suggested", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
     private readonly CheckBox _pauseOnUpset = new() { Text = "Pause the simulator if the aircraft upsets from 10,000 feet up (bank beyond 40 degrees, a steep pitch or dive, or the stall warning), so it can still be recovered when you get back", AutoSize = true, MaximumSize = new Size(520, 0), FlatStyle = FlatStyle.System };
@@ -87,6 +88,7 @@ public sealed class SettingsForm : Form
         _stands.Checked = _settings.SuggestStands;
         _vatsimStands.Checked = _settings.CheckVatsimStands;
         _vatsimAtc.Checked = _settings.ShowVatsimAtc;
+        _briefingRoom.Checked = _settings.BriefingRoom;
         _scheduleRoutes.Checked = _settings.UpdateScheduleRoutes;
         _weightUnit.Items.AddRange(new object[] { "As my FS Airlines account", "Kilograms", "Pounds" });
         _weightUnit.SelectedIndex = _settings.WeightUnit switch { "kg" => 1, "lbs" => 2, _ => 0 };
@@ -128,6 +130,7 @@ public sealed class SettingsForm : Form
         flow.Controls.Add(_stands);
         flow.Controls.Add(_vatsimStands);
         flow.Controls.Add(_vatsimAtc);
+        flow.Controls.Add(_briefingRoom);
         flow.Controls.Add(_debrief);
         flow.Controls.Add(_pauseOnUpset);
         flow.Controls.Add(_scheduleRoutes);
@@ -219,6 +222,7 @@ public sealed class SettingsForm : Form
         _settings.SuggestStands = _stands.Checked;
         _settings.CheckVatsimStands = _vatsimStands.Checked;
         _settings.ShowVatsimAtc = _vatsimAtc.Checked;
+        _settings.BriefingRoom = _briefingRoom.Checked;
         _settings.UpdateScheduleRoutes = _scheduleRoutes.Checked;
         _settings.WeightUnit = _weightUnit.SelectedIndex switch { 1 => "kg", 2 => "lbs", _ => "account" };
         _settings.DistanceUnit = _distanceUnit.SelectedIndex switch { 1 => "feet", 2 => "metres", _ => "both" };

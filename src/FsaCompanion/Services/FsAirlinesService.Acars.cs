@@ -290,6 +290,9 @@ public sealed partial class FsAirlinesService
         if (DestPosition(dest) is not { } pos) return;
         double toGo = FsaPenaltyGuard.DistanceNm(f.Latitude, f.Longitude, pos.lat, pos.lon);
 
+        // about two hours out on VATSIM: the arrival traffic and events checked against the extra fuel carried
+        StepArrivalTrafficCheck(log, b, dest, toGo, f.GroundSpeedKts, f.OnGround < 0.5);
+
         // the arrival package, once
         // the arrival package, once (a failed attempt tries again after 5 minutes, never every frame)
         if (!_acarsArrivalBusy && !log.ArrivalSent && f.OnGround < 0.5 && toGo <= AcarsArrivalPointNm() && (DateTime.UtcNow - _acarsArrivalTriedUtc).TotalMinutes >= 5)
