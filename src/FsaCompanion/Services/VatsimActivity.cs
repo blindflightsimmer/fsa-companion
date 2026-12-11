@@ -14,6 +14,9 @@ public sealed record VatsimEvent(int Id, string Name, string Type, DateTime Star
     public string Description { get; init; } = "";
     /// <summary>One of its organisers is VATSIM itself (the calendar's "organised_by_vatsim"), not a division.</summary>
     public bool OrganisedByVatsim { get; init; }
+
+    /// <summary>The divisions of the event's organisers ("USA", "EUD", "VATUK"), upper case; empty when not given.</summary>
+    public IReadOnlyList<string> Divisions { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>An airport busy on VATSIM now: pilots waiting to leave it, and pilots on their way in.</summary>
@@ -218,6 +221,9 @@ public static class VatsimEvents
                 Description = Clean(Str(e, "description") ?? ""),
                 OrganisedByVatsim = e.TryGetProperty("organisers", out var orgs) && orgs.ValueKind == JsonValueKind.Array
                     && orgs.EnumerateArray().Any(o => o.ValueKind == JsonValueKind.Object && o.TryGetProperty("organised_by_vatsim", out var v) && v.ValueKind == JsonValueKind.True),
+                Divisions = e.TryGetProperty("organisers", out var orgs2) && orgs2.ValueKind == JsonValueKind.Array
+                    ? orgs2.EnumerateArray().Where(o => o.ValueKind == JsonValueKind.Object).Select(o => (Str(o, "division") ?? "").Trim().ToUpperInvariant()).Where(d => d.Length > 0).Distinct().ToList()
+                    : Array.Empty<string>(),
             });
         }
         return list.OrderBy(x => x.StartUtc).ToList();

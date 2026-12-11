@@ -4,6 +4,7 @@ Newest first. FSA Companion shows the entries newer than your version when it of
 
 ## 1.42.2 - 11 December 2026
 - A VATSIM event at your arrival is now measured as well as named. The briefing counts the aircraft already flying there or filed to that are due during the event, says the count and the busiest hour, and calls the event large (18 or more arrivals in its busiest hour) or very large (42 or more) when the count says so, whatever its name. The count only ever makes an event bigger, since more pilots file as it nears.
+- An event organised in the United States that starts on a Friday evening there (22:00 UTC Friday to 02:00 UTC Saturday) and lasts three hours or more is treated as a large event, whatever it is called: that is the Friday Night Ops slot. This works days ahead, before anyone has filed.
 - The briefing's own words for event sizes are now "a VATSIM event", "a large VATSIM event" and "a very large VATSIM event".
 
 ## 1.42.1 - 11 December 2026

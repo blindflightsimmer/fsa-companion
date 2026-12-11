@@ -53,11 +53,24 @@ public static class VatsimEventImpact
     /// are booked for it as an event (<paramref name="eventBookings"/>, from <see cref="EventBookings"/>). Otherwise
     /// small: the weekly evenings, city links, fly-ins, shuttles and milk runs.
     /// </summary>
+    /// <summary>
+    /// The United States' Friday Night Ops, whatever the event is called (they carry their own names: "GTOUT",
+    /// "Honk"): organised in the USA division, starting on Friday evening in America (22:00 UTC on Friday to 02:00
+    /// UTC on Saturday) and lasting three hours or more. These are the division's main weekly event and draw a
+    /// crowd; no controller bookings exist there to show it.
+    /// </summary>
+    public static bool IsFridayNightOps(VatsimEvent e)
+    {
+        if (!e.Divisions.Contains("USA") || e.EndUtc - e.StartUtc < TimeSpan.FromHours(3)) return false;
+        var s = e.StartUtc;
+        return s.DayOfWeek == DayOfWeek.Friday && s.Hour >= 22 || s.DayOfWeek == DayOfWeek.Saturday && s.Hour < 2;
+    }
+
     public static VatsimEventSize SizeOf(VatsimEvent e, int eventBookings = 0)
     {
         if (IsExam(e)) return VatsimEventSize.Small;
         if (NetworkName.IsMatch(e.Name) || e.OrganisedByVatsim && VatsimEvents.AirportsOf(e).Count() >= 4) return VatsimEventSize.Network;
-        if (RegionalName.IsMatch(e.Name) || MentionsSlots(e) || e.EndUtc - e.StartUtc >= TimeSpan.FromHours(6) || eventBookings >= 4)
+        if (RegionalName.IsMatch(e.Name) || MentionsSlots(e) || e.EndUtc - e.StartUtc >= TimeSpan.FromHours(6) || eventBookings >= 4 || IsFridayNightOps(e))
             return VatsimEventSize.Regional;
         return VatsimEventSize.Small;
     }

@@ -298,4 +298,20 @@ public class VatsimEventImpactTests
         Assert.Equal(new[] { "A trainee is being examined on Approach at KJFK at your arrival time; expect slower service." },
             VatsimEventImpact.ExamNotes(approach, "KBOS", "KJFK", At(12, 9), At(12, 10)));
     }
+
+    [Fact]
+    public void A_United_States_event_on_a_Friday_evening_there_is_large_whatever_it_is_called()
+    {
+        // 11 December 2026 is a Friday
+        VatsimEvent Us(DateTime start, DateTime end, string division = "USA") =>
+            Ev("GTOUT 2026", start, end, new[] { "KMCO" }) with { Divisions = new[] { division } };
+        var fri = new DateTime(2026, 12, 11, 23, 59, 0, DateTimeKind.Utc);
+        Assert.Equal(VatsimEventSize.Regional, VatsimEventImpact.SizeOf(Us(fri, fri.AddHours(4))));
+        // just after midnight UTC, so Saturday by the clock
+        Assert.Equal(VatsimEventSize.Regional, VatsimEventImpact.SizeOf(Us(fri.AddMinutes(61), fri.AddHours(5))));
+        // a short one, another night, or another division: as its name says
+        Assert.Equal(VatsimEventSize.Small, VatsimEventImpact.SizeOf(Us(fri, fri.AddHours(2))));
+        Assert.Equal(VatsimEventSize.Small, VatsimEventImpact.SizeOf(Us(fri.AddDays(-1), fri.AddDays(-1).AddHours(4))));
+        Assert.Equal(VatsimEventSize.Small, VatsimEventImpact.SizeOf(Us(fri, fri.AddHours(4), "EUD")));
+    }
 }
