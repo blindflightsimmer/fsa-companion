@@ -105,19 +105,56 @@ public static class FlightDebrief
                 if (alongFt < 0) { score -= 40; reasons.Add("touched down before the runway"); }
                 else if (alongFt > 3000) { score -= 15; reasons.Add("landed long"); }
                 double off = Math.Abs(crossFt);
-                landing.Add(off <= 10 ? "Right on the centreline."
-                    : $"{Ft(off)} {(crossFt > 0 ? "right" : "left")} of the centreline" + (off > 25 ? "." : ", close enough."));
+                string side = crossFt > 0 ? "right" : "left";
+                landing.Add(off < 1 ? "Exactly on the centreline."
+                    : $"{Ft(off)} {side} of the centreline" + (off <= 10 ? ", as good as on it." : off > 25 ? "." : ", close enough."));
                 if (off > 50) { score -= 15; reasons.Add("well off the centreline"); }
                 else if (off > 25) score -= 5;
 
                 // bounce, rollout, runway left
-                int end = Math.Min(s.Count - 1, t + 15);
-                if (Enumerable.Range(t + 1, Math.Max(0, end - t)).Any(i => !s[i].OnGround && s[i].AglFt > 2))
+                // every time the wheels left the runway again in the 20 seconds after the first contact, and how high
+                // (against the height read on the ground, which is the aircraft's own datum height, not 0)
+                int bounces = 0;
+                double highest = 0;
+                for (int i = t + 1; i < s.Count && (s[i].Utc - s[t].Utc).TotalSeconds <= 20; i++)
                 {
-                    landing.Add("You bounced.");
+                    if (s[i].OnGround) continue;
+                    double top = 0;
+                    bool real = false;
+                    for (; i < s.Count && !s[i].OnGround; i++)
+                    {
+                        if (s[i].AglFt > 2) real = true;
+                        top = Math.Max(top, s[i].AglFt - s[t].AglFt);
+                    }
+                    if (!real) continue;
+                    bounces++;
+                    highest = Math.Max(highest, top);
+                }
+                if (bounces > 0)
+                {
+                    string count = bounces == 1 ? "once" : bounces == 2 ? "twice" : $"{bounces} times";
+                    landing.Add(highest < 1 ? $"You bounced {count}."
+                        : bounces == 1 ? $"You bounced once, about {Ft(highest)} high."
+                        : $"You bounced {count}, the highest about {Ft(highest)}.");
                     bounced = true;
                     score -= 15;
-                    reasons.Add("a bounce");
+                    reasons.Add(bounces == 1 ? "a bounce" : $"{bounces} bounces");
+                }
+                // how well the centreline was held on the runway, from the touchdown down to 60 knots (after that the
+                // pilot is turning off, which is not drifting)
+                var roll = new List<double>();
+                for (int i = t; i < s.Count; i++)
+                {
+                    if (!s[i].OnGround) continue;
+                    if (s[i].GsKts < 60) break;
+                    roll.Add(frame.Value.Project(s[i]).cross * FtPerM);
+                }
+                if (roll.Count >= 3)
+                {
+                    double avg = roll.Average(Math.Abs);
+                    double far = roll.MaxBy(Math.Abs);
+                    string word = avg <= 10 && Math.Abs(far) <= 20 ? "well held" : avg <= 25 ? "fair" : "it wandered";
+                    landing.Add($"Centreline from touchdown down to 60 knots: on average {Ft(avg)} from it, at most {Ft(Math.Abs(far))} {(far > 0 ? "right" : "left")}: {word}.");
                 }
                 int slow = Enumerable.Range(t, s.Count - t).FirstOrDefault(i => s[i].OnGround && s[i].GsKts < 30, -1);
                 if (slow > 0)
@@ -127,9 +164,6 @@ public static class FlightDebrief
                     if (rwy.Length > 0)
                         landing.Add(leftFt < 0 ? "You were still above taxi speed at the end of the runway."
                             : $"Down to taxi speed with {Ft(leftFt)} of runway left" + (leftFt < 1000 ? ", close to the end." : "."));
-                    double worst = Enumerable.Range(t, slow - t + 1).Where(i => s[i].GsKts > 40)
-                        .Select(i => Math.Abs(frame.Value.Project(s[i]).cross * FtPerM)).DefaultIfEmpty(0).Max();
-                    if (worst > 25) landing.Add($"On the rollout you drifted up to {Ft(worst)} from the centreline.");
                 }
 
                 // the wind on this runway as the wheels touched (the simulator's own, kept in the recording): nothing

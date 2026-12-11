@@ -91,7 +91,8 @@ public class FlightDebriefTests
         var landing = Section(r, "Landing");
         Assert.Contains("Touchdown at 140 feet per minute: smooth.", landing);
         Assert.Contains(landing, l => l.StartsWith("Landed on runway 09, about 1,", StringComparison.Ordinal) && l.EndsWith("past the threshold: in the touchdown zone.", StringComparison.Ordinal));
-        Assert.Contains("Right on the centreline.", landing);
+        Assert.Contains("5 feet right of the centreline, as good as on it.", landing);
+        Assert.Contains("Centreline from touchdown down to 60 knots: on average 5 feet from it, at most 5 feet right: well held.", landing);
         Assert.Contains(landing, l => l.StartsWith("Down to taxi speed with", StringComparison.Ordinal));
         var approach = Section(r, "Approach");
         Assert.Contains(approach, l => l.StartsWith("At 1,000 feet:", StringComparison.Ordinal) && l.EndsWith("Stable.", StringComparison.Ordinal));
@@ -131,7 +132,8 @@ public class FlightDebriefTests
         Assert.True(landing.Contains("40 feet left of the centreline."), string.Join(" | ", landing));
         Assert.Contains("Touchdown at 520 feet per minute: hard.", landing);
         Assert.Contains("40 feet left of the centreline.", landing);
-        Assert.Contains("You bounced.", landing);
+        Assert.Contains("You bounced once, about 2 feet high.", landing);
+        Assert.Contains("Centreline from touchdown down to 60 knots: on average 40 feet from it, at most 40 feet left: it wandered.", landing);
         Assert.True(r.Score < 60);
         Assert.Equal("Needs work", r.Verdict);
     }

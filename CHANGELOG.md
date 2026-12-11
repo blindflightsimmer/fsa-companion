@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.40.8 - 11 December 2026
+- The debrief's Landing section always gives the feet: how many feet left or right of the centreline you touched down, even when you were as good as on it.
+- Bounces are counted, with about how high the highest was, for example "You bounced twice, the highest about 6 feet." The recording is once a second, so a very short hop can be missed and the height is approximate.
+- A new line says how well you held the centreline from touchdown down to 60 knots: your average distance from it, the furthest you got and on which side, and a word for it (well held, fair, or it wandered). It replaces the old "On the rollout you drifted" line, which only appeared when you were more than 25 feet off.
+
 ## 1.40.7 - 10 December 2026
 - Show real-world routes now reads the airline's aircraft again after your flight report goes up, and whenever its copy is more than 10 minutes old. It kept the copy it read during your flight, so at the airport you had just landed at it said no aircraft was free, though the one you flew was.
 
