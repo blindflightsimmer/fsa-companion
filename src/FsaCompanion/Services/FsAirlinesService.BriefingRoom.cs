@@ -458,6 +458,44 @@ public sealed partial class FsaBriefingGatherer
         _ => 0,
     };
 
+    /// <summary>An event's busiest hour of arrivals from which it is called large (regional) or very large
+    /// (network-wide) whatever its name says: the same figures as busy and saturated traffic.</summary>
+    internal const int MeasuredLargePerHour = 18, MeasuredVeryLargePerHour = 42;
+
+    /// <summary>
+    /// An event at the arrival measured, not only named: the aircraft on VATSIM already flying there or filed to,
+    /// due from half an hour before the event to an hour and a half after it, in all and in the busiest hour. A
+    /// floor (more file as it nears), so it can only make the event bigger than its name did, never smaller.
+    /// </summary>
+    internal static (int total, int peakHour) EventDemand(System.Text.Json.JsonElement feed, string icao, Func<string, (double lat, double lon)?> airportAt,
+        DateTime startUtc, DateTime endUtc, DateTime nowUtc)
+    {
+        if (airportAt(icao) is not { } pos) return (0, 0);
+        try
+        {
+            DateTime from = startUtc.AddMinutes(-30), to = endUtc.AddMinutes(90);
+            var due = VatsimArrivalForecast.Etas(feed, icao, pos, nowUtc).Where(e => e.etaUtc >= from && e.etaUtc <= to).OrderBy(e => e.etaUtc).ToList();
+            double peak = 0;
+            foreach (var first in due)
+                peak = Math.Max(peak, due.Where(e => e.etaUtc >= first.etaUtc && e.etaUtc < first.etaUtc.AddHours(1)).Sum(e => e.weight));
+            return ((int)Math.Round(due.Sum(e => e.weight), MidpointRounding.AwayFromZero), (int)Math.Round(peak, MidpointRounding.AwayFromZero));
+        }
+        catch (Exception ex) { Log.Info("briefing", $"event demand {icao}: {ex.Message}"); return (0, 0); }
+    }
+
+    /// <summary>An arrival event with what was measured for it: the hit made larger when the aircraft already due
+    /// say so, and the sentence that tells the pilot the count.</summary>
+    private (VatsimEventHit hit, string measured) Measured(BriefingVatsim v, VatsimEventHit h, string arr, DateTime nowUtc)
+    {
+        if (h.Where != VatsimEventWhere.Arrival || v.Feed is not { } feed || Vatsim.AirportAt is not { } at) return (h, "");
+        var (total, peak) = EventDemand(feed, arr, at, h.Event.StartUtc, h.Event.EndUtc, nowUtc);
+        if (total == 0) return (h, "");
+        var size = peak >= MeasuredVeryLargePerHour ? VatsimEventSize.Network : peak >= MeasuredLargePerHour ? VatsimEventSize.Regional : VatsimEventSize.Small;
+        string words = $" So far {total} aircraft flying or filed {(total == 1 ? "is" : "are")} due there during it, {peak} in its busiest hour" +
+                       (size > h.Size ? $": by that count it is {(size == VatsimEventSize.Network ? "a very large event" : "a large event")}." : ", and more will file.");
+        return (size > h.Size ? h with { Size = size } : h, words);
+    }
+
     internal static int TrafficMinutes(VatsimTrafficLevel level) => level switch
     {
         VatsimTrafficLevel.Moderate => FsaBriefingMinutes.TrafficModerate,
@@ -472,9 +510,9 @@ public sealed partial class FsaBriefingGatherer
 
     private static string SizeWords(VatsimEventSize s) => s switch
     {
-        VatsimEventSize.Network => "a network-wide VATSIM event",
-        VatsimEventSize.Regional => "a regional VATSIM event",
-        _ => "a small VATSIM event",
+        VatsimEventSize.Network => "a very large VATSIM event",
+        VatsimEventSize.Regional => "a large VATSIM event",
+        _ => "a VATSIM event",
     };
 
     /// <summary>The traffic part of the destination's extra fuel at another landing time, from what was already read.</summary>
@@ -483,7 +521,7 @@ public sealed partial class FsaBriefingGatherer
         int minutes = 0;
         if (v.Events != null)
             minutes = VatsimEventImpact.Affecting(v.Events, b.Dep, b.Arr, null, landingUtc.AddHours(-1), landingUtc, null, Vatsim.AirportAt, null, EventBookingCount(v))
-                .Select(ArrivalEventMinutes).DefaultIfEmpty(0).Max();
+                .Select(h => ArrivalEventMinutes(Measured(v, h, b.Arr, nowUtc).hit)).DefaultIfEmpty(0).Max();
         if (v.Feed is { } feed && Vatsim.AirportAt is { } at)
             try
             {
@@ -510,8 +548,11 @@ public sealed partial class FsaBriefingGatherer
         {
             if (v.Events != null)
             {
-                foreach (var h in VatsimEventImpact.Affecting(v.Events, b.Dep, b.Arr, null, departureUtc, landingUtc, route, Vatsim.AirportAt, NameOf, EventBookingCount(v)))
+                foreach (var found in VatsimEventImpact.Affecting(v.Events, b.Dep, b.Arr, null, departureUtc, landingUtc, route, Vatsim.AirportAt, NameOf, EventBookingCount(v)))
                 {
+                    // an event at the arrival is measured as well as named: the aircraft already due there during it
+                    var (h, measured) = Measured(v, found, b.Arr, nowUtc);
+                    if (measured.Length > 0) h = h with { Words = h.Words + measured };
                     string size = SizeWords(h.Size);
                     switch (h.Where)
                     {

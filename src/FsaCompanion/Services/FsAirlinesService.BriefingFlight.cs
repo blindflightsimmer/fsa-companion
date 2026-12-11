@@ -105,7 +105,12 @@ public sealed partial class FsaBriefingGatherer
             var hit = VatsimEventImpact.Affecting(v.Events, b.Dep, b.Arr, null, landingUtc.AddHours(-1), landingUtc, null, Vatsim.AirportAt,
                     icao => AirportName(_airports(), icao), EventBookingCount(v))
                 .Where(h => h.Where is VatsimEventWhere.Arrival or VatsimEventWhere.NearArrival).OrderByDescending(ArrivalEventMinutes).FirstOrDefault();
-            if (hit != null) { eventWords = hit.Words; minutes = ArrivalEventMinutes(hit); }
+            if (hit != null)
+            {
+                var (sized, measured) = Measured(v, hit, b.Arr, nowUtc);
+                eventWords = hit.Words + measured;
+                minutes = ArrivalEventMinutes(sized);
+            }
         }
         if (v.Feed is { } feed && Vatsim.AirportAt is { } at && VatsimArrivalForecast.Forecast(feed, b.Arr, landingUtc, at, nowUtc) is { } outlook
             && outlook.Level != VatsimTrafficLevel.Unknown)

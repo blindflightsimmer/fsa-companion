@@ -131,7 +131,7 @@ public class VatsimEventImpactTests
         var hit = Assert.Single(VatsimEventImpact.Affecting(new[] { e }, "EGLL", "LFPG", null, At(12, 18, 30), At(12, 19, 40), null, null));
         Assert.Equal((VatsimEventWhere.Arrival, VatsimEventSize.Regional, true), (hit.Where, hit.Size, hit.MentionsSlots));
         Assert.Same(e, hit.Event);
-        Assert.Equal("Event at your arrival: Paris By Night, 18:00 to 22:00 UTC, a regional event. You land at 19:40. Slot booking is mentioned: traffic without a slot is delayed.", hit.Words);
+        Assert.Equal("Event at your arrival: Paris By Night, 18:00 to 22:00 UTC, a large event. You land at 19:40. Slot booking is mentioned: traffic without a slot is delayed.", hit.Words);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public class VatsimEventImpactTests
         Assert.Single(Hits(At(12, 22, 30)));
         var hit = Assert.Single(Hits(At(12, 17, 30)));
         Assert.Equal(VatsimEventWhere.Departure, hit.Where);
-        Assert.Equal("Event at your departure: Paris By Night, 18:00 to 22:00 UTC, a small event. You leave at 17:30.", hit.Words);
+        Assert.Equal("Event at your departure: Paris By Night, 18:00 to 22:00 UTC, an event. You leave at 17:30.", hit.Words);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class VatsimEventImpactTests
         var e = new[] { Evening("Paris By Night") };
         var hit = Assert.Single(VatsimEventImpact.Affecting(e, "EGLL", "LFPO", new[] { "EBBR", "lfpg" }, At(12, 18), At(12, 19, 40), null, Where, icao => icao == "LFPG" ? "Paris Charles de Gaulle" : icao));
         Assert.Equal(VatsimEventWhere.Alternate, hit.Where);
-        Assert.Equal("Event at your alternate Paris Charles de Gaulle: Paris By Night, 18:00 to 22:00 UTC, a small event.", hit.Words);
+        Assert.Equal("Event at your alternate Paris Charles de Gaulle: Paris By Night, 18:00 to 22:00 UTC, an event.", hit.Words);
         Assert.Empty(VatsimEventImpact.Affecting(e, "EGLL", "LFPO", new[] { "LFPG" }, At(12, 22), At(12, 23, 31), null, null));
     }
 
@@ -175,10 +175,10 @@ public class VatsimEventImpactTests
         var e = new[] { Evening("Rotterdam Night", airports: new[] { "EHRD" }) };
         var hit = Assert.Single(VatsimEventImpact.Affecting(e, "EGLL", "EHAM", null, At(12, 18, 40), At(12, 19, 40), null, Where));
         Assert.Equal(VatsimEventWhere.NearArrival, hit.Where);
-        Assert.Equal("Event near your arrival: Rotterdam Night at EHRD, 20 nautical miles away, 18:00 to 22:00 UTC, a small event. You land at 19:40.", hit.Words);
+        Assert.Equal("Event near your arrival: Rotterdam Night at EHRD, 20 nautical miles away, 18:00 to 22:00 UTC, an event. You land at 19:40.", hit.Words);
         hit = Assert.Single(VatsimEventImpact.Affecting(e, "EHAM", "EGLL", null, At(12, 22, 30), At(12, 23, 40), null, Where));
         Assert.Equal(VatsimEventWhere.NearDeparture, hit.Where);
-        Assert.Equal("Event near your departure: Rotterdam Night at EHRD, 20 nautical miles away, 18:00 to 22:00 UTC, a small event. You leave at 22:30.", hit.Words);
+        Assert.Equal("Event near your departure: Rotterdam Night at EHRD, 20 nautical miles away, 18:00 to 22:00 UTC, an event. You leave at 22:30.", hit.Words);
         // the departure's hours, not the arrival's
         Assert.Empty(VatsimEventImpact.Affecting(e, "EHAM", "EGLL", null, At(12, 22, 31), At(12, 23, 40), null, Where));
         // Frankfurt is far from Rotterdam: not near; and with no positions nothing can be near
@@ -198,14 +198,14 @@ public class VatsimEventImpactTests
         string Name(string icao) => icao == "EHAM" ? "Amsterdam" : icao;
         var hit = Assert.Single(VatsimEventImpact.Affecting(e, "EGLL", "EDDF", null, At(12, 14), At(12, 16), Eastbound(51.3), Where, Name));
         Assert.Equal((VatsimEventWhere.EnRoute, VatsimEventSize.Network), (hit.Where, hit.Size));
-        Assert.Equal("Event near your route: 24 hours of Schiphol at Amsterdam, 60 nautical miles left of track, as you pass around 15:10 UTC, a network-wide event.", hit.Words);
+        Assert.Equal("Event near your route: 24 hours of Schiphol at Amsterdam, 60 nautical miles left of track, as you pass around 15:10 UTC, a very large event.", hit.Words);
         // the same route flown the other way has Amsterdam on the right
         var westbound = Eastbound(51.3).AsEnumerable().Reverse().Select((p, i) => (p.lat, p.lon, At(12, 15, i * 10))).ToList();
         hit = Assert.Single(VatsimEventImpact.Affecting(e, "EDDF", "EGLL", null, At(12, 14), At(12, 16), westbound, Where, Name));
-        Assert.Equal("Event near your route: 24 hours of Schiphol at Amsterdam, 60 nautical miles right of track, as you pass around 15:10 UTC, a network-wide event.", hit.Words);
+        Assert.Equal("Event near your route: 24 hours of Schiphol at Amsterdam, 60 nautical miles right of track, as you pass around 15:10 UTC, a very large event.", hit.Words);
         // over the airport
         hit = Assert.Single(VatsimEventImpact.Affecting(e, "EGLL", "EDDF", null, At(12, 14), At(12, 16), Eastbound(52.3), Where, Name));
-        Assert.Equal("Event near your route: 24 hours of Schiphol at Amsterdam, on your route, as you pass around 15:10 UTC, a network-wide event.", hit.Words);
+        Assert.Equal("Event near your route: 24 hours of Schiphol at Amsterdam, on your route, as you pass around 15:10 UTC, a very large event.", hit.Words);
         // 130 nautical miles south of it: too far
         Assert.Empty(VatsimEventImpact.Affecting(e, "EGLL", "EDDF", null, At(12, 14), At(12, 16), Eastbound(50.1), Where, Name));
     }
@@ -276,7 +276,7 @@ public class VatsimEventImpactTests
     {
         var e = new[] { Ev("New York Real Ops", new DateTime(2026, 12, 19, 17, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 19, 23, 0, 0, DateTimeKind.Utc), new[] { "KJFK" }) };
         var hit = Assert.Single(VatsimEventImpact.Affecting(e, "EGLL", "KJFK", null, new DateTime(2026, 12, 19, 11, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 19, 18, 45, 0, DateTimeKind.Utc), null, null));
-        Assert.Equal("Event at your arrival: New York Real Ops, 17:00 to 23:00 UTC, a regional event. You land at 18:45.", hit.Words);
+        Assert.Equal("Event at your arrival: New York Real Ops, 17:00 to 23:00 UTC, a large event. You land at 18:45.", hit.Words);
     }
 
     [Fact]

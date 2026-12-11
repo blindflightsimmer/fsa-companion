@@ -105,7 +105,7 @@ public static class VatsimEventImpact
             var size = SizeOf(e, eventBookings?.Invoke(e) ?? 0);
             bool slots = MentionsSlots(e);
             string span = $"{VatsimBookings.Clock(e.StartUtc)} to {VatsimBookings.Clock(e.EndUtc)} UTC";
-            string sized = size switch { VatsimEventSize.Network => "a network-wide event", VatsimEventSize.Regional => "a regional event", _ => "a small event" };
+            string sized = size switch { VatsimEventSize.Network => "a very large event", VatsimEventSize.Regional => "a large event", _ => "an event" };
             string slotWords = slots ? " Slot booking is mentioned: traffic without a slot is delayed." : "";
             string leave = $" You leave at {VatsimBookings.Clock(depUtc)}.", land = $" You land at {VatsimBookings.Clock(arrUtc)}.";
             int before = hits.Count;

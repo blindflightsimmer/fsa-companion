@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.42.2 - 11 December 2026
+- A VATSIM event at your arrival is now measured as well as named. The briefing counts the aircraft already flying there or filed to that are due during the event, says the count and the busiest hour, and calls the event large (18 or more arrivals in its busiest hour) or very large (42 or more) when the count says so, whatever its name. The count only ever makes an event bigger, since more pilots file as it nears.
+- The briefing's own words for event sizes are now "a VATSIM event", "a large VATSIM event" and "a very large VATSIM event".
+
 ## 1.42.1 - 11 December 2026
 - Fixed: at an airport with a separate departure and arrival ATIS, the briefing room could read the departure ATIS's runways as landing runways and offer no departure runway at all (Atlanta: "landing 26 right, 27 left, 28, 26 left, 27 right"). Each ATIS now speaks only for its own side, and the FAA's wordings "DEPG RWYS, 26L, 27R" and "VIS 26R, VIS 27L, VIS 28" are read.
 - Where two parallel runways are in use for departures, the briefing picks the one on the side of the airport your route turns to, as controllers mostly do, and says so. Ground may still assign the other. A runway too short for your aircraft type is never picked.
