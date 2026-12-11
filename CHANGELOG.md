@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.42.0 - 11 December 2026
+- The briefing room now reads the runways in use from an ATIS, for a departure or landing within the next 90 minutes. For the departure it suggests planning that runway in SimBrief, so its take-off figures are for the right runway: a tick box such as "Plan runway 31 left for departure at Kennedy", saying where it comes from. Unticked, SimBrief picks the runway itself. The arrival runway is left to SimBrief; the briefing tells you the landing runways in use and says when none of them has an ILS.
+- Before you book: if the runway you would land on has no ILS, you get a note and are asked whether to continue with the flight. It goes by the runways in use now when you would land within 90 minutes, and otherwise by the wind forecast for your landing time. It also says which runways there do have an ILS.
+- Where the ATIS comes from, in this order: SayIntentions' ATIS when SayIntentions is running, VATSIM's ATIS when Flying on VATSIM is ticked, then the airport's own real-world ATIS (atis.info in the United States, atis.guru elsewhere). A real-world ATIS older than an hour is not used. Where no ATIS names a runway, nothing is suggested.
+
 ## 1.41.0 - 11 December 2026
 - New: the briefing room. Before SimBrief opens, FSA Companion looks at the flight ahead and tells you what it found: a verdict (Good to go, Go with things to know, or Think twice), then the departure, the arrival at your landing time, the way there, and how the extra fuel was worked out. It opens after you book a flight and from Plan in SimBrief; a new Briefing room button on the Flight tab opens it at any time. Nothing is spoken when it opens: Tab moves from part to part.
 - The arrival weather is the forecast for the time you land, not the weather now, with the likely runway, its crosswind and whether it has an ILS. Low visibility and low cloud are told but never weighed and never add fuel.

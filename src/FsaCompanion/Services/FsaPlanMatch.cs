@@ -376,6 +376,26 @@ public static class FsaPlanMatch
         return changed ? head + "?" + string.Join("&", pairs) : url;
     }
 
+    /// <summary>The runways to plan on a dispatch link (SimBrief's "origrwy" and "destrwy"), replacing any already
+    /// there; a null or blank one leaves that end to SimBrief.</summary>
+    public static string WithRunways(string url, string? departureRunway, string? arrivalRunway)
+    {
+        int q = url.IndexOf('?');
+        string head = q < 0 ? url : url[..q];
+        var pairs = (q < 0 ? "" : url[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
+        bool changed = false;
+        void Set(string k, string? v)
+        {
+            if (string.IsNullOrWhiteSpace(v)) return;
+            pairs.RemoveAll(p => p.Split('=')[0].Equals(k, StringComparison.OrdinalIgnoreCase));
+            pairs.Add(k + "=" + Uri.EscapeDataString(v.Trim().ToUpperInvariant()));
+            changed = true;
+        }
+        Set("origrwy", departureRunway);
+        Set("destrwy", arrivalRunway);
+        return changed ? head + "?" + string.Join("&", pairs) : url;
+    }
+
     /// <summary>A route using an organised track published for one day: a North Atlantic track ("NATA") or a
     /// Pacific one ("PACOTS"/"PACF").</summary>
     public static bool HasDailyTrack(string? route) =>

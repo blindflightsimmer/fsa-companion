@@ -38,4 +38,18 @@ public class BriefingRoomLiveProbe
             Assert.NotEmpty(view.Verdict);
         }
     }
+
+    [Fact]
+    public async Task The_no_ILS_note_for_real_airports()
+    {
+        if (Environment.GetEnvironmentVariable("FSA_LIVE") != "1") return;
+        var db = NavDatabase.Find(null);
+        Assert.NotNull(db);
+        var gatherer = new FsaBriefingGatherer(() => db, new VatsimActivity(), () => null);
+        foreach (string pair in (Environment.GetEnvironmentVariable("FSA_ILS") ?? "LGAV-LGKR;KJFK-KBOS;KBOS-KLGA;EGLL-EGLC;EDDM-LOWI;EGLL-EKCH").Split(';'))
+        {
+            var p = pair.Split('-');
+            _out.WriteLine($"{pair}: {await gatherer.NoIlsNoteAsync(p[0], p[1], "A320", onVatsim: false) ?? "(no note)"}");
+        }
+    }
 }

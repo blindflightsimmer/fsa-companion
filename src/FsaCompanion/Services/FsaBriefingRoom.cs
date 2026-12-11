@@ -19,6 +19,10 @@ public sealed record BriefingNote(BriefingPart Part, string Words, BriefingWeigh
 /// <summary>An alternate the briefing can offer: suitable for the type, with its weather at the landing time.</summary>
 public sealed record BriefingAlternate(string Icao, string Name, double DistanceNm, string WeatherWords);
 
+/// <summary>A runway an ATIS has in use now, to be planned in SimBrief: its designator as the airport's data writes
+/// it, and why ("in use for departures now, from VATSIM's ATIS, information K").</summary>
+public sealed record BriefingRunway(string Id, string Why);
+
 /// <summary>Everything the briefing room found, ready to be composed. Pure data: the gathering is the service's.</summary>
 public sealed record BriefingInput(
     string FlightWords, string DepIcao, string DepName, string ArrIcao, string ArrName, string? AircraftIcao,
@@ -40,6 +44,8 @@ public sealed record BriefingInput(
     /// from what was already read; never a new request). For the "leave later" suggestion; null to leave it out.</summary>
     public Func<DateTime, int?>? DestinationMinutesAt { get; init; }
     public string? Credit { get; init; }
+    public BriefingRunway? DepartureRunway { get; init; }
+    public BriefingRunway? ArrivalRunway { get; init; }
 }
 
 /// <summary>
@@ -137,6 +143,13 @@ public static class FsaBriefingRoom
                 $"Extra taxi fuel: {advice.TaxiMinutes} minutes" + (taxiKg is > 0 ? $", about {FsaWeight.Text(taxiKg.Value)}" : "") +
                 (advice.Departure is { } d ? $", for {d.Words}" : "")));
         }
+        // the runways an ATIS has in use now: planned in SimBrief so its take-off and landing figures are for them
+        if (i.DepartureRunway is { } dr)
+            suggestions.Add(new BriefingSuggestion(BriefingSuggestionKind.DepartureRunway,
+                $"Plan runway {FsaWeatherAtTime.RunwayWords(dr.Id)} for departure at {i.DepName}: {dr.Why}. Unticked, SimBrief picks the runway itself."));
+        if (i.ArrivalRunway is { } ar)
+            suggestions.Add(new BriefingSuggestion(BriefingSuggestionKind.ArrivalRunway,
+                $"Plan runway {FsaWeatherAtTime.RunwayWords(ar.Id)} for arrival at {i.ArrName}: {ar.Why}. Unticked, SimBrief picks the runway itself."));
         // an alternate is offered only when the destination gives a reason to want one chosen with care
         string? alternate = null;
         bool destinationDoubt = advice.DestinationMinutes > 0 || i.ArrivalWeather is { } a2 && (a2.Source == WeatherAtTimeSource.None
@@ -195,6 +208,8 @@ public static class FsaBriefingRoom
             HoldingKgPerMinute = kgPerMinute,
             FuelPricePerKg = i.FuelPricePerKg,
             FuelReason = advice.Largest?.Words,
+            DepartureRunway = i.DepartureRunway?.Id,
+            ArrivalRunway = i.ArrivalRunway?.Id,
         };
     }
 

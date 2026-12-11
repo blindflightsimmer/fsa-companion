@@ -2,7 +2,7 @@ namespace FsaCompanion.Services;
 
 /// <summary>What a briefing-room suggestion changes in the SimBrief link when it is left ticked. (The extra fuel
 /// is not a tick box: it is the briefing's own box, with dispatch's sign-off under it.)</summary>
-public enum BriefingSuggestionKind { TaxiFuel, Alternate, DepartureTime }
+public enum BriefingSuggestionKind { TaxiFuel, Alternate, DepartureTime, DepartureRunway, ArrivalRunway }
 
 /// <summary>One suggestion of the briefing room: a tick box the pilot may untick before planning.</summary>
 public sealed record BriefingSuggestion(BriefingSuggestionKind Kind, string Words);
@@ -36,6 +36,10 @@ public sealed record BriefingView(
     /// <summary>The main reason for the suggested extra fuel, for dispatch's question when the pilot takes less.</summary>
     public string? FuelReason { get; init; }
 
+    /// <summary>The runways an ATIS has in use now, for the SimBrief plan ("origrwy", "destrwy"); null when none is known.</summary>
+    public string? DepartureRunway { get; init; }
+    public string? ArrivalRunway { get; init; }
+
     /// <summary>The first verdict line, for the one spoken sentence after the briefing is worked out again.</summary>
     public string Headline => Verdict.Count > 0 ? Verdict[0] : "Briefing ready.";
 
@@ -59,7 +63,7 @@ public sealed record BriefingView(
 
 /// <summary>What the pilot chose when the briefing room closed with Plan in SimBrief.</summary>
 public sealed record BriefingChoice(int ExtraFuelMinutes, int ExtraTaxiMinutes, string? Alternate, DateTime DepartureUtc, string? Remark,
-    int SuggestedFuelMinutes = 0)
+    int SuggestedFuelMinutes = 0, string? DepartureRunway = null, string? ArrivalRunway = null)
 {
     public bool Any => ExtraFuelMinutes > 0 || ExtraTaxiMinutes > 0 || Alternate != null;
 
@@ -85,7 +89,9 @@ public sealed record BriefingChoice(int ExtraFuelMinutes, int ExtraTaxiMinutes, 
             ticked.Contains(BriefingSuggestionKind.Alternate) ? view.Alternate : null,
             ticked.Contains(BriefingSuggestionKind.DepartureTime) && view.BetterDepartureUtc is { } better ? better : view.DepartureUtc,
             remark,
-            view.ExtraFuelMinutes);
+            view.ExtraFuelMinutes,
+            ticked.Contains(BriefingSuggestionKind.DepartureRunway) ? view.DepartureRunway : null,
+            ticked.Contains(BriefingSuggestionKind.ArrivalRunway) ? view.ArrivalRunway : null);
     }
 }
 

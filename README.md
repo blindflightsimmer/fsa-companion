@@ -515,7 +515,7 @@ Nothing is spoken when it opens. Focus is on the verdict, and Tab moves from par
 - **Flying on VATSIM**: a tick box, asked as a question the first time and remembered after that. Ticked, VATSIM is checked (see below). Unticked, VATSIM is not read or mentioned.
 - **Extra fuel**: a box that starts on what the airline's dispatchers suggest. Each choice gives the minutes of holding, the weight, and what it costs the airline to buy.
 - **Dispatch**: says whether the figure in the Extra fuel box is signed off.
-- **Suggestions**: tick boxes, all ticked to start with: extra taxi fuel, an alternate, a later departure. Untick what you do not want.
+- **Suggestions**: tick boxes, all ticked to start with: extra taxi fuel, the runways in use, an alternate, a later departure. Untick what you do not want.
 - **Departure**, **Arrival**, **En route** and **How the fuel was worked out**: one list each.
 - **Plan in SimBrief with these**, **Plan without the suggestions**, **Refresh** and **Close**.
 
@@ -526,7 +526,13 @@ Nothing is spoken when it opens. Focus is on the verdict, and Tab moves from par
 - **En route**: the average headwind or tailwind at a likely cruise level and what it does to the flight time, on the straight line between the airports (the plan's own route is checked after SimBrief), and warnings for thunderstorms, turbulence, icing, volcanic ash or a cyclone where your route goes through them.
 - **On VATSIM**: events at your departure, your arrival, nearby and along the route, at the times you are there, with how big each is; how many arrivals are due when you land; the aircraft waiting at your departure; controllers online now and booked for later. The arrivals can be counted only when you land within about two and a half hours. For a longer flight the briefing says so, and says whether an event is listed for your landing time, which is known days ahead.
 
+- **Runways in use**: for a departure or landing within the next 90 minutes, the runways an ATIS has in use now, with a suggestion to plan the departure runway in SimBrief so its take-off figures are for the right runway. The arrival runway is left to SimBrief; you are told the landing runways in use, and when none of them has an ILS. The ATIS is SayIntentions' when SayIntentions is running, VATSIM's when Flying on VATSIM is ticked, else the airport's own real-world ATIS (atis.info in the United States, atis.guru elsewhere; one older than an hour is not used). Where no ATIS names a runway, nothing is suggested and SimBrief picks.
+
 Low visibility and low cloud are told in one line (*"an autoland will be needed"*) and never weigh in the verdict or add fuel.
+
+### Before you book: no ILS
+
+When you book a flight (a scheduled one or a charter), FSA Companion first checks the runway you would land on. If it has no ILS you get a note, for example *"Note: your arrival runway at Kerkyra, 16, likely from the wind forecast for about 14:20 UTC, has no ILS. Runways with an ILS there: 34. Continue with this flight?"* It goes by the runways in use now (SayIntentions' ATIS, VATSIM's, or the airport's own) when you would land within 90 minutes, and otherwise by the wind forecast for your landing time. Yes books as usual; No leaves the flight unbooked. Nothing is asked when the runway has an ILS.
 
 ### Extra fuel and dispatch
 

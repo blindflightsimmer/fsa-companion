@@ -1298,6 +1298,7 @@ public sealed partial class FsAirlinesForm : Form
         {
             url = FsaPlanMatch.WithBriefing(url, choice?.ExtraFuelMinutes ?? 0, choice?.ExtraTaxiMinutes ?? 0, choice?.Alternate,
                 choice?.DepartureUtc ?? leavingUtc, choice?.Remark);
+            url = FsaPlanMatch.WithRunways(url, choice?.DepartureRunway, choice?.ArrivalRunway);
             Log.Info("fsairlines", "Plan in SimBrief link with the briefing room's choices: " + url);
         }
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -2067,8 +2068,27 @@ public sealed partial class FsAirlinesForm : Form
         bool trainingAircraftOnly = false) =>
         OnceAsync("book", false, () => BookRouteCoreAsync(route, preferIcao, preferAircraftId, lead, trainingAircraftOnly));
 
+    /// <summary>Before booking: when the runway the pilot would land on has no ILS (in use now, or likely from the
+    /// wind forecast), that is noted and the pilot chooses whether to go on. True to go on; also when nothing can
+    /// be told, or the briefing room is turned off.</summary>
+    private async Task<bool> ArrivalIlsOkAsync(string dep, string arr, string? aircraftIcao)
+    {
+        if (!Settings.BriefingRoom) return true;
+        string? note = null;
+        try
+        {
+            bool onVatsim = SettingsManager.Current.BriefingOnVatsim == true;
+            var read = Task.Run(() => _svc.Briefings.NoIlsNoteAsync(dep, arr, aircraftIcao, onVatsim));
+            if (await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(8))) == read) note = await read;
+        }
+        catch (Exception ex) { Log.Info("briefing", $"ILS note: {ex.Message}"); }
+        if (note == null || IsDisposed) return true;
+        return MessageBox.Show(this, note + " Continue with this flight?", "Arrival runway", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+    }
+
     private async Task<bool> BookRouteCoreAsync(FsaRoute route, string? preferIcao, int? preferAircraftId, string lead, bool trainingAircraftOnly)
     {
+        if (!await ArrivalIlsOkAsync(route.Dep, route.Arr, preferIcao)) { SayResult("Not booked."); return false; }
         trainingAircraftOnly = trainingAircraftOnly || FsaTraining.IsTrainingRoute(route);
         // getBookableAircraft does not reliably carry the fleet (Andreas, 2026-11-30: three training jets at EGLL, all
         // refused as "not training"), so the fleet comes from the fleet list by aircraft id first
@@ -2356,6 +2376,7 @@ public sealed partial class FsAirlinesForm : Form
         string acType = _charterAircraft.SelectedIndex < _charterTypes.Count ? _charterTypes[_charterAircraft.SelectedIndex] : ac.Icao;
         int? pax = _limitPax.Checked ? (int)_limitPaxValue.Value : null;
         int? cargo = _limitCargo.Checked ? (int)_limitCargoValue.Value : null;
+        if (!await ArrivalIlsOkAsync(_svc.Pilot?.Location ?? "", dest, ac.Icao)) { SayResult("Not booked."); return; }
         // another pilot's tour may be waiting for this aircraft: asked before the charter's own question
         if (!await TourAircraftOkAsync(ac.Id, ac.Registration, _svc.Pilot?.Location ?? ""))
         {

@@ -65,6 +65,9 @@ public sealed partial class FsaBriefingGatherer
         var tafTask = PublicMetar.GetTafsDecodedAsync(new[] { b.Dep, b.Arr });
         var sigmetTask = PublicMetar.GetSigmetsAsync();
         var vatsimTask = onVatsim ? BriefingVatsimReadAsync(fresh) : Task.FromResult<BriefingVatsim?>(null);
+        // the runways in use now matter only for an end the flight is at soon
+        bool depSoon = (departureUtc - now).TotalMinutes <= AtisRunwayMinutes;
+        var depAtisTask = depSoon ? AtisRunwaysAsync(b.Dep, onVatsim) : Task.FromResult<FsaAtisRunways?>(null);
 
         // ---- the way there: distance, level, winds, and so the landing time ----
         double distance = depApt != null && arrApt != null ? FsaPenaltyGuard.DistanceNm(depApt.Latitude, depApt.Longitude, arrApt.Latitude, arrApt.Longitude) : 0;
@@ -119,6 +122,26 @@ public sealed partial class FsaBriefingGatherer
 
         var notes = new List<BriefingNote>();
 
+        // ---- the runways in use now, from an ATIS: SayIntentions', VATSIM's, else the airport's own ----
+        BriefingRunway? depRunway = null, arrRunway = null;
+        try
+        {
+            if (await depAtisTask is { } depAtis)
+            {
+                notes.Add(new BriefingNote(BriefingPart.Departure, AtisRunwayLine(depAtis)));
+                depRunway = AtisRunwayPick(depAtis, depAtis.Departing, depRunways, depWx.LikelyRunway, needIls: false, "departures");
+            }
+            if ((landing - now).TotalMinutes <= AtisRunwayMinutes && await AtisRunwaysAsync(b.Arr, onVatsim) is { } arrAtis)
+            {
+                // the arrival runway is left to SimBrief to pick (his ruling): told, and warned about without an ILS
+                notes.Add(new BriefingNote(BriefingPart.Arrival, AtisRunwayLine(arrAtis)));
+                if (NoIlsAmong(arrAtis.Landing, arrRunways) is { } without)
+                    notes.Add(new BriefingNote(BriefingPart.Arrival, $"None of the runways in use for landing at {arrName} now has an ILS.", BriefingWeight.Know,
+                        Short: $"the runways in use for landing at {arrName} now, {without}, have no ILS"));
+            }
+        }
+        catch (Exception ex) { Log.Info("briefing", $"ATIS runways: {ex.Message}"); }
+
         // ---- warnings on the way (SIGMETs) ----
         try
         {
@@ -161,6 +184,8 @@ public sealed partial class FsaBriefingGatherer
             Notes = notes,
             WindLines = windLines,
             Alternate = alternate,
+            DepartureRunway = depRunway,
+            ArrivalRunway = arrRunway,
             Unreachable = unreachable.Distinct().ToList(),
             FuelPricePerKg = price,
             FuelPriceAirport = priceAt,
@@ -185,6 +210,100 @@ public sealed partial class FsaBriefingGatherer
         _briefingLast = new BriefingKept(b.Dep, b.Arr, view.ExtraFuelMinutes, null, departureUtc, landing, now);
         Log.Info("briefing", $"briefing room {b.Dep}-{b.Arr} leaving {departureUtc:HH:mm}Z landing {landing:HH:mm}Z: {view.Headline} extra {view.ExtraFuelMinutes} min, taxi {view.ExtraTaxiMinutes} min");
         return view;
+    }
+
+    /// <summary>An ATIS's runways are planned only for an end the flight is at within this many minutes: later, the
+    /// runways in use now say little.</summary>
+    public const int AtisRunwayMinutes = 90;
+
+    /// <summary>The runways in use at an airport now, from the first ATIS that names any: SayIntentions' (when it
+    /// is running and has one), VATSIM's (when flying on VATSIM), else the airport's own real-world ATIS.</summary>
+    private static async Task<FsaAtisRunways?> AtisRunwaysAsync(string icao, bool onVatsim)
+    {
+        try
+        {
+            if (SayIntentionsAtis.Read(icao) is { Text.Length: > 0 } si
+                && FsaRealAtis.Combine("SayIntentions' ATIS", new[] { (si.Kind, si.Letter, si.Text) }) is { } fromSi) return fromSi;
+        }
+        catch (Exception ex) { Log.Info("briefing", $"SayIntentions ATIS {icao}: {ex.Message}"); }
+        if (onVatsim)
+            try
+            {
+                var list = await VatsimAtis.ForAsync(icao);
+                if (FsaRealAtis.Combine("VATSIM's ATIS", list.Select(a => (a.Kind is "arrival" or "departure" ? a.Kind : "", a.Letter, a.Text))) is { } fromVatsim) return fromVatsim;
+            }
+            catch (Exception ex) { Log.Info("briefing", $"VATSIM ATIS {icao}: {ex.Message}"); }
+        return await FsaRealAtis.GetAsync(icao);
+    }
+
+    private static string AtisRunwayLine(FsaAtisRunways a)
+    {
+        static string List(IReadOnlyList<string> r) => string.Join(", ", r.Select(FsaWeatherAtTime.RunwayWords));
+        string info = a.Letter.Length > 0 ? $", information {a.Letter}" : "";
+        var parts = new List<string>();
+        if (a.Departing.Count > 0) parts.Add($"departing {List(a.Departing)}");
+        if (a.Landing.Count > 0) parts.Add($"landing {List(a.Landing)}");
+        return $"Runways in use now, from {a.Source}{info}: {string.Join("; ", parts)}.";
+    }
+
+    /// <summary>The runway to plan out of those an ATIS names for one side: the one the wind already pointed to when
+    /// it is among them, else (for a landing) the first with an ILS, else the first. Null when the ATIS names none
+    /// the airport's data knows.</summary>
+    internal static BriefingRunway? AtisRunwayPick(FsaAtisRunways atis, IReadOnlyList<string> named, IReadOnlyList<Runway>? runways, string? likely, bool needIls, string forWhat)
+    {
+        if (named.Count == 0 || runways == null) return null;
+        var known = named.Select(n => runways.FirstOrDefault(r => FsaAtcRunways.Clean(r.RunwayID) == FsaAtcRunways.Clean(n))).Where(r => r != null).Select(r => r!).ToList();
+        if (known.Count == 0) return null;
+        var pick = known.FirstOrDefault(r => likely != null && FsaAtcRunways.Clean(r.RunwayID) == FsaAtcRunways.Clean(likely))
+                   ?? (needIls ? known.FirstOrDefault(r => r.ILSFreq > 0 && r.ILSHasGlideslope) : null) ?? known[0];
+        string info = atis.Letter.Length > 0 ? $", information {atis.Letter}" : "";
+        string others = known.Count > 1 ? $" (with {string.Join(", ", known.Where(r => r != pick).Select(r => FsaWeatherAtTime.RunwayWords(r.RunwayID)))})" : "";
+        return new BriefingRunway(pick.RunwayID, $"in use for {forWhat} now{others}, from {atis.Source}{info}");
+    }
+
+    /// <summary>The runways named, in words, when the airport's data knows at least one of them and none of those
+    /// has an ILS with a glidepath; null otherwise.</summary>
+    internal static string? NoIlsAmong(IReadOnlyList<string> named, IReadOnlyList<Runway>? runways)
+    {
+        if (runways == null) return null;
+        var known = named.Select(n => runways.FirstOrDefault(r => FsaAtcRunways.Clean(r.RunwayID) == FsaAtcRunways.Clean(n))).Where(r => r != null).Select(r => r!).ToList();
+        return known.Count > 0 && !known.Any(r => r.ILSFreq > 0 && r.ILSHasGlideslope) ? string.Join(", ", known.Select(r => FsaWeatherAtTime.RunwayWords(r.RunwayID))) : null;
+    }
+
+    /// <summary>
+    /// Before a flight is booked: a note when the runway the pilot would land on has no ILS, from the runways in use
+    /// now (SayIntentions', VATSIM's or the airport's own ATIS, when the landing is within 90 minutes) or else from
+    /// the wind forecast for the landing time. Null when it has one, or nothing can be told. No FS Airlines calls.
+    /// </summary>
+    public async Task<string?> NoIlsNoteAsync(string dep, string arr, string? aircraftIcao, bool onVatsim)
+    {
+        var db = _airports();
+        var runways = db?.GetRunways(arr);
+        if (db == null || runways == null || runways.Count == 0) return null;
+        string name = AirportName(db, arr);
+        var withIls = runways.Where(r => r.ILSFreq > 0 && r.ILSHasGlideslope).Select(r => FsaWeatherAtTime.RunwayWords(r.RunwayID)).ToList();
+        if (withIls.Count == 0) return $"Note: {name} has no runway with an ILS.";
+        var now = DateTime.UtcNow;
+        int air = 90;
+        if (db.GetAirport(dep) is { } d && db.GetAirport(arr) is { } a)
+        {
+            double nm = FsaPenaltyGuard.DistanceNm(d.Latitude, d.Longitude, a.Latitude, a.Longitude);
+            var cruise = FsaCruiseGuess.For(aircraftIcao, nm, FsaRouteWinds.Bearing(d.Latitude, d.Longitude, a.Latitude, a.Longitude));
+            air = Math.Max(10, FsaCruiseGuess.BlockMinutes(nm, cruise.TasKts, 0, cruise.ClimbDescentMinutes));
+        }
+        var landing = now.AddMinutes(BriefingLeaving.DefaultMinutes + BriefingTaxiOutMinutes + air);
+        string has = $" Runways with an ILS there: {string.Join(", ", withIls)}.";
+        if ((landing - now).TotalMinutes <= AtisRunwayMinutes && await AtisRunwaysAsync(arr, onVatsim) is { Landing.Count: > 0 } atis)
+        {
+            // the runways really in use settle it, either way
+            return NoIlsAmong(atis.Landing, runways) is { } without
+                ? $"Note: your arrival runway at {name}, {without}, in use now from {atis.Source}, has no ILS.{has}" : null;
+        }
+        var tafs = await PublicMetar.GetTafsDecodedAsync(new[] { arr });
+        var metars = await PublicMetar.GetManyAsync(new[] { arr });
+        var wx = FsaWeatherAtTime.Assess(tafs.GetValueOrDefault(arr), metars.GetValueOrDefault(arr), landing, now, runways, aircraftIcao, arrival: true);
+        if (wx.LikelyRunway is not { } likely || wx.LikelyRunwayHasIls) return null;
+        return FormattableString.Invariant($"Note: your arrival runway at {name}, {FsaWeatherAtTime.RunwayWords(likely)}, likely from the wind forecast for about {landing:HH:mm} UTC, has no ILS.{has}");
     }
 
     /// <summary>For an airport with no written forecast: the weather model's hour there, as a one-hour forecast.

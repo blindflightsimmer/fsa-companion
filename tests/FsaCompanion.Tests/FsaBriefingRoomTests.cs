@@ -156,6 +156,20 @@ public class FsaBriefingRoomTests
     }
 
     [Fact]
+    public void A_runway_an_ATIS_has_in_use_is_a_suggestion_that_reaches_the_link()
+    {
+        var v = FsaBriefingRoom.Compose(Input() with { DepartureRunway = new BriefingRunway("27L", "in use for departures now, from VATSIM's ATIS, information N") });
+        var s = v.Suggestions.Single();
+        Assert.Equal(BriefingSuggestionKind.DepartureRunway, s.Kind);
+        Assert.Equal("Plan runway 27 left for departure at Heathrow: in use for departures now, from VATSIM's ATIS, information N. Unticked, SimBrief picks the runway itself.", s.Words);
+        var choice = BriefingChoice.From(v, new HashSet<BriefingSuggestionKind> { BriefingSuggestionKind.DepartureRunway }, 0);
+        Assert.Equal("27L", choice.DepartureRunway);
+        Assert.Null(BriefingChoice.From(v, new HashSet<BriefingSuggestionKind>(), 0).DepartureRunway);
+        Assert.Equal("https://x/?orig=EGLL&origrwy=27L", FsaPlanMatch.WithRunways("https://x/?orig=EGLL&origrwy=09R", "27l", null));
+        Assert.Equal("https://x/?orig=EGLL", FsaPlanMatch.WithRunways("https://x/?orig=EGLL", null, " "));
+    }
+
+    [Fact]
     public void Leaving_choices_are_rounded_up_to_five_minutes()
     {
         var now = new DateTime(2026, 12, 12, 14, 2, 40, DateTimeKind.Utc);
