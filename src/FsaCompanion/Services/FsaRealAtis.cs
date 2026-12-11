@@ -120,8 +120,10 @@ public static class FsaRealAtis
         return r.Any ? r : null;
     }
 
-    private static readonly HashSet<string> ArrivalWords = new() { "LANDING", "LNDG", "LDG", "ARRIVAL", "ARRIVALS", "ARR", "ARRIVING", "APPROACH", "APPROACHES", "APCH", "APCHS", "ILS", "RNAV", "RNP", "VISUAL", "LOC", "VOR", "EXPECT" };
-    private static readonly HashSet<string> DepartureWords = new() { "DEPARTURE", "DEPARTURES", "DEPARTING", "DEPG", "DEP", "DEPS", "TAKEOFF", "TKOF" };
+    private static readonly HashSet<string> ArrivalWords = new() { "LANDING", "LNDG", "LDG", "ARRIVAL", "ARRIVALS", "ARR", "ARRIVING", "APPROACH", "APPROACHES", "APCH", "APCHS", "ILS", "RNAV", "RNP", "VISUAL", "VIS", "LOC", "VOR", "EXPECT", "XPECT" };
+    private static readonly HashSet<string> DepartureWords = new() { "DEPARTURE", "DEPARTURES", "DEPARTING", "DEPG", "DEPTG", "DEP", "DEPS", "TAKEOFF", "TKOF" };
+    /// <summary>The kinds of approach the FAA lists runways straight after, with no "RWY": "VIS 26R, VIS 27L, VIS 28".</summary>
+    private static readonly HashSet<string> ApproachKinds = new() { "ILS", "VIS", "VISUAL", "RNAV", "RNP", "LOC", "APCH", "APCHS" };
     private static readonly HashSet<string> RunwayWords = new() { "RWY", "RWYS", "RY", "RYS", "RUNWAY", "RUNWAYS" };
     private static readonly HashSet<string> NotInUseWords = new() { "CLSD", "CLOSED", "OTS", "UNAVBL", "UNAVAILABLE", "UNSERVICEABLE", "WIP", "INOP" };
 
@@ -152,6 +154,21 @@ public static class FsaRealAtis
             string t = tokens[i];
             if (t == ".") { arr = dep = false; modeAt = -100; continue; }
             bool isArr = ArrivalWords.Contains(t), isDep = DepartureWords.Contains(t);
+            // "VIS 26R": an approach kind with the runway straight after it. Only a designator that is plainly a
+            // runway counts (a side letter, or the end of the item), never "VIS 10 KM"
+            if (ApproachKinds.Contains(t) && kind != "departure" && i + 1 < tokens.Count)
+            {
+                int k = i + 1;
+                string bare = Designator(tokens, ref k);
+                bool plain = bare.Length > 0 && (char.IsLetter(bare[^1]) || k >= tokens.Count || tokens[k] is "," or "." or "AND");
+                if (plain && !tokens.Skip(k).Take(3).Any(NotInUseWords.Contains))
+                {
+                    landing.Add(bare);
+                    arr = true; dep = false; modeAt = k - 1; runwaySinceMode = true;
+                    i = k - 1;
+                    continue;
+                }
+            }
             if (isArr || isDep)
             {
                 // "LNDG AND DEPG": the second word joins the first; otherwise a new word replaces what came before
@@ -166,6 +183,7 @@ public static class FsaRealAtis
             if (!RunwayWords.Contains(t)) continue;
             var found = new List<string>();
             int j = i + 1;
+            if (j < tokens.Count && tokens[j] == ",") j++;   // the FAA writes "DEPG RWYS, 26L, 27R"
             while (j < tokens.Count)
             {
                 string d = Designator(tokens, ref j);
@@ -181,7 +199,11 @@ public static class FsaRealAtis
             bool inUse = after.Count >= 2 && after[0] == "IN" && after[1] == "USE";
             if (!notInUse)
             {
-                if (moded) { if (arr) landing.AddRange(found); if (dep) departing.AddRange(found); }
+                // an ATIS for one side only speaks for that side, whatever word led in ("XPECT RNAV OFF THE GROUND
+                // DEPTG RWY 26L" in a departure ATIS is no landing runway)
+                if (moded && kind == "departure") departing.AddRange(found);
+                else if (moded && kind == "arrival") landing.AddRange(found);
+                else if (moded) { if (arr) landing.AddRange(found); if (dep) departing.AddRange(found); }
                 else if (inUse)
                 {
                     if (kind != "departure") landing.AddRange(found);

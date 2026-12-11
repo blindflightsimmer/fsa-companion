@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.42.1 - 11 December 2026
+- Fixed: at an airport with a separate departure and arrival ATIS, the briefing room could read the departure ATIS's runways as landing runways and offer no departure runway at all (Atlanta: "landing 26 right, 27 left, 28, 26 left, 27 right"). Each ATIS now speaks only for its own side, and the FAA's wordings "DEPG RWYS, 26L, 27R" and "VIS 26R, VIS 27L, VIS 28" are read.
+- Where two parallel runways are in use for departures, the briefing picks the one on the side of the airport your route turns to, as controllers mostly do, and says so. Ground may still assign the other. A runway too short for your aircraft type is never picked.
+- For a landing more than two and a half hours ahead, the briefing now counts the aircraft on VATSIM already flying or filed that are due at your destination within half an hour of your landing. If that alone is moderate traffic or more, it says so and counts it for extra fuel; a long-haul event shows up this way hours before you land.
+
 ## 1.42.0 - 11 December 2026
 - The briefing room now reads the runways in use from an ATIS, for a departure or landing within the next 90 minutes. For the departure it suggests planning that runway in SimBrief, so its take-off figures are for the right runway: a tick box such as "Plan runway 31 left for departure at Kennedy", saying where it comes from. Unticked, SimBrief picks the runway itself. The arrival runway is left to SimBrief; the briefing tells you the landing runways in use and says when none of them has an ILS.
 - Before you book: if the runway you would land on has no ILS, you get a note and are asked whether to continue with the flight. It goes by the runways in use now when you would land within 90 minutes, and otherwise by the wind forecast for your landing time. It also says which runways there do have an ILS.

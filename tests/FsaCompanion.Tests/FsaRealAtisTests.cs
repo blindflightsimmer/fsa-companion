@@ -78,4 +78,23 @@ public class FsaRealAtisTests
         Assert.False(FsaRealAtis.IsUs("EGLL"));
         Assert.False(FsaRealAtis.IsUs("PGUM"));
     }
+
+    [Fact]
+    public void Atlantas_separate_ATIS_pair_gives_departing_and_landing_runways_to_the_right_sides()
+    {
+        var (l, d) = FsaRealAtis.Runways("ATL DEP INFO O 2052Z. 31009KT 10SM CLR 12/M04 A3013 (THREE ZERO ONE THREE). SIMUL DEPS, DEPG RWYS, 26L, 27R. XPECT RNAV OFF THE GROUND DEPTG RWY 26L, XPECT RNAV OFF THE GROUND DEPTG RWY 27R. RWY 27R DEPS TWY W OPERATIONS IN EFFECT. GROUND CONTROL WILL ASSIGN RUNWAY WITH TAXI INSTRUCTIONS. NOTAMS... TWY F CLSD.", "departure");
+        Assert.Empty(l);
+        Assert.Equal(new[] { "26L", "27R" }, d);
+        (l, d) = FsaRealAtis.Runways("ATL ARR INFO B 2052Z. 31009KT 10SM CLR 12/M04 A3013. SIMULTANEOUS APCHS IN USE VIS 26R, VIS 27L, VIS 28. NOTAMS... RWY 28 PAPI OTS. DME PORTION OF ILS RWY 26R OTS.", "arrival");
+        Assert.Equal(new[] { "26R", "27L", "28" }, l);
+        Assert.Empty(d);
+    }
+
+    [Fact]
+    public void A_visibility_figure_is_never_read_as_a_runway()
+    {
+        var (l, d) = FsaRealAtis.Runways("INFORMATION C. VIS 10 KM. ILS APPROACH RUNWAY 22L IN USE.");
+        Assert.Equal(new[] { "22L" }, l);
+        Assert.Empty(d);
+    }
 }

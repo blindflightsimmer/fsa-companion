@@ -170,6 +170,24 @@ public class FsaBriefingRoomTests
     }
 
     [Fact]
+    public void Between_parallel_departure_runways_the_one_on_the_side_the_route_turns_to_is_picked()
+    {
+        // two runways heading west, the "L" one to the south (left when departing west)
+        var north = new NavData.Runway { RunwayID = "26L", Heading = 270, StartLat = 33.65, StartLon = -84.40, Length = 9000 };
+        var south = new NavData.Runway { RunwayID = "27R", Heading = 270, StartLat = 33.63, StartLon = -84.40, Length = 12000 };
+        var atis = new FsaAtisRunways("the airport's own ATIS", "O", Array.Empty<string>(), new[] { "26L", "27R" });
+        var runways = new[] { north, south };
+        // going north-west: a right turn off a westerly departure, so the northern runway
+        var pick = FsaBriefingGatherer.AtisRunwayPick(atis, atis.Departing, runways, "27R", false, "departures", 330, "B738")!;
+        Assert.Equal("26L", pick.Id);
+        Assert.Equal("in use for departures now (with 27 right), from the airport's own ATIS, information O: it is on the right, the side your route turns to, though ground may assign another", pick.Why);
+        // going south: a left turn, so the southern runway
+        Assert.Equal("27R", FsaBriefingGatherer.AtisRunwayPick(atis, atis.Departing, runways, "26L", false, "departures", 180, "B738")!.Id);
+        // straight ahead: no side to prefer, so the wind's runway
+        Assert.Equal("27R", FsaBriefingGatherer.AtisRunwayPick(atis, atis.Departing, runways, "27R", false, "departures", 270, "B738")!.Id);
+    }
+
+    [Fact]
     public void Leaving_choices_are_rounded_up_to_five_minutes()
     {
         var now = new DateTime(2026, 12, 12, 14, 2, 40, DateTimeKind.Utc);

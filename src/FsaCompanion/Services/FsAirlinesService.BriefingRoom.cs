@@ -129,7 +129,8 @@ public sealed partial class FsaBriefingGatherer
             if (await depAtisTask is { } depAtis)
             {
                 notes.Add(new BriefingNote(BriefingPart.Departure, AtisRunwayLine(depAtis)));
-                depRunway = AtisRunwayPick(depAtis, depAtis.Departing, depRunways, depWx.LikelyRunway, needIls: false, "departures");
+                double? toDest = depApt != null && arrApt != null ? FsaRouteWinds.Bearing(depApt.Latitude, depApt.Longitude, arrApt.Latitude, arrApt.Longitude) : null;
+                depRunway = AtisRunwayPick(depAtis, depAtis.Departing, depRunways, depWx.LikelyRunway, needIls: false, "departures", toDest, icao);
             }
             if ((landing - now).TotalMinutes <= AtisRunwayMinutes && await AtisRunwaysAsync(b.Arr, onVatsim) is { } arrAtis)
             {
@@ -249,17 +250,42 @@ public sealed partial class FsaBriefingGatherer
     /// <summary>The runway to plan out of those an ATIS names for one side: the one the wind already pointed to when
     /// it is among them, else (for a landing) the first with an ILS, else the first. Null when the ATIS names none
     /// the airport's data knows.</summary>
-    internal static BriefingRunway? AtisRunwayPick(FsaAtisRunways atis, IReadOnlyList<string> named, IReadOnlyList<Runway>? runways, string? likely, bool needIls, string forWhat)
+    /// <remarks>Between parallel runways in use for departures (Atlanta's 26L and 27R), the choice is the one real
+    /// controllers most often make: the runway on the side of the airport the flight turns to, so it does not cross
+    /// the other's departures. Ground may still assign the other (it also goes by where the aircraft is parked,
+    /// which is not known here), and the words say so. A runway too short for the type is never picked.</remarks>
+    internal static BriefingRunway? AtisRunwayPick(FsaAtisRunways atis, IReadOnlyList<string> named, IReadOnlyList<Runway>? runways, string? likely, bool needIls, string forWhat,
+        double? bearingToDestination = null, string? aircraftIcao = null)
     {
         if (named.Count == 0 || runways == null) return null;
         var known = named.Select(n => runways.FirstOrDefault(r => FsaAtcRunways.Clean(r.RunwayID) == FsaAtcRunways.Clean(n))).Where(r => r != null).Select(r => r!).ToList();
+        if (aircraftIcao is { Length: > 0 } && FsaAirportFit.MinRunwayFt(aircraftIcao) is int need && known.Any(r => r.Length >= need))
+            known = known.Where(r => r.Length >= need).ToList();
         if (known.Count == 0) return null;
-        var pick = known.FirstOrDefault(r => likely != null && FsaAtcRunways.Clean(r.RunwayID) == FsaAtcRunways.Clean(likely))
-                   ?? (needIls ? known.FirstOrDefault(r => r.ILSFreq > 0 && r.ILSHasGlideslope) : null) ?? known[0];
+        string how = "";
+        Runway? pick = null;
+        if (!needIls && bearingToDestination is double to && known.Count > 1 && known.All(r => HeadingApart(r.Heading, known[0].Heading) <= 15))
+        {
+            // parallels: each runway's place across the departure direction (positive to the right), and the turn
+            double heading = known[0].Heading;
+            double turn = ((to - heading + 540) % 360) - 180;
+            if (Math.Abs(turn) is >= 20 and <= 160)
+            {
+                double Across(Runway r) =>
+                    FsaPenaltyGuard.DistanceNm(known[0].StartLat, known[0].StartLon, r.StartLat, r.StartLon)
+                    * Math.Sin((FsaRouteWinds.Bearing(known[0].StartLat, known[0].StartLon, r.StartLat, r.StartLon) - heading) * Math.PI / 180);
+                pick = turn > 0 ? known.MaxBy(Across) : known.MinBy(Across);
+                how = $": it is on the {(turn > 0 ? "right" : "left")}, the side your route turns to, though ground may assign another";
+            }
+        }
+        pick ??= known.FirstOrDefault(r => likely != null && FsaAtcRunways.Clean(r.RunwayID) == FsaAtcRunways.Clean(likely))
+                 ?? (needIls ? known.FirstOrDefault(r => r.ILSFreq > 0 && r.ILSHasGlideslope) : null) ?? known[0];
         string info = atis.Letter.Length > 0 ? $", information {atis.Letter}" : "";
         string others = known.Count > 1 ? $" (with {string.Join(", ", known.Where(r => r != pick).Select(r => FsaWeatherAtTime.RunwayWords(r.RunwayID)))})" : "";
-        return new BriefingRunway(pick.RunwayID, $"in use for {forWhat} now{others}, from {atis.Source}{info}");
+        return new BriefingRunway(pick.RunwayID, $"in use for {forWhat} now{others}, from {atis.Source}{info}{how}");
     }
+
+    private static double HeadingApart(double a, double b) => Math.Abs(((a - b + 540) % 360) - 180);
 
     /// <summary>The runways named, in words, when the airport's data knows at least one of them and none of those
     /// has an ILS with a glidepath; null otherwise.</summary>
@@ -459,7 +485,12 @@ public sealed partial class FsaBriefingGatherer
             minutes = VatsimEventImpact.Affecting(v.Events, b.Dep, b.Arr, null, landingUtc.AddHours(-1), landingUtc, null, Vatsim.AirportAt, null, EventBookingCount(v))
                 .Select(ArrivalEventMinutes).DefaultIfEmpty(0).Max();
         if (v.Feed is { } feed && Vatsim.AirportAt is { } at)
-            try { minutes = Math.Max(minutes, TrafficMinutes(VatsimArrivalForecast.Forecast(feed, b.Arr, landingUtc, at, nowUtc)?.Level ?? VatsimTrafficLevel.Unknown)); }
+            try
+            {
+                var level = VatsimArrivalForecast.Forecast(feed, b.Arr, landingUtc, at, nowUtc)?.Level ?? VatsimTrafficLevel.Unknown;
+                if (level == VatsimTrafficLevel.Unknown) level = VatsimArrivalForecast.LevelOf(AlreadyDue(feed, b.Arr, at, landingUtc, nowUtc));
+                minutes = Math.Max(minutes, TrafficMinutes(level));
+            }
             catch (Exception ex) { Log.Info("briefing", $"arrival forecast: {ex.Message}"); }
         return minutes;
     }
@@ -540,10 +571,22 @@ public sealed partial class FsaBriefingGatherer
                         minutes > 0 ? new FuelReason(FuelGroup.Destination, FuelCause.Traffic, minutes, $"{level} VATSIM traffic into {arrName} at your landing time", "VATSIM TFC") : null,
                         $"{level} VATSIM traffic into {arrName} when you land"));
                 }
+                else if (AlreadyDue(feed, b.Arr, at, landingUtc, nowUtc) is var due && VatsimArrivalForecast.LevelOf(due) is var floor && floor >= VatsimTrafficLevel.Moderate)
+                {
+                    // too far ahead to count everyone, but those already flying or filed for that hour are a floor:
+                    // a long-haul event shows here hours before (most of its traffic is airborne or filed by then)
+                    string level = VatsimArrivalForecast.LevelWords(floor);
+                    notes.Add(new BriefingNote(BriefingPart.Arrival,
+                        $"VATSIM traffic at {arrName}. Already {due} aircraft flying or filed are due there within half an hour of your landing: {level} at least, and more will file. Checked again in flight.",
+                        floor >= VatsimTrafficLevel.Busy ? BriefingWeight.Know : BriefingWeight.Info,
+                        new FuelReason(FuelGroup.Destination, FuelCause.Traffic, TrafficMinutes(floor), $"{level} VATSIM traffic already due into {arrName} at your landing time", "VATSIM TFC"),
+                        $"{level} VATSIM traffic already due into {arrName} when you land"));
+                }
                 else
                 {
                     string events = v.Events == null ? "" : arrivalEvent ? " An event is listed there for your landing time, above." : $" No VATSIM event is listed at {arrName} for your landing time.";
-                    notes.Add(new BriefingNote(BriefingPart.Arrival, VatsimArrivalForecast.TooFarAhead + events + (outlook != null ? " " + outlook.NowWords : "")));
+                    string soFar = due > 0 ? $" So far {due} aircraft flying or filed {(due == 1 ? "is" : "are")} due there within half an hour of your landing." : "";
+                    notes.Add(new BriefingNote(BriefingPart.Arrival, VatsimArrivalForecast.TooFarAhead + soFar + events + (outlook != null ? " " + outlook.NowWords : "")));
                 }
                 if ((departureUtc - nowUtc).TotalMinutes <= 60 && VatsimArrivalForecast.DepartureQueue(feed, b.Dep, at, nowUtc) is int waiting && waiting > 0)
                     notes.Add(new BriefingNote(BriefingPart.Departure, "VATSIM at " + depName + " now. " + VatsimArrivalForecast.QueueWords(waiting),
@@ -577,6 +620,20 @@ public sealed partial class FsaBriefingGatherer
         }
         catch (Exception ex) { Log.Info("briefing", $"VATSIM controllers: {ex.Message}"); }
         return notes;
+    }
+
+    /// <summary>The aircraft on VATSIM already flying to an airport, or filed to, whose arrival falls within half an
+    /// hour either side of a landing time however far ahead: an hour's worth, so it reads as arrivals an hour. A
+    /// floor, not a forecast: flights not yet filed are not in it.</summary>
+    internal static int AlreadyDue(System.Text.Json.JsonElement feed, string icao, Func<string, (double lat, double lon)?> airportAt, DateTime landingUtc, DateTime nowUtc)
+    {
+        if (airportAt(icao) is not { } pos) return 0;
+        try
+        {
+            return (int)Math.Round(VatsimArrivalForecast.Etas(feed, icao, pos, nowUtc)
+                .Where(e => Math.Abs((e.etaUtc - landingUtc).TotalMinutes) <= 30).Sum(e => e.weight), MidpointRounding.AwayFromZero);
+        }
+        catch (Exception ex) { Log.Info("briefing", $"already due {icao}: {ex.Message}"); return 0; }
     }
 
     /// <summary>A queue at the departure is extra taxi fuel from this many aircraft waiting. High, because the count
