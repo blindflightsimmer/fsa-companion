@@ -511,7 +511,7 @@ Before SimBrief opens, FSA Companion looks at the flight ahead and tells you wha
 Nothing is spoken when it opens. Focus is on the verdict, and Tab moves from part to part:
 
 - **Verdict**: *Good to go*, *Go, with two things to know*, or *Think twice*, then each thing in a line of its own, when you leave and land, and what dispatch suggests.
-- **Leaving**: when you mean to be off the stand, 30 minutes from now to start with. Choose another time and the whole briefing is worked out again for the new landing time; you hear its first line when it is ready.
+- **Leaving**: when you mean to be off the stand: in 15 minutes, 30, 45, 1 hour, 75, 90, 105 minutes, 2 hours, then longer waits. It starts on 30 minutes. Choose another time and the whole briefing is worked out again for the new landing time; you hear its first line when it is ready.
 - **Flying on VATSIM**: a tick box, asked as a question the first time and remembered after that. Ticked, VATSIM is checked (see below). Unticked, VATSIM is not read or mentioned.
 - **Extra fuel**: a box that starts on what the airline's dispatchers suggest. Each choice gives the minutes of holding, the weight, and what it costs the airline to buy.
 - **Dispatch**: says whether the figure in the Extra fuel box is signed off.

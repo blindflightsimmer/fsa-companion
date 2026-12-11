@@ -39,7 +39,7 @@ internal sealed class FsaBriefingRoomDialog : Form
     public BriefingChoice? Choice { get; private set; }
 
     /// <summary>The departure the last briefing was worked out for (also when planning without suggestions).</summary>
-    public DateTime DepartureUtc => _view?.DepartureUtc ?? BriefingLeaving.At(BriefingLeaving.Minutes[0], _openedUtc);
+    public DateTime DepartureUtc => _view?.DepartureUtc ?? BriefingLeaving.At(BriefingLeaving.DefaultMinutes, _openedUtc);
 
     /// <summary>The "Flying on VATSIM" box as the pilot left it.</summary>
     public bool OnVatsim => _vatsim.Checked;
@@ -69,11 +69,11 @@ internal sealed class FsaBriefingRoomDialog : Form
         panel.Controls.Add(new Label { Text = "&Leaving", AutoSize = true, Margin = new Padding(3, 8, 3, 2), Font = bold });
         _leaving = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Leaving", Font = font };
         foreach (int m in BriefingLeaving.Minutes) _leaving.Items.Add(BriefingLeaving.Words(m, _openedUtc));
-        _leaving.SelectedIndex = 0;
-        _leaving.SelectedIndexChanged += async (_, _) => { if (!_filling) await LoadAsync(fresh: false, again: true); };
+        _leaving.SelectedIndex = Math.Max(0, BriefingLeaving.Minutes.ToList().IndexOf(BriefingLeaving.DefaultMinutes));
+        _leaving.SelectedIndexChanged += async (_, _) => { if (!_filling) await ChangedAsync(); };
         panel.Controls.Add(_leaving);
         _vatsim = new CheckBox { Text = "Flying on &VATSIM", Checked = onVatsim, AutoSize = true, FlatStyle = FlatStyle.System, Font = font, Margin = new Padding(3, 8, 3, 2) };
-        _vatsim.CheckedChanged += async (_, _) => { if (!_filling) await LoadAsync(fresh: false, again: true); };
+        _vatsim.CheckedChanged += async (_, _) => { if (!_filling) await ChangedAsync(); };
         panel.Controls.Add(_vatsim);
 
         _body = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0) };
@@ -105,6 +105,20 @@ internal sealed class FsaBriefingRoomDialog : Form
 
     private int ChosenFuelMinutes() => _fuel is { SelectedIndex: >= 0 } f ? f.SelectedIndex * FsaDispatch.StepMinutes : _view?.ExtraFuelMinutes ?? 0;
 
+    private int _changes;
+
+    /// <summary>Leaving or the VATSIM box changed. Arrowing through the choices changes it at every key, so the
+    /// briefing is worked out only once the choice has rested for a moment, never once a key.</summary>
+    private async Task ChangedAsync()
+    {
+        int change = ++_changes;
+        ++_run;   // an answer still on its way is for a choice already left
+        _plan.Enabled = _refresh.Enabled = false;
+        await Task.Delay(600);
+        if (IsDisposed || change != _changes) return;
+        await LoadAsync(fresh: false, again: true);
+    }
+
     /// <summary>Works the briefing out (again). Only the newest run is shown: a slow answer for a time the pilot has
     /// since moved off is dropped.</summary>
     private async Task LoadAsync(bool fresh, bool again)
@@ -117,7 +131,11 @@ internal sealed class FsaBriefingRoomDialog : Form
             _verdict.AccessibleName = "Verdict";
         }
         BriefingView view;
-        try { view = await _load(ChosenDeparture(), fresh, _vatsim.Checked); }
+        // off the window's thread: the reading of forecasts, the VATSIM feed and the database must never hold up
+        // the keys or the screen reader
+        var departure = ChosenDeparture();
+        bool onVatsim = _vatsim.Checked;
+        try { view = await Task.Run(() => _load(departure, fresh, onVatsim)); }
         catch (Exception ex)
         {
             Log.Warn("briefing", $"briefing room: {ex.Message}");

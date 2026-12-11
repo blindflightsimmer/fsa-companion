@@ -92,18 +92,22 @@ public sealed record BriefingChoice(int ExtraFuelMinutes, int ExtraTaxiMinutes, 
 /// <summary>The briefing room's "Leaving" choices: when the pilot means to be off the stand.</summary>
 public static class BriefingLeaving
 {
-    /// <summary>Minutes from now for each choice, in the order shown. The first is the time to set up in SimBrief
-    /// (<see cref="FsaPlanMatch.SetupMinutes"/>).</summary>
-    public static readonly IReadOnlyList<int> Minutes = new[] { 30, 60, 90, 120, 180, 240, 360, 720, 1440 };
+    /// <summary>Minutes from now for each choice, in the order shown: every quarter of an hour to two hours, then
+    /// longer waits.</summary>
+    public static readonly IReadOnlyList<int> Minutes = new[] { 15, 30, 45, 60, 75, 90, 105, 120, 180, 240, 360, 720, 1440 };
+
+    /// <summary>The choice the box starts on: the time to set up in SimBrief (<see cref="FsaPlanMatch.SetupMinutes"/>).</summary>
+    public const int DefaultMinutes = 30;
 
     /// <summary>"In 30 minutes, at 14:35 UTC" for a choice; times are rounded up to five minutes as the SimBrief
     /// link's are.</summary>
     public static string Words(int minutes, DateTime nowUtc)
     {
         var at = At(minutes, nowUtc);
-        string span = minutes < 60 ? $"{minutes} minutes"
-            : minutes % 60 == 0 ? (minutes == 60 ? "1 hour" : $"{minutes / 60} hours")
-            : $"{minutes / 60} hour{(minutes / 60 == 1 ? "" : "s")} {minutes % 60} minutes";
+        // under two hours the minutes are said as minutes ("75 minutes"), the way a pilot says them
+        string span = minutes == 60 ? "1 hour" : minutes < 120 ? $"{minutes} minutes"
+            : minutes % 60 == 0 ? $"{minutes / 60} hours"
+            : $"{minutes / 60} hours {minutes % 60} minutes";
         return FormattableString.Invariant($"In {span}, at {at:HH:mm} UTC{(at.Date != nowUtc.Date ? " tomorrow" : "")}");
     }
 

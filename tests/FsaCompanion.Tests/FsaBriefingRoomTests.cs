@@ -67,12 +67,12 @@ public class FsaBriefingRoomTests
     [Fact]
     public void A_likely_runway_without_an_ils_is_a_thing_to_know_and_brings_the_alternate()
     {
-        var input = Input(arr: Wx(ils: false)) with { Alternate = new BriefingAlternate("ESMS", "Malmo", 18.4, "forecast good at your landing time.") };
+        var input = Input(arr: Wx(ils: false)) with { Alternate = new BriefingAlternate("ESMS", "Malmo", 18.4, "its forecast for then has nothing against it.") };
         var v = FsaBriefingRoom.Compose(input);
         Assert.Equal("Go, with one thing to know.", v.Verdict[0]);
         Assert.Equal("The likely runway at Copenhagen, 27 left, has no ILS.", v.Verdict[1]);
         Assert.Equal("ESMS", v.Alternate);
-        Assert.Equal("Alternate Malmo, ESMS, 18 miles from Copenhagen: forecast good at your landing time.", v.Suggestions.Single().Words);
+        Assert.Equal("Plan Malmo, ESMS, as your alternate, because of the likely runway at Copenhagen, 27 left, having no ILS. It is 18 miles from Copenhagen and its forecast for then has nothing against it. Unticked, SimBrief picks the alternate itself.", v.Suggestions.Single().Words);
     }
 
     [Fact]
@@ -161,7 +161,9 @@ public class FsaBriefingRoomTests
         var now = new DateTime(2026, 12, 12, 14, 2, 40, DateTimeKind.Utc);
         Assert.Equal(new DateTime(2026, 12, 12, 14, 35, 0, DateTimeKind.Utc), BriefingLeaving.At(30, now));
         Assert.Equal("In 30 minutes, at 14:35 UTC", BriefingLeaving.Words(30, now));
-        Assert.Equal("In 1 hour 30 minutes, at 15:35 UTC", BriefingLeaving.Words(90, now));
+        Assert.Equal("In 90 minutes, at 15:35 UTC", BriefingLeaving.Words(90, now));
+        Assert.Equal("In 1 hour, at 15:05 UTC", BriefingLeaving.Words(60, now));
+        Assert.Equal(new[] { 15, 30, 45, 60, 75, 90 }, BriefingLeaving.Minutes.Take(6));
         Assert.Equal("In 12 hours, at 02:05 UTC tomorrow", BriefingLeaving.Words(720, now));
     }
 }

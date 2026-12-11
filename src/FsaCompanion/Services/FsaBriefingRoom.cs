@@ -144,8 +144,13 @@ public static class FsaBriefingRoom
         if (destinationDoubt && i.Alternate is { } alt)
         {
             alternate = alt.Icao;
-            suggestions.Add(new BriefingSuggestion(BriefingSuggestionKind.Alternate,
-                FormattableString.Invariant($"Alternate {alt.Name}, {alt.Icao}, {Math.Round(alt.DistanceNm):0} miles from {i.ArrName}: {alt.WeatherWords}")));
+            // why an alternate is being put forward at all, then why this one
+            string why = advice.Largest is { } big ? big.Words
+                : i.ArrivalWeather is { LikelyRunway: { } r, LikelyRunwayHasIls: false } ? $"the likely runway at {i.ArrName}, {FsaWeatherAtTime.RunwayWords(r)}, having no ILS"
+                : i.ArrivalWeather is { Source: WeatherAtTimeSource.None } ? $"there being no forecast for {i.ArrName} at your landing time"
+                : $"low visibility forecast at {i.ArrName}";
+            suggestions.Add(new BriefingSuggestion(BriefingSuggestionKind.Alternate, FormattableString.Invariant(
+                $"Plan {alt.Name}, {alt.Icao}, as your alternate, because of {why}. It is {Math.Round(alt.DistanceNm):0} miles from {i.ArrName} and {alt.WeatherWords} Unticked, SimBrief picks the alternate itself.")));
         }
         else if (destinationDoubt && i.ArrivalWeather != null)
             arrLines.Add("No alternate nearby has clearly good weather at your landing time: check the one SimBrief picks.");
