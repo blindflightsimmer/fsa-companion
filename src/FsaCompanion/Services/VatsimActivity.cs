@@ -7,7 +7,14 @@ namespace FsaCompanion.Services;
 
 /// <summary>A VATSIM event: its airports, and the routes it names (an event at one airport names none).</summary>
 public sealed record VatsimEvent(int Id, string Name, string Type, DateTime StartUtc, DateTime EndUtc,
-    IReadOnlyList<string> Airports, IReadOnlyList<(string Dep, string Arr)> Routes, string Summary, string Link);
+    IReadOnlyList<string> Airports, IReadOnlyList<(string Dep, string Arr)> Routes, string Summary, string Link)
+{
+    /// <summary>The event's full description (the calendar's "description"), for what the short one leaves out:
+    /// slot booking, above all. Empty when the calendar gives none.</summary>
+    public string Description { get; init; } = "";
+    /// <summary>One of its organisers is VATSIM itself (the calendar's "organised_by_vatsim"), not a division.</summary>
+    public bool OrganisedByVatsim { get; init; }
+}
 
 /// <summary>An airport busy on VATSIM now: pilots waiting to leave it, and pilots on their way in.</summary>
 public sealed record VatsimBusyAirport(string Icao, int Departing, int Arriving)
@@ -38,6 +45,8 @@ public sealed class VatsimActivity
     private (DateTime at, List<VatsimEvent>? events) _events;
     private (DateTime at, List<VatsimBusyAirport>? busy, VatsimAtcNow? atc) _feed;
     private Task<bool>? _feedRead;
+    /// <summary>The last live feed read, whole (a copy that outlives the download), for <see cref="FeedAsync"/>.</summary>
+    private JsonElement? _feedRoot;
 
     /// <summary>Whether an ICAO code is an airport (the navigation database): how a three-letter controller callsign
     /// ("JFK_TWR") finds its airport. Null: four-letter callsigns only.</summary>
@@ -82,6 +91,15 @@ public sealed class VatsimActivity
     {
         bool ok = await ReadFeedAsync(refresh);
         return ok || !refresh && StillUsable(_feed.at, DateTime.UtcNow) ? _feed.atc : null;
+    }
+
+    /// <summary>The live feed itself (every pilot, prefiled plan and controller), from the same shared two-minute read
+    /// as <see cref="BusyAirportsAsync"/>; null when it could not be read. For the arrival forecast and the
+    /// controllers along a route.</summary>
+    public async Task<JsonElement?> FeedAsync(bool refresh = false)
+    {
+        bool ok = await ReadFeedAsync(refresh);
+        return ok || !refresh && StillUsable(_feed.at, DateTime.UtcNow) ? _feedRoot : null;
     }
 
     /// <summary>One read of the live feed for both lists (one already under way is shared). False when it failed.</summary>
@@ -156,12 +174,13 @@ public sealed class VatsimActivity
             var airportAt = AirportAt;
             var isAirport = IsAirport;
             var map = await MapDataAsync();
-            var (busy, atc) = await Task.Run(async () =>
+            var (busy, atc, root) = await Task.Run(async () =>
             {
                 await using var stream = await _http.GetStreamAsync(VatsimStandData.FeedUrl).ConfigureAwait(false);
                 using var doc = await JsonDocument.ParseAsync(stream).ConfigureAwait(false);
-                return (VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt), VatsimAtcNow.Build(doc.RootElement, map, isAirport, airportAt));
+                return (VatsimTraffic.Busiest(doc.RootElement, airportAt: airportAt), VatsimAtcNow.Build(doc.RootElement, map, isAirport, airportAt), doc.RootElement.Clone());
             });
+            _feedRoot = root;
             _feed = (DateTime.UtcNow, busy, atc);
             return true;
         }
@@ -194,7 +213,12 @@ public static class VatsimEvents
                     }
             list.Add(new VatsimEvent(e.TryGetProperty("id", out var id) && id.TryGetInt32(out int n) ? n : 0,
                 Clean(Str(e, "name") ?? ""), Str(e, "type") ?? "", start, end, airports, routes,
-                Clean(Str(e, "short_description") ?? ""), Str(e, "link") ?? ""));
+                Clean(Str(e, "short_description") ?? ""), Str(e, "link") ?? "")
+            {
+                Description = Clean(Str(e, "description") ?? ""),
+                OrganisedByVatsim = e.TryGetProperty("organisers", out var orgs) && orgs.ValueKind == JsonValueKind.Array
+                    && orgs.EnumerateArray().Any(o => o.ValueKind == JsonValueKind.Object && o.TryGetProperty("organised_by_vatsim", out var v) && v.ValueKind == JsonValueKind.True),
+            });
         }
         return list.OrderBy(x => x.StartUtc).ToList();
     }
@@ -462,6 +486,10 @@ public static class VatsimAtc
 
     public static string Join(List<string> items) =>
         items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
+
+    /// <summary>The name of a position from <see cref="Position"/>: "Delivery", "Apron", "Ground", "Tower",
+    /// "Departure", "Approach".</summary>
+    public static string KindName(int kind) => Kinds[kind].name;
 
     private static string Capital(string s) => s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
     private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
