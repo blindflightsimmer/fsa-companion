@@ -68,6 +68,63 @@ public static class PublicMetar
         }
     }
 
+    private static readonly Dictionary<string, (DateTime at, FsaTaf? taf)> KeptDecoded = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The latest TAF of several airports, decoded into periods, in ONE request (the service's JSON form; kept 30
+    /// minutes per airport). An airport with no TAF comes back null, and so does every airport asked for when the
+    /// service cannot be reached (then not asked again for two minutes). HTTP 204 or an empty body means no data.
+    /// </summary>
+    public static async Task<Dictionary<string, FsaTaf?>> GetTafsDecodedAsync(IEnumerable<string> icaos)
+    {
+        var result = new Dictionary<string, FsaTaf?>(StringComparer.OrdinalIgnoreCase);
+        var ask = new List<string>();
+        foreach (var raw in icaos)
+        {
+            string icao = raw.Trim().ToUpperInvariant();
+            if (icao.Length != 4 || result.ContainsKey(icao)) continue;
+            lock (KeptDecoded)
+            {
+                if (KeptDecoded.TryGetValue(icao, out var k) && DateTime.UtcNow - k.at < TimeSpan.FromMinutes(30)) { result[icao] = k.taf; continue; }
+            }
+            result[icao] = null;
+            ask.Add(icao);
+        }
+        if (ask.Count == 0 || DateTime.UtcNow < _downUntil) return result;
+        try
+        {
+            using var response = await Http.GetAsync($"https://aviationweather.gov/api/data/taf?ids={Uri.EscapeDataString(string.Join(",", ask))}&format=json");
+            response.EnsureSuccessStatusCode();
+            string text = response.StatusCode == System.Net.HttpStatusCode.NoContent ? "" : await response.Content.ReadAsStringAsync();
+            var found = ParseTafsDecoded(text);
+            foreach (var icao in ask)
+            {
+                found.TryGetValue(icao, out var taf);
+                result[icao] = taf;
+                lock (KeptDecoded) KeptDecoded[icao] = (DateTime.UtcNow, taf);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Log.Info("weather", $"public decoded TAFs {string.Join(",", ask)}: {ex.Message}");
+            _downUntil = DateTime.UtcNow.AddMinutes(2);
+        }
+        return result;
+    }
+
+    /// <summary>The service's JSON answer as one decoded TAF per airport (the first, which is the latest, when an
+    /// airport appears twice); empty for an empty body.</summary>
+    public static Dictionary<string, FsaTaf> ParseTafsDecoded(string json)
+    {
+        var found = new Dictionary<string, FsaTaf>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json)) return found;
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return found;
+        foreach (var item in doc.RootElement.EnumerateArray())
+            if (FsaTaf.Parse(item) is { } taf) found.TryAdd(taf.Icao, taf);
+        return found;
+    }
+
     private static (DateTime at, List<FsaSigmet> list)? _sigmets;
 
     /// <summary>Every SIGMET in force, international and US, from the same service (kept 15 minutes); null when the
