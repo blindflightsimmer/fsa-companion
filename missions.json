@@ -1,0 +1,66 @@
+{
+ "generated": "2026-12-12T04:06:43Z",
+ "date": "2026-12-12",
+ "missions": [
+  {
+   "title": "Cyclone Kaani Relief to Malé",
+   "why": "The Maldives has declared a state of national disaster as Cyclone Kaani lashes the island nation with dangerous winds and floods.",
+   "task": "Fly emergency relief supplies and clean water equipment to Velana International Airport to aid vulnerable island communities.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "VRMM",
+   "to_name": "Velana International Airport",
+   "source": "Cyclone lashes Maldives after triggering floods in Sri Lanka",
+   "id": "2026-12-12-1"
+  },
+  {
+   "title": "Interior Alaska Earthquake Support",
+   "why": "A magnitude 5.2 earthquake struck north of Minto, shaking interior Alaska and prompting immediate infrastructure inspections across the region.",
+   "task": "Transport engineering inspection crews and emergency equipment to Fairbanks International Airport to assist regional survey teams.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "PAFA",
+   "to_name": "Fairbanks International Airport",
+   "source": "M5.2 8 km NNW of Minto, Alaska",
+   "id": "2026-12-12-2"
+  },
+  {
+   "title": "Heavyweight Championship Night in Cardiff",
+   "why": "Cardiff hosts the monumental world heavyweight title fight between Anthony Joshua and Tyson Fury at the Principality Stadium.",
+   "task": "Fly boxing enthusiasts into Cardiff Airport for the blockbuster all-British heavyweight title showdown.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "EGFF",
+   "to_name": "Cardiff International Airport",
+   "source": "Joshua outpoints Fury as anticlimactic showdown ends in jeers",
+   "id": "2026-12-12-3"
+  },
+  {
+   "title": "Glasgow Warriors Champions Cup Flight",
+   "why": "Glasgow Warriors travel south to face French Top 14 leaders Pau in a high-stakes European Champions Cup rugby clash.",
+   "task": "Fly the Glasgow Warriors squad and travelling supporters from Glasgow Airport to Pau Pyrénées Airport.",
+   "kind": "passengers",
+   "from": "EGPF",
+   "from_name": "Glasgow Airport",
+   "to": "LFBP",
+   "to_name": "Pau Pyrénées Airport",
+   "source": "Hiddleston hat-trick helps Glasgow to Champions Cup win over Pau",
+   "id": "2026-12-12-4"
+  },
+  {
+   "title": "World Darts Championship at Ally Pally",
+   "why": "Defending champion Luke Littler begins his title defence as the PDC World Darts Championship gets underway in London.",
+   "task": "Fly darts fans into London Heathrow to catch the festive tournament atmosphere at Alexandra Palace.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "EGLL",
+   "to_name": "London Heathrow Airport",
+   "source": "Littler sweeps past Kist to start Worlds title defence",
+   "id": "2026-12-12-5"
+  }
+ ]
+}
