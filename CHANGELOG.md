@@ -2,6 +2,15 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.43.0 - 13 December 2026
+- New: advice from dispatch when you are running late in cruise. From 10 minutes late, the schedule report and the schedule updates say what dispatch advises, first, and then the other choices: staying at your level instead of a planned climb, another level, a higher speed or a direct routing, each with about how many minutes it saves and what it does to your fuel. For example: "Dispatch advises: stay at flight level 310 for the rest of the cruise. It saves about 4 minutes, for about the same fuel."
+- Up to 15 minutes late still counts as on time, so dispatch advises the choice that gets you back within that for the least fuel. When you are already within it, it says no change is needed.
+- If the advice changes later in the cruise, it comes as a message of its own, "Message from dispatch". It keeps to your setting for schedule updates, and does not come when those are off.
+- A step climb message says when you are late and the climb would cost you time, and that dispatch advises staying level.
+- Turbulence and icing: a warning now comes with dispatch's advice, such as the level that keeps clear of it, and about 20 minutes before you reach it a message from dispatch says it again. If the only clear level is more than 4,000 feet away, dispatch advises the seat belt signs (or anti-ice), and names the level in case the ride gets bad.
+- The times come from the winds your SimBrief plan has for each height, and the levels are only those SimBrief worked out for your aircraft. Dispatch never advises using more than half of your spare fuel, and never a level that takes you into a warning your plan keeps clear of. No new requests are made to any service.
+- Fixed: some NOTAMs came out with no text, only "Until 21 January 00:00 UTC", when the notice opened with a reference to the airport's published pages. They are read in full now.
+
 ## 1.42.2 - 11 December 2026
 - A VATSIM event at your arrival is now measured as well as named. The briefing counts the aircraft already flying there or filed to that are due during the event, says the count and the busiest hour, and calls the event large (18 or more arrivals in its busiest hour) or very large (42 or more) when the count says so, whatever its name. The count only ever makes an event bigger, since more pilots file as it nears.
 - An event organised in the United States that starts on a Friday evening there (22:00 UTC Friday to 02:00 UTC Saturday) and lasts three hours or more is treated as a large event, whatever it is called: that is the Friday Night Ops slot. This works days ahead, before anyone has filed.

@@ -86,6 +86,7 @@ public sealed partial class FsAirlinesService
         _acarsFuelTodSkipped = false;
         ResetHold();
         _stepClimbs = null;
+        _lastSigmets = null;
         SaveAcars();
         if (_acars != null) _ = UplinkDepartureAsync(_acars);
     }
@@ -303,6 +304,8 @@ public sealed partial class FsAirlinesService
 
         StepHold(f, b, dest, toGo);
         if ((DateTime.UtcNow - _acarsStepCheckedUtc).TotalSeconds >= 20) { _acarsStepCheckedUtc = DateTime.UtcNow; StepStepClimb(f, b, dest, toGo); }
+        if ((DateTime.UtcNow - _acarsAheadCheckedUtc).TotalSeconds >= 60) { _acarsAheadCheckedUtc = DateTime.UtcNow; StepTurbulenceAhead(f, toGo); }
+        if ((DateTime.UtcNow - _acarsAdviceCheckedUtc).TotalMinutes >= 5) { _acarsAdviceCheckedUtc = DateTime.UtcNow; StepDispatchAdvice(); }
         if ((DateTime.UtcNow - _acarsFuelCheckedUtc).TotalSeconds >= 10) { _acarsFuelCheckedUtc = DateTime.UtcNow; StepFuelChecks(f, b, dest, toGo); }
         if (!_acarsAtisBusy && (DateTime.UtcNow - _acarsAtisCheckedUtc).TotalSeconds >= 30) { _acarsAtisCheckedUtc = DateTime.UtcNow; _ = WatchAtisAsync(f, b, dest); }
         if (!_acarsRunwayBusy && f.OnGround < 0.5 && (_cruise.CruiseReached || _cruise.Descending) && toGo <= RunwayWatchNm && toGo >= RunwayWatchEndNm
@@ -727,8 +730,15 @@ public sealed partial class FsAirlinesService
         if (!due.Send) { Log.Info("acars", $"step climb {p.Key}: nothing said (already at the level, or well past the waypoint)"); return; }
         // ahead of the aircraft, or (negative) how far behind: a message that comes late says so
         double ahead = toGo > p.ToGoNm ? FsaFuelCheck.Nm(f.Latitude, f.Longitude, p.Lat, p.Lon) : -(p.ToGoNm - toGo);
-        Acars(FsaAcars.Report("step-climb", "Step climb", FsaStepClimb.Lines(p, ahead, f.PressureAltitudeFt, _acarsNetwork != null), DateTime.UtcNow),
-            ahead <= -5 ? $"step climb due, {FsaStepClimb.Level(p.ToFt)}" : $"step climb ahead, {FsaStepClimb.Level(p.ToFt)}", repeat: true);
+        var lines = FsaStepClimb.Lines(p, ahead, f.PressureAltitudeFt, _acarsNetwork != null);
+        string said = ahead <= -5 ? $"step climb due, {FsaStepClimb.Level(p.ToFt)}" : $"step climb ahead, {FsaStepClimb.Level(p.ToFt)}";
+        // running late, and the wind up there is worse: say that the climb can wait
+        if (StayInstead() is { } s)
+        {
+            lines.Insert(1, $"You are about {FsaOnTime.Span(s.late)} behind schedule, and this climb would cost time. Dispatch advises: {s.stay.Text}");
+            said += $", but dispatch advises staying level to save about {Math.Round(s.stay.SavesMinutes):0} minutes";
+        }
+        Acars(FsaAcars.Report("step-climb", "Step climb", lines, DateTime.UtcNow), said, repeat: true);
     }
 
     // ---------------- holding ----------------
@@ -895,6 +905,7 @@ public sealed partial class FsAirlinesService
         if (plan.Navlog.Count < 2 || DestPosition(plan.Destination) is not { } pos) return null;
         var sigmets = await PublicMetar.GetSigmetsAsync();
         if (sigmets == null) return null;
+        _lastSigmets = sigmets;
         var route = FsaSigmets.Route(plan.Navlog, pos.lat, pos.lon);
         if (route.Count == 0) return null;
         DateTime off = plan.Times?.OffUtc is { } o && o > DateTime.UtcNow.AddMinutes(-30) ? o : DateTime.UtcNow.AddMinutes(20);
@@ -923,7 +934,16 @@ public sealed partial class FsAirlinesService
             log.SigmetWarned.AddRange(fresh.Select(h => FsaSigmets.Warned(h.Sigmet)));
             fresh = fresh.Except(reissued).ToList();
             if (fresh.Count == 0) { SaveAcars(); return; }
-            Acars(FsaAcars.Report("enroute-wx", "En-route weather warning", FsaSigmets.Lines(fresh), DateTime.UtcNow), "en-route weather warning", repeat: true);
+            var lines = FsaSigmets.Lines(fresh);
+            foreach (var h in fresh)
+            {
+                if (AvoidLines(h.Sigmet) is not { Count: > 0 } avoid) continue;
+                if (fresh.Count > 1) lines.Add($"For the one over {h.Sigmet.Region}, near {h.At.NearIdent}:");
+                lines.AddRange(avoid);
+                // close enough that this is the reminder as well
+                if ((h.AtUtc - DateTime.UtcNow).TotalMinutes <= AheadMinutes + 10) { log.SigmetReminded.Add(h.Sigmet.Key); log.SigmetReminded.Add(FsaSigmets.Warned(h.Sigmet)); }
+            }
+            Acars(FsaAcars.Report("enroute-wx", "En-route weather warning", lines, DateTime.UtcNow), "en-route weather warning", repeat: true);
         }
         catch (Exception ex) { Log.Info("acars", $"SIGMET watch: {ex.Message}"); }
         finally { _acarsSigmetBusy = false; }

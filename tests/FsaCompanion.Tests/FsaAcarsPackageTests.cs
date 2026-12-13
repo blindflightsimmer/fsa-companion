@@ -14,6 +14,27 @@ public class FsaAcarsPackageTests
     // ---------------- NOTAMs ----------------
 
     [Fact]
+    public void A_notam_that_opens_with_a_reference_still_says_what_it_is_about()
+    {
+        // Madrid, 13 December 2026: these three came out as a date and nothing else
+        Assert.Equal("Phase 2 completed new lit intermediate holding position on taxiway EA5",
+            FsaNotams.Words("REF SUP AIRAC 115/26: PHASE 2 COMPLETED\nNEW LIT INTERMEDIATE HOLDING POSITION ON TWY EA5"));
+        string lvp = FsaNotams.Words("REF AD 2-LEMD 22.5 LOW VISIBILITY PROCEDURES(LVP)\nITEM 22.5.2 GROUND MOVEMENT:\nWITH LOW VISIBILITY CONDITIONS OPERATIONS ON RAMP 24\n(PRKG 700 TO 722) AND TAXIING ON TWY EF, EH, Q3, GATE 15\nAND GATE 16 ARE NOT ALLOWED");
+        Assert.StartsWith("Ground movement: with low visibility conditions operations on", lvp);
+        Assert.EndsWith("gate 16 are not allowed", lvp);
+        Assert.StartsWith("While low visibility procedures", FsaNotams.Words("REF AD 2-LEMD 20.15 PROCEDURE FOR TCAS TESTING\nWHILE LVP IN FORCE MANOEUVRING AREA, TCAS TEST FOR ACFT\nON GROUND ARE PROHIBITED"));
+        // an approach chart is named, not cut as a page number
+        Assert.Equal("Approach chart 14, ILS W runway 32L not available. See NOTAM E5597/26", FsaNotams.Words("REF AD 2 LEMD IAC 14 ILS W RWY 32L NOT AVBL.\nSEE NOTAM E5597/26"));
+        Assert.StartsWith("Approach chart 10, VOR runway 18R. Not available", FsaNotams.Words("REF AD2- LEMD IAC 10- VOR RWY 18R. NOT AVBL\nSEE NOTAM E3261/26"));
+        Assert.StartsWith("Approach chart 1, RNP Z runway 01 (LPV only) with effect from", FsaNotams.Words("-REF AD2- GCFV IAC/1 - RNP Z RWY 01 (LPV ONLY)\nWEF 26 NOV 26 (AIRAC 11/26): PROCEDURE NOT AVBL."));
+        Assert.StartsWith("Runway 21L threshold", FsaNotams.Words("RWY21L THR IDENT LGT SYSTEM U/S"));
+        // all reference: kept, never blank
+        Assert.NotEqual("", FsaNotams.Words("REF AIP SUP 44/26"));
+        var blank = new FsaNotam("LEMD", "A1/26", "QFAXX", "Aerodrome", "Other", "...", null, new DateTime(2027, 1, 21, 0, 0, 0, DateTimeKind.Utc), false, "", false);
+        Assert.Equal("Aerodrome, with no details given. Until 21 January 00:00 UTC.", FsaNotams.Line(blank, null, new DateTime(2026, 12, 13, 18, 0, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
     public void Notam_text_is_written_out_in_words()
     {
         Assert.Equal("Taxiway H1 closed.", FsaNotams.Words("TWY H1 CLSD."));

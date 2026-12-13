@@ -60,6 +60,13 @@ public sealed class FsaAcarsLog
     /// <summary>What was warned about, as <see cref="FsaSigmets.Warned"/> gives it: a reissue of one still in force is
     /// not a new warning.</summary>
     public List<string> SigmetWarned { get; set; } = new();
+    /// <summary>The turbulence and icing warnings told again shortly before reaching them, by key and by
+    /// <see cref="FsaSigmets.Warned"/>.</summary>
+    public List<string> SigmetReminded { get; set; } = new();
+    /// <summary>What dispatch last recommended to a late flight (<see cref="FsaTimeSaver.Key"/>, "none" for no change)
+    /// and when.</summary>
+    public string? LateAdvice { get; set; }
+    public DateTime? LateAdviceUtc { get; set; }
     /// <summary>The landing runway the pilot was last given (the plan's, or a runway change's) and the airport it is at;
     /// a runway change is sent when the ATIS no longer names it.</summary>
     public string? ArrivalRunwayTold { get; set; }

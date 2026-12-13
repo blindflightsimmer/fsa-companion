@@ -42,6 +42,14 @@ public sealed class FsaFuelCheck
         return (_points[^1].planKg, _points[^1].minKg);
     }
 
+    /// <summary>The fuel that may be burned on top of the plan to save time, kilograms: half of what there is above both
+    /// the plan's minimum here and the alternate fuel plus final reserve at landing, so half always stays in hand.</summary>
+    public double SpareKg(double fuelOnBoardKg, double toGoNm)
+    {
+        var (plan, min) = PlannedAt(toGoNm);
+        return Math.Max(0, Math.Min(fuelOnBoardKg - min, _landingKg + fuelOnBoardKg - plan - _alternatePlusReserveKg) / 2);
+    }
+
     /// <summary>The check's message lines and, when the fuel needs acting on, the warning to speak.</summary>
     public (List<string> lines, string? warning) Check(string where, double fuelOnBoardKg, double toGoNm)
     {

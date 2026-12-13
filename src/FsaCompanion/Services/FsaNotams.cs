@@ -105,6 +105,9 @@ public static class FsaNotams
     {
         string? snow = Snowtam(n.Text);
         string words = snow ?? Words(n.Text, n.Icao);
+        // never a date with nothing in front of it
+        if (!Regex.IsMatch(words, "[A-Za-z]"))
+            words = n.Subject.Length > 0 ? $"{n.Subject}{(n.Status.Length > 0 && n.Status != "Other" ? $": {n.Status.ToLowerInvariant()}" : "")}, with no details given" : "A notice with no details given";
         if (snow == null && words.Length > 320)
         {
             int cut = words.LastIndexOf(' ', 300);
@@ -147,7 +150,7 @@ public static class FsaNotams
         ["WX"] = "weather", ["FLT"] = "flight", ["FLTS"] = "flights", ["EXTD"] = "extended", ["SECT"] = "sector", ["MSL"] = "above mean sea level",
         ["DUE"] = "because of", ["APN"] = "apron", ["TDZ"] = "touchdown zone", ["SWY"] = "stopway", ["CWY"] = "clearway", ["HLDG"] = "holding",
         ["INSTL"] = "installed", ["RDL"] = "radial", ["ESTB"] = "established", ["TWYL"] = "taxiway link", ["CNL"] = "cancelled", ["SPD"] = "speed",
-        ["REDL"] = "runway edge lights", ["RENL"] = "runway end lights", ["TDZL"] = "touchdown zone lights", ["LGTD"] = "lit", ["TRTD"] = "treated",
+        ["REDL"] = "runway edge lights", ["RENL"] = "runway end lights", ["TDZL"] = "touchdown zone lights", ["LGTD"] = "lit", ["LIT"] = "lit", ["TRTD"] = "treated",
         ["ASPH"] = "asphalt", ["CONC"] = "concrete", ["ATN"] = "attention", ["OBSTACLE"] = "obstacle", ["TFC"] = "traffic", ["ACTIVE"] = "active",
     };
 
@@ -157,17 +160,14 @@ public static class FsaNotams
         "ILS", "VOR", "DME", "NDB", "RNAV", "RNP", "LPV", "LNAV", "VNAV", "STAR", "SID", "AIP", "ATIS", "ICAO", "CAVOK", "QNH", "VATSIM",
         "PAPI", "VASIS", "ALS", "TORA", "TODA", "ASDA", "LDA", "GNSS", "GPS", "ATC", "IFR", "OCA", "OCH", "DA", "MDA", "DH", "UTC", "AFIS",
         "CPDLC", "ACARS", "NOTAM", "SNOWTAM", "ICAO", "EGNOS", "SBAS", "GBAS", "ADS-B", "SSR", "TACAN", "MLS", "RESA", "PCN", "ACN", "MTOW",
-        "SUP", "AIRAC", "AMDT", "LOC", "RFFS", "ATS", "FIS", "CTR", "TMA", "FIR", "UIR", "FL", "IAP", "IAF", "FAF", "MAPT", "METAR", "TAF", "QFE",
+        "TCAS", "SUP", "AIRAC", "AMDT", "LOC", "RFFS", "ATS", "FIS", "CTR", "TMA", "FIR", "UIR", "FL", "IAP", "IAF", "FAF", "MAPT", "METAR", "TAF", "QFE",
     };
 
     /// <summary>NOTAM text in plain words: abbreviations written out, ordinary words in lower case, designators kept,
     /// "SUN-FRI 2200-0500" as "Sunday to Friday 22:00 to 05:00", each sentence starting with a capital.</summary>
     public static string Words(string text, string? icao = null)
     {
-        string t = Regex.Replace(text.Replace('\n', ' ').Replace('\r', ' '), @"\s+", " ").Trim();
-        // references to the AIP and its pages: of no use read out
-        t = Regex.Replace(t, @"\s*\bREF(ERENCE)?\b:?.*?(?=\.(\s|$)|$)", "");
-        t = Regex.Replace(t, @"\s*\bSEE AIP\b.*?(?=\.(\s|$)|$)", "");
+        string t = Regex.Replace(WithoutReferences(text), @"\s+", " ").Trim();
         t = Regex.Replace(t, @"\b(\d+)\s*MINS?\b", "$1 minutes");
         t = Regex.Replace(t, @"\bDUE\s+TO\b", "DUE");
         // a navaid's ident and name: "LOCATOR EMW/EAST MIDLANDS 393KHZ" as "locator EMW (East Midlands) 393 kHz"
@@ -209,6 +209,28 @@ public static class FsaNotams
             m => "information " + char.ToUpperInvariant(m.Groups[1].Value[0]) + m.Groups[1].Value[1..]);
         s = Regex.Replace(s, @"(^|[.!?]\s+)([a-z])", m => m.Groups[1].Value + m.Groups[2].Value.ToUpperInvariant());
         return s;
+    }
+
+    /// <summary>
+    /// The text without its references to the AIP and its pages ("REF AD 2-LEMD 22.5 LOW VISIBILITY PROCEDURES"), of no
+    /// use read out. One ends at a full stop, a colon or the end of its line: many notices open with it, and taking
+    /// everything up to a full stop that never came left nothing but the date (three at Madrid, 2026-12-13). A notice
+    /// that is all reference is kept as it is: it still says something.
+    /// </summary>
+    private static string WithoutReferences(string text)
+    {
+        string t = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        // an approach chart is what the notice is about, not a page number: "REF AD2- LEMD IAC 10- VOR RWY 18R"
+        t = Regex.Replace(t, @"\b(?:REF(?:ERENCE)?:?\s+)?AD\s*2\s*-?\s*[A-Z]{4}\s+IAC\s*/?\s*(\d+)\s*-?\s*", "approach chart $1, ");
+        // a list dash read out as part of the word after it
+        t = Regex.Replace(t, @"(^|[.:]\s*\n)\s*-\s*(?=[A-Za-z])", "$1");
+        t = Regex.Replace(t, @"\b(RWY|TWY)(\d{2}[LCR]?)\b", "$1 $2");
+        string cut = Regex.Replace(t, @"\s*\bREF(ERENCE)?\b:?[^\n]*?(:(?=\s)|(?=\.(\s|$))|(?=\n)|$)", "");
+        cut = Regex.Replace(cut, @"\s*\bSEE AIP\b[^\n]*?((?=\.(\s|$))|(?=\n)|$)", "");
+        cut = Regex.Replace(cut, @"^[\s.:]*(ITEM\s+\d+(\.\d+)*\s+)?", "");
+        // what is left only points at another notice ("SEE NOTAM E5597/26"): the reference was the news
+        string news = Regex.Replace(cut, @"\bSEE NOTAM\b[^\n]*", "");
+        return Regex.IsMatch(news, "[A-Za-z]") ? cut : t;
     }
 
     private static string TitleCase(string upper) =>
@@ -291,7 +313,7 @@ public static class FsaNotams
     {
         "A", "AN", "THE", "AND", "OR", "OF", "TO", "IN", "ON", "AT", "BY", "FOR", "NOT", "ALL", "ARE", "IS", "BE", "BUT", "IF", "AS", "NO", "ITS",
         "MAY", "CAN", "USE", "SEE", "NEW", "OLD", "ONE", "TWO", "OUT", "OFF", "PER", "VIA", "SET", "LOW", "HIGH", "UP", "ANY", "HAS", "HAD", "WAS",
-        "DO", "IT", "NOW", "WAY", "NON", "WHO", "FEW", "OWN", "TOO", "YET", "ALSO", "BOTH", "OPEN", "YOU", "WE", "OUR", "GET", "AIR", "WIND",
+        "DO", "IT", "NOW", "WAY", "NON", "WHO", "FEW", "OWN", "TOO", "YET", "ALSO", "BOTH", "OPEN", "YOU", "WE", "OUR", "GET", "AIR", "WIND", "SAY", "FIX",
     };
 
     private static string Reciprocal(string rwy)

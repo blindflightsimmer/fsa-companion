@@ -70,6 +70,11 @@ public sealed record SimBriefPlan(
     /// <summary>The passengers' bags in the plan, kilograms (SimBrief counts them in its cargo; FS Airlines does not).</summary>
     public double BaggageKg { get; init; }
 
+    /// <summary>The plan's true airspeed at its first cruise level (knots), and what SimBrief says the flight becomes at
+    /// other levels and cost indexes (its "impacts"); 0 and empty when not given. For <see cref="FsaLevelAdvice"/>.</summary>
+    public int CruiseTasKts { get; init; }
+    public List<FsaImpact> Impacts { get; init; } = new();
+
     /// <summary>The plan's estimated off-block, take-off, landing and on-block times (see <see cref="FsaPlanTimes"/>), or null.</summary>
     public FsaPlanTimes? Times { get; init; }
 }
@@ -90,6 +95,10 @@ public sealed record FsaNavFix(string Ident, double Lat, double Lon, int Altitud
     public string Fir { get; init; } = "";
     /// <summary>The planned Mach number here (0.81), 0 when not given.</summary>
     public double Mach { get; init; }
+    /// <summary>The forecast wind here at every height the plan gives, lowest first; empty when it gives none.</summary>
+    public IReadOnlyList<FsaLevelWind> Winds { get; init; } = Array.Empty<FsaLevelWind>();
+    /// <summary>Part of the departure or arrival procedure, not the route between them.</summary>
+    public bool Procedure { get; init; }
 }
 
 /// <summary>One NOTAM from the plan: the airport, its Q-code with SimBrief's words for the subject and status, the
@@ -209,6 +218,7 @@ public static class SimBriefPlans
                                 RampFuelKg = Math.Round(lbs ? ramp * 0.45359237 : ramp), Tlr = tlr,
                                 TodToGoNm = TodToGo(root), Alternates = alternates.Select(a => Str(a, "icao_code").ToUpperInvariant()).Where(a => a.Length == 4).ToList(),
                                 Notams = ParseNotams(root, alternates), Summary = ParseSummary(root, general, times, lbs, alternates),
+                                CruiseTasKts = (int)Num(general, "cruise_tas"), Impacts = ParseImpacts(root, lbs),
                                 Navlog = ParseNavlog(root, lbs) }, null);
         }
     }
@@ -268,7 +278,38 @@ public static class SimBriefPlans
                 WindDir = (int)Num(fix, "wind_dir"), WindKts = (int)Num(fix, "wind_spd"), TrackTrue = (int)Num(fix, "track_true"),
                 GroundSpeedKts = (int)Num(fix, "groundspeed"), FuelFlowKgH = Math.Round(Num(fix, "fuel_flow") * k),
                 Via = Str(fix, "via_airway").ToUpperInvariant(), Fir = Str(fix, "fir").ToUpperInvariant(), Mach = Num(fix, "mach"),
+                Winds = LevelWinds(fix), Procedure = Str(fix, "is_sid_star") == "1",
             });
+        }
+        return list;
+    }
+
+    private static List<FsaLevelWind> LevelWinds(JsonElement fix)
+    {
+        if (!fix.TryGetProperty("wind_data", out var w)) return new();
+        if (w.ValueKind == JsonValueKind.Object && w.TryGetProperty("level", out var inner)) w = inner;   // the XML-era shape
+        if (w.ValueKind != JsonValueKind.Array) return new();
+        return w.EnumerateArray().Where(l => Has(l, "altitude") && Has(l, "wind_spd"))
+            .Select(l => new FsaLevelWind((int)Num(l, "altitude"), (int)Num(l, "wind_dir"), (int)Num(l, "wind_spd")))
+            .GroupBy(l => l.AltitudeFt).Select(g => g.First()).OrderBy(l => l.AltitudeFt).ToList();
+    }
+
+    /// <summary>SimBrief's "impacts"; one it could not work out (a level too high) is an empty list and is left out.</summary>
+    internal static List<FsaImpact> ParseImpacts(JsonElement root, bool lbs)
+    {
+        var list = new List<FsaImpact>();
+        var all = Obj(root, "impacts");
+        if (all.ValueKind != JsonValueKind.Object) return list;
+        foreach (var i in all.EnumerateObject())
+        {
+            string time = Str(i.Value, "time_difference");
+            var m = System.Text.RegularExpressions.Regex.Match(time, @"^([+-]?)(\d+):(\d\d):(\d\d)$");
+            if (!m.Success) continue;
+            double minutes = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture)
+                + int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture) / 60.0;
+            // the level is given as a flight level ("290")
+            list.Add(new FsaImpact(i.Name, (int)Num(i.Value, "initial_fl") * 100, (int)Num(i.Value, "initial_tas"), Str(i.Value, "cost_index"),
+                m.Groups[1].Value == "-" ? -minutes : minutes, Num(i.Value, "burn_difference") * (lbs ? 0.45359237 : 1)));
         }
         return list;
     }

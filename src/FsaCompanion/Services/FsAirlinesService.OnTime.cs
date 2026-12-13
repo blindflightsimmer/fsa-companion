@@ -135,10 +135,11 @@ public sealed partial class FsAirlinesService
         // announcement for all of them
         var said = new List<string>();
         bool asked = false;
+        var sooner = LateAdviceLines();
         if (t.CruiseSummary(now, dist, gs) is { } summary
-            && Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary), DateTime.UtcNow), null))
+            && Acars(FsaAcars.Report("schedule", "Schedule report", SplitSentences(summary).Concat(sooner), DateTime.UtcNow), null))
         {
-            said.Add("schedule report");
+            said.Add(sooner.Count > 0 ? "schedule report with time-saving advice" : "schedule report");
             _scheduleSpokenReal = DateTime.UtcNow;
             int? late = t.LateMinutes(now, dist, gs);
             if (FsaOnTime.AsksForReason(late) && !t.PlanLooksStale && _acars is { DelayAsked: false } log)
@@ -263,9 +264,13 @@ public sealed partial class FsAirlinesService
             var (dist, gs) = OnTimeDistanceAndSpeed(t);
             double? avg = _cruiseSpeeds.Add(DateTime.UtcNow, gs);
             bool may = FsaScheduleSpacing.MayAnnounce(_scheduleSpokenReal, DateTime.UtcNow, S.ScheduleUpdateMinutes);
-            if (avg != null && t.Progress(now, dist, avg, may) is { } update
-                && Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update), DateTime.UtcNow), "schedule update", repeat: true, routine: true))
-                _scheduleSpokenReal = DateTime.UtcNow;
+            if (avg != null && t.Progress(now, dist, avg, may) is { } update)
+            {
+                var sooner = t.SpokenBand > 0 ? LateAdviceLines() : new List<string>();
+                if (Acars(FsaAcars.Report("schedule-update", "Schedule update", SplitSentences(update).Concat(sooner), DateTime.UtcNow),
+                        sooner.Count > 0 ? "schedule update with time-saving advice" : "schedule update", repeat: true, routine: true))
+                    _scheduleSpokenReal = DateTime.UtcNow;
+            }
         }
         SaveOnTime(force: false);
     }
