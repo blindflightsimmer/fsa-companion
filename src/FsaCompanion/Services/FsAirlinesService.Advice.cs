@@ -127,4 +127,31 @@ public sealed partial class FsAirlinesService
             Acars(FsaAcars.Report("wx-ahead", $"Message from dispatch: {what.ToLowerInvariant()} ahead", lines, DateTime.UtcNow), $"message from dispatch, {what.ToLowerInvariant()} ahead in about {minutes:0} minutes", repeat: true);
         }
     }
+
+    /// <summary>Once a minute in cruise: the plan's winds suggest bumps about 20 minutes ahead, with the level that looks
+    /// smoother. Once for each stretch, and not where an official turbulence warning already says it.</summary>
+    private void StepBumpsAhead(SimConnectManager.FsaGuardData f, double toGo)
+    {
+        try
+        {
+            if (_acars is not { } log || AdviceNow() is not { } a) return;
+            var planned = AheadHits(a.plan, f, toGo, null);
+            var known = planned.Select(h => h.Sigmet.Key).ToHashSet();
+            bool Worse(int ft) => AheadHits(a.plan, f, toGo, ft).Any(h => !known.Contains(h.Sigmet.Key));
+            if (a.advice.BumpsAhead(f.Latitude, f.Longitude, f.PressureAltitudeFt, a.spareKg, _acarsNetwork != null, Worse) is not { } b) return;
+            if (b.Minutes > AheadMinutes || b.Fixes.Any(log.BumpsSaid.Contains)) return;
+            log.BumpsSaid.AddRange(b.Fixes);
+            if (planned.Any(h => h.Sigmet.Area && h.Sigmet.Hazard.Contains("TURB", StringComparison.OrdinalIgnoreCase) && FsaSigmets.Inside(h.Sigmet.Coords, b.Lat, b.Lon)))
+            {
+                SaveAcars();
+                return;
+            }
+            var lines = new List<string> { "Hello from dispatch." };
+            lines.AddRange(b.Lines);
+            Log.Info("advice", $"bumps in {b.Minutes:0} minutes, shear {b.Shear:0.0}, {string.Join(" ", b.Fixes)}, level {b.ToFt}");
+            Acars(FsaAcars.Report("bumps", "Message from dispatch: bumpy ride ahead", lines, DateTime.UtcNow),
+                b.Minutes < 3 ? "message from dispatch, the ride may be bumpy from here" : $"message from dispatch, a bumpy ride possible in about {b.Minutes:0} minutes", repeat: true);
+        }
+        catch (Exception ex) { Log.Warn("advice", ex.Message); }
+    }
 }

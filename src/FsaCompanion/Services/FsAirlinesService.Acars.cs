@@ -304,7 +304,7 @@ public sealed partial class FsAirlinesService
 
         StepHold(f, b, dest, toGo);
         if ((DateTime.UtcNow - _acarsStepCheckedUtc).TotalSeconds >= 20) { _acarsStepCheckedUtc = DateTime.UtcNow; StepStepClimb(f, b, dest, toGo); }
-        if ((DateTime.UtcNow - _acarsAheadCheckedUtc).TotalSeconds >= 60) { _acarsAheadCheckedUtc = DateTime.UtcNow; StepTurbulenceAhead(f, toGo); }
+        if ((DateTime.UtcNow - _acarsAheadCheckedUtc).TotalSeconds >= 60) { _acarsAheadCheckedUtc = DateTime.UtcNow; StepTurbulenceAhead(f, toGo); StepBumpsAhead(f, toGo); }
         if ((DateTime.UtcNow - _acarsAdviceCheckedUtc).TotalMinutes >= 5) { _acarsAdviceCheckedUtc = DateTime.UtcNow; StepDispatchAdvice(); }
         if ((DateTime.UtcNow - _acarsFuelCheckedUtc).TotalSeconds >= 10) { _acarsFuelCheckedUtc = DateTime.UtcNow; StepFuelChecks(f, b, dest, toGo); }
         if (!_acarsAtisBusy && (DateTime.UtcNow - _acarsAtisCheckedUtc).TotalSeconds >= 30) { _acarsAtisCheckedUtc = DateTime.UtcNow; _ = WatchAtisAsync(f, b, dest); }

@@ -9,6 +9,10 @@ public sealed record FsaLevelWind(int AltitudeFt, int Dir, int Kts);
 /// the plan (minutes and kilograms; positive is longer or more).</summary>
 public sealed record FsaImpact(string Kind, int InitialFt, int TasKts, string CostIndex, double Minutes, double BurnKg);
 
+/// <summary>A stretch of cruise where the plan's winds suggest bumps: minutes until it, its waypoints, where it starts,
+/// the fastest change of wind with height (knots per 1,000 feet), the level advised (0 for none) and the words.</summary>
+public sealed record FsaBumps(double Minutes, List<string> Fixes, double Lat, double Lon, double Shear, int ToFt, List<string> Lines);
+
 /// <summary>One thing the pilot could do to arrive sooner: the words, the minutes saved and the extra fuel (kg, negative
 /// when it saves fuel as well). <see cref="ToFt"/> is its level, 0 for one that is not a level.</summary>
 public sealed record FsaTimeSaver(string Text, double SavesMinutes, double ExtraKg, int ToFt, bool Stay)
@@ -113,14 +117,32 @@ public sealed class FsaLevelAdvice
     /// <summary>The wind along the track at a height, knots: positive helps.</summary>
     private static (double along, double across) Wind(Leg l, int ft)
     {
-        var w = l.Winds;
-        int i = 0;
-        while (i < w.Count - 2 && w[i + 1].AltitudeFt < ft) i++;
-        var (dir, kts) = FsaRouteWinds.Interpolate(FsaRouteWinds.PressureHpa(w[i].AltitudeFt), w[i].Dir, w[i].Kts,
-            FsaRouteWinds.PressureHpa(w[i + 1].AltitudeFt), w[i + 1].Dir, w[i + 1].Kts, FsaRouteWinds.PressureHpa(ft));
+        var (dir, kts) = WindAt(l, ft);
         double a = (dir - l.Track) * Rad;
         return (-kts * Math.Cos(a), kts * Math.Sin(a));
     }
+
+    private static (double dir, double kts) WindAt(Leg l, int ft)
+    {
+        var w = l.Winds;
+        int i = 0;
+        while (i < w.Count - 2 && w[i + 1].AltitudeFt < ft) i++;
+        return FsaRouteWinds.Interpolate(FsaRouteWinds.PressureHpa(w[i].AltitudeFt), w[i].Dir, w[i].Kts,
+            FsaRouteWinds.PressureHpa(w[i + 1].AltitudeFt), w[i + 1].Dir, w[i + 1].Kts, FsaRouteWinds.PressureHpa(ft));
+    }
+
+    /// <summary>How fast the wind changes with height, knots per 1,000 feet, from 2,000 feet below to 2,000 above: the
+    /// same figure as SimBrief's own "shear" for the plan's level (within about 1 over LEMD-GCLP, 2026-12-13), and for
+    /// any other level too.</summary>
+    private static double Shear(Leg l, int ft)
+    {
+        var (d1, k1) = WindAt(l, ft - 2000);
+        var (d2, k2) = WindAt(l, ft + 2000);
+        return Math.Sqrt(Math.Max(0, k1 * k1 + k2 * k2 - 2 * k1 * k2 * Math.Cos((d1 - d2) * Rad))) / 4;
+    }
+
+    private static double Shear(IReadOnlyCollection<Leg> legs, Func<Leg, int> level) =>
+        legs.Sum(l => Shear(l, level(l)) * l.Nm) / Math.Max(1, legs.Sum(l => l.Nm));
 
     private double Minutes(Leg l, int ft)
     {
@@ -201,7 +223,7 @@ public sealed class FsaLevelAdvice
             string what = ft == now ? $"stay at {FsaStepClimb.Level(ft)}" : $"{(ft > now ? "climb" : "descend")} to {FsaStepClimb.Level(ft)}";
             string why = Math.Abs(there - planned) >= 5
                 ? $" Average wind there: {WindWords(there)}. On your plan's levels: {WindWords(planned)}." : "";
-            return new FsaTimeSaver($"{what} for the rest of the cruise. It {Cost(-minutes, kg)}.{why}{(ft > now ? " Only if the aircraft is light enough to climb." : "")}", -minutes, kg, ft, ft == now);
+            return new FsaTimeSaver($"{what} for the rest of the cruise. It {Cost(-minutes, kg)}.{why}{(ft > now ? " Only if the aircraft is light enough to climb." : "")}{Ride(legs, ft)}", -minutes, kg, ft, ft == now);
         }
 
         var stay = legs.Any(l => Math.Abs(l.PlanFt - now) >= 1000) ? Level(now) : null;
@@ -222,6 +244,14 @@ public sealed class FsaLevelAdvice
 
         if (Direct(lat, lon, legs) is { } direct) list.Add(direct);
         return list.OrderByDescending(o => o.SavesMinutes).ToList();
+    }
+
+    /// <summary>A word about the ride at another level, only where the forecast winds say it differs clearly.</summary>
+    private static string Ride(List<Leg> legs, int ft)
+    {
+        double there = Shear(legs, _ => ft), planned = Shear(legs, l => l.PlanFt);
+        return there >= BumpyShear && there >= planned * 1.3 ? " The ride may be bumpier there."
+            : planned >= BumpyShear && there <= planned * SmootherShare ? " It may be a smoother ride as well." : "";
     }
 
     private FsaTimeSaver? Direct(double lat, double lon, List<Leg> legs)
@@ -352,9 +382,100 @@ public sealed class FsaLevelAdvice
             else
                 l.Add((ice ? "Dispatch advises: anti-ice on before it. " : "Dispatch advises: seat belt signs on before it, and stay level if the ride is fine. ") +
                       $"If it gets bad, {level} is clear of it: {Costs(best)} for that stretch.");
-            if (withAtc && change != 0) l.Add("Ask ATC for the level in good time.");
         }
+        bool asks = found.Count > 0 && found.All(x => x.ft != now);
+        // a warning too deep to get clear of: the level inside it where the winds look kinder
+        if (!ice && found.All(x => Math.Abs(x.ft - now) > EasyChangeFt) && Smoother(inside, now, x => Math.Abs(x.PlanFt - now) >= 1000 ? x.PlanFt : now, spareKg, null) is { } kinder)
+        {
+            l.Add($"Inside the area, {FsaStepClimb.Level(kinder.ft)} looks smoother than {(kinder.planned == kinder.ft ? "the rest" : "your plan's level")}: the wind changes less with height there. {Capital(Costs((kinder.ft, kinder.minutes, kinder.kg)))} for that stretch.");
+            asks |= kinder.ft != now;
+        }
+        if (withAtc && asks) l.Add("Ask ATC for the level in good time.");
         l.Add(there);
         return l;
+
+        string Capital(string s) => char.ToUpperInvariant(s[0]) + s[1..];
+    }
+
+    // ---------------- bumps the winds suggest ----------------
+
+    /// <summary>The wind changing this fast with height (knots per 1,000 feet) often means a bumpy ride, and this fast a
+    /// rough one. Rules of thumb, not a turbulence forecast. In a week of December winds (2026-12-13) the first was met at
+    /// flight level 320 at 5 percent of points over Europe, 11 over the North Atlantic and 20 over the United States; the
+    /// second at 1, 5 and 9.</summary>
+    public const double BumpyShear = 6, RoughShear = 9;
+    /// <summary>A level is called smoother only when its shear is under <see cref="BumpyShear"/> and no more than this
+    /// share of the other's.</summary>
+    public const double SmootherShare = 0.7;
+    private const double StretchNm = 40, StretchGapNm = 40;
+    /// <summary>A shorter stretch than this is not worth changing level for (minutes).</summary>
+    private const double LevelChangeMinutes = 15;
+
+    /// <summary>The nearest level within <see cref="EasyChangeFt"/> where the winds over these legs change clearly less
+    /// with height, the fuel allows it and no other weather is in the way; null when there is none.</summary>
+    private (int ft, int planned, double minutes, double kg, double shear)? Smoother(List<Leg> legs, int now, Func<Leg, int> level, double spareKg, Func<int, bool>? badWeather)
+    {
+        double here = Shear(legs, level);
+        if (here < BumpyShear) return null;
+        for (int step = 0; step <= EasyChangeFt; step += 2000)
+            foreach (int ft in step == 0 ? new[] { now } : new[] { now - step, now + step })
+            {
+                if (ft < LowestFt || ft > Math.Min(HighestFt, 41000) || legs.All(l => level(l) == ft) || badWeather?.Invoke(ft) == true) continue;
+                double there = Shear(legs, _ => ft);
+                if (there >= BumpyShear || there > here * SmootherShare) continue;
+                var (minutes, kg) = Against(legs, ft);
+                if (kg <= spareKg) return (ft, level(legs[0]), minutes, kg, there);
+            }
+        return null;
+    }
+
+    /// <summary>
+    /// The next stretch of cruise where the forecast wind changes so fast with height that bumps are likely, with
+    /// dispatch's advice; null when there is none. At the plan's levels, or at the aircraft's own when it is not at the
+    /// plan's here. <c>Minutes</c> is how far ahead it starts (0 when in it) and <c>Fixes</c> the waypoints it covers.
+    /// </summary>
+    public FsaBumps? BumpsAhead(double lat, double lon, double altitudeFt, double spareKg, bool withAtc, Func<int, bool>? badWeather = null)
+    {
+        var legs = Ahead(lat, lon);
+        if (legs.Count == 0) return null;
+        int now = Round(altitudeFt);
+        bool offPlan = Math.Abs(legs[0].PlanFt - altitudeFt) >= 1000;
+        int Level(Leg l) => offPlan ? now : l.PlanFt;
+        bool Bumpy(Leg l) => Shear(l, Level(l)) >= BumpyShear;
+        for (int i = 0; i < legs.Count; i++)
+        {
+            if (!Bumpy(legs[i])) continue;
+            int end = i;
+            double gap = 0;
+            for (int k = i + 1; k < legs.Count && gap < StretchGapNm; k++)
+                if (Bumpy(legs[k])) { end = k; gap = 0; } else gap += legs[k].Nm;
+            var part = legs.GetRange(i, end - i + 1);
+            if (part.Sum(l => l.Nm) < StretchNm) { i = end; continue; }
+
+            double before = legs.Take(i).Sum(l => Minutes(l, Level(l))), worst = part.Max(l => Shear(l, Level(l)));
+            var fixes = part.Select(l => _plan.Navlog[l.Fix].Ident).Distinct().ToList();
+            bool toDescent = end == legs.Count - 1;
+            double lasts = part.Sum(l => Minutes(l, Level(l)));
+            string from = before < 3 ? "from about now" : $"in about {Math.Max(5, Math.Round(before / 5) * 5):0} minutes, near {fixes[0]}";
+            string until = toDescent ? "until your descent" : fixes.Count == 1 ? "for a short time" : $"until near {fixes[^1]}";
+            var lines = new List<string>
+            {
+                $"The ride may get {(worst >= RoughShear ? "rough" : "bumpy")} {from}, {until}. That is about {Span(lasts)}.",
+                $"The wind in your plan changes quickly with height there, by up to {worst:0} knots per 1,000 feet, which often means turbulence. This is an estimate, not an official warning.",
+            };
+            var kinder = lasts < LevelChangeMinutes ? null : Smoother(part, now, Level, spareKg, badWeather);
+            if (kinder is { } s)
+            {
+                string does = s.ft == now ? "stay at" : s.ft > now ? "climb to" : "descend to";
+                lines.Add($"Dispatch advises: {does} {FsaStepClimb.Level(s.ft)}{(s.ft == now ? " until you are past it" : before < 3 ? "" : " before it")}, which looks smoother, at about {s.shear:0} knots per 1,000 feet. " +
+                          $"Compared with your plan: {(Math.Abs(s.minutes) < 1 ? "about the same time" : $"about {Span(Math.Abs(s.minutes))} {(s.minutes > 0 ? "longer" : "quicker")}")}, " +
+                          $"{(Math.Abs(s.kg) < SameFuelKg ? "about the same fuel" : $"about {Fuel(Math.Abs(s.kg))} {(s.kg > 0 ? "more" : "less")} fuel")}." +
+                          (s.ft > now ? " Only if the aircraft is light enough to climb." : ""));
+                if (withAtc && s.ft != now) lines.Add("Ask ATC for the level in good time.");
+            }
+            else lines.Add($"Dispatch advises: seat belt signs on{(before < 3 ? "" : " before it")}. " + (lasts < LevelChangeMinutes ? "It is too short to be worth another level." : "No level close by looks clearly smoother."));
+            return new FsaBumps(before, fixes, part[0].Lat, part[0].Lon, worst, kinder?.ft ?? 0, lines);
+        }
+        return null;
     }
 }

@@ -135,6 +135,47 @@ public class FsaLevelAdviceTests
         Assert.Equal(0, check.SpareKg(min - 100, toGo));
     }
 
+    [Fact]
+    public void Winds_that_change_fast_with_height_are_told_as_a_bumpy_ride_with_a_smoother_level()
+    {
+        // SimBrief's own shear for the plan: 1 to 3 as far as IBALU, then 7 to 12 to the descent
+        var b = Advice().BumpsAhead(Lat, Lon, 31001, 800, withAtc: true)!;
+        Assert.InRange(b.Minutes, 20, 50);
+        Assert.Equal("ERMED", b.Fixes[0]);
+        Assert.InRange(b.Shear, 11, 13);   // SimBrief says 12 at VEDOD
+        Assert.Equal(29000, b.ToFt);
+        Assert.StartsWith("The ride may get rough in about", b.Lines[0]);
+        Assert.Contains("until your descent", b.Lines[0]);
+        Assert.Contains("not an official warning", b.Lines[1]);
+        Assert.StartsWith("Dispatch advises: descend to flight level 290 before it", b.Lines[2]);
+        Assert.Equal("Ask ATC for the level in good time.", b.Lines[3]);
+    }
+
+    [Fact]
+    public void A_bumpy_ride_offers_no_level_into_worse_weather_or_for_a_short_stretch_and_none_is_told_on_calm_winds()
+    {
+        var a = Advice();
+        var b = a.BumpsAhead(Lat, Lon, 31001, 800, true, _ => true)!;
+        Assert.Equal(0, b.ToFt);
+        Assert.Contains("No level close by looks clearly smoother", b.Lines[^1]);
+        // already down at 290, where the wind changes less: nothing to say there
+        Assert.True(a.BumpsAhead(33.73, -9.47, 29000, 800, true) is not { } low || low.Shear < b.Shear);
+        // the last quarter of an hour before the descent: signs, not a new level
+        var lzr = Plan().Navlog.Single(f => f.Ident == "LZR");
+        Assert.Contains("too short to be worth another level", a.BumpsAhead(lzr.Lat, lzr.Lon, 33000, 800, false)!.Lines[^1]);
+        var p = Plan();
+        var calm = p with { Navlog = p.Navlog.Select(f => f with { Winds = f.Winds.Select(w => w with { Dir = 250, Kts = 30 }).ToList() }).ToList() };
+        Assert.Null(Advice(calm).BumpsAhead(Lat, Lon, 31001, 800, false));
+    }
+
+    [Fact]
+    public void A_warning_too_deep_to_leave_names_the_level_inside_it_that_looks_smoother()
+    {
+        var lines = Advice().AvoidLines(Canaries(27000, 40000), Lat, Lon, 31001, 800, withAtc: true);
+        Assert.Contains(lines, x => x.StartsWith("Inside the area, flight level 290 looks smoother"));
+        Assert.Contains("It may be a smoother ride as well.", Advice().Savers(Lat, Lon, 31001, 800).Single(s => s.ToFt == 29000).Text);
+    }
+
     private const string Ofp = """
 {
 "fetch": {"status":"Success"},

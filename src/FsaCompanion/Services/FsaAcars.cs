@@ -63,6 +63,8 @@ public sealed class FsaAcarsLog
     /// <summary>The turbulence and icing warnings told again shortly before reaching them, by key and by
     /// <see cref="FsaSigmets.Warned"/>.</summary>
     public List<string> SigmetReminded { get; set; } = new();
+    /// <summary>The waypoints of the stretches already told to be bumpy from the plan's winds.</summary>
+    public List<string> BumpsSaid { get; set; } = new();
     /// <summary>What dispatch last recommended to a late flight (<see cref="FsaTimeSaver.Key"/>, "none" for no change)
     /// and when.</summary>
     public string? LateAdvice { get; set; }

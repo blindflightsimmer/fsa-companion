@@ -2,6 +2,13 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.44.0 - 13 December 2026
+- New: dispatch warns of a bumpy ride even when there is no official warning. Wind that changes quickly with height often means turbulence, and your SimBrief plan has the wind at several heights over every waypoint. About 20 minutes before a stretch where it changes by 6 knots or more per 1,000 feet, a message from dispatch says where it starts and ends, how long it lasts, and which level looks smoother, with the time and fuel compared with your plan. For example: "Dispatch advises: descend to flight level 290 before it, which looks smoother, at about 4 knots per 1,000 feet."
+- From 9 knots per 1,000 feet it says the ride may get rough. When no level within 4,000 feet looks clearly smoother, or the stretch is under 15 minutes, dispatch advises the seat belt signs.
+- It is told once for each stretch, and not where an official turbulence warning already covers where it starts. It is an estimate from your plan's winds, not a turbulence forecast.
+- When an official turbulence warning is too deep to get clear of, dispatch names the level inside it that looks smoother, if there is one.
+- The time-saving advice says when another level may be smoother or bumpier than your plan's.
+
 ## 1.43.0 - 13 December 2026
 - New: advice from dispatch when you are running late in cruise. From 10 minutes late, the schedule report and the schedule updates say what dispatch advises, first, and then the other choices: staying at your level instead of a planned climb, another level, a higher speed or a direct routing, each with about how many minutes it saves and what it does to your fuel. For example: "Dispatch advises: stay at flight level 310 for the rest of the cruise. It saves about 4 minutes, for about the same fuel."
 - Up to 15 minutes late still counts as on time, so dispatch advises the choice that gets you back within that for the least fuel. When you are already within it, it says no change is needed.
