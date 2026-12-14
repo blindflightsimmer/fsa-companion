@@ -23,9 +23,8 @@ public class LiveFlightsLiveProbe(ITestOutputHelper output)
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("FSACompanion");
         var flights = FsaLiveFlights.ParseMap(await http.GetStringAsync(FsaLiveFlights.MapUrl(va)))!;
-        string table = await http.GetStringAsync(FsaLiveFlights.TableUrl(va));
-        var merged = FsaLiveFlights.WithTable(flights, FsaLiveFlights.ParseTable(table));
-        var booked = FsaLiveFlights.ParseBooked(table, va) ?? new();
+        var merged = FsaLiveFlights.WithPhases(flights, FsaLiveFlights.ParsePhases(await http.GetStringAsync(FsaLiveFlights.PhasesUrl)));
+        var booked = new List<FsaBookedLive>();   // (BookedPilotsLiveProbe prints these: they need the sign-in)
         var db = NavDatabase.Find(null);
         var world = WorldPlaces.Default!;
         var placed = merged.Select(f => FsaLiveFlights.Place(f,

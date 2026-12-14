@@ -12,10 +12,13 @@ public sealed record FsaTransaction(DateTime WhenUtc, string Fleet, string Use, 
 /// newest first, "continue" adds first=30, 60…). Measured 2026-11-28: its times are UTC (the 00:10 Nov 23 flight
 /// revenue is the report stamped 00:10 UTC), amounts use a full stop for thousands ("1.222.250v$"), and this week's
 /// "Flight revenue" rows add up to exactly the flight reports' income (64,893,900 v$ both). Probably a manager's
-/// page: a pilot who cannot open it gets no bank section.
+/// page: a pilot who cannot open it is told so in the bank section.
 /// </summary>
 public sealed partial class FsaWebsite
 {
+    /// <summary>The page opened but has no transactions: FS Airlines does not show this pilot the finances.</summary>
+    public const string FinancesClosed = "FS Airlines does not show the airline's finances to your account. Your rank in the airline may not allow it; a manager can check";
+
     /// <summary>Every transaction back to <paramref name="sinceUtc"/>, or null when the page cannot be read (or
     /// this pilot may not see the airline's finances).</summary>
     public async Task<(List<FsaTransaction>? transactions, string? error)> GetTransactionsAsync(int vaId, int pilotId, DateTime sinceUtc, Func<Task<bool>> signIn)
@@ -28,7 +31,7 @@ public sealed partial class FsaWebsite
             var (html, error) = await GetPageAsync(vaId, pilotId, query, signIn).ConfigureAwait(false);
             if (html == null) return (null, error);
             var (rows, more) = FsaBankParser.ParsePage(html);
-            if (page == 0 && rows == null) return (null, "The airline's finances are not open to your account");
+            if (page == 0 && rows == null) return (null, IsCrewCentrePage(html) ? FinancesClosed : NotCrewCentre);
             if (rows == null || rows.Count == 0) break;
             foreach (var r in rows)
             {

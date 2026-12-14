@@ -5,7 +5,7 @@ using Xunit.Abstractions;
 
 namespace FsaCompanion.Tests;
 
-/// <summary>Manual, read-only: FSA_LIVE=1 reads the Flight Monitor's hangar list, the airline page's pilot list, the
+/// <summary>Manual, read-only: FSA_LIVE=1 reads the airline page's pilot list, the
 /// "Flight booked" pilots' profiles and the aircraft export (website pages with the saved sign-in, no API call) and
 /// prints the hangar lines as the Live flights tab would show them, with how long it took.</summary>
 public class BookedPilotsLiveProbe(ITestOutputHelper output)
@@ -23,9 +23,6 @@ public class BookedPilotsLiveProbe(ITestOutputHelper output)
         int me = int.Parse(Environment.GetEnvironmentVariable("FSA_PILOT_ID") ?? "107385");
         int va = FsaDefaults.VaId;
         var sw = Stopwatch.StartNew();
-        using var http = new HttpClient();
-        var rows = FsaLiveFlights.ParseBooked(await http.GetStringAsync(FsaLiveFlights.TableUrl(va)), va)!;
-        output.WriteLine($"hangar rows: {rows.Count} ({sw.ElapsedMilliseconds} ms)");
         string airlinePage = (await web.GetAirlinePageAsync(va, me, signIn)).html ?? "";
         var pilots = FsaBookedPilots.ParsePilotList(airlinePage)!;
         output.WriteLine($"unread messages in the menu: {FsaMessages.UnreadCount(airlinePage)?.ToString() ?? "no menu"}");
@@ -34,6 +31,8 @@ public class BookedPilotsLiveProbe(ITestOutputHelper output)
             FsaBookedPilots.ParseProfileBooking(p.PilotId, (await web.GetProfilePageAsync(va, p.PilotId, signIn)).html)));
         foreach (var b in profiles) output.WriteLine($"  profile: {b}");
         output.WriteLine($"profiles read ({sw.ElapsedMilliseconds} ms)");
+        var rows = FsaBookedPilots.Rows(profiles.OfType<FsaProfileBooking>());
+        output.WriteLine($"hangar rows: {rows.Count}");
         var (fleet, error) = await web.GetAircraftCsvAsync(va, signIn);
         output.WriteLine($"fleet: {fleet?.Count.ToString() ?? error} ({sw.ElapsedMilliseconds} ms)");
         var by = FsaBookedPilots.Match(rows, profiles.OfType<FsaProfileBooking>().ToList(), pilots.ToDictionary(p => p.PilotId, p => p.Name), fleet, me);

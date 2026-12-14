@@ -16,46 +16,10 @@ public class FsaLiveFlightsTests
             var map = new google.maps.Map(document.getElementById('map'), {});
         """;
 
-    private const string TablePage = """
-        <table class="table_trans_sm">
-            <tr>
-                <th>&nbsp;
-                <th><h3>Flight</h3></th>
-            <th><h3>From</h3></th>
-            <th><h3>To</h3></th>
-            <th><h3>Dep</h3></th>
-            <th><h3>Arr</h3></th>
-            <th><h3>Status</h3></th>
-            </tr>
-            <tr>
-                <td><img src="/crewcenter/pics/valogos/56177_s.jpg" border="0" width="100" height="22">
-                <td>RUS0215                                <td>Osaka                                <td>Osaka                                <td>0930                                <td>1020                                <td><font color="green">Descent</font>
-            </tr>
-            <tr>
-                <td><img src="/crewcenter/pics/valogos/0_s.jpg" border="0" width="100" height="22">
-                <td>BVI3480                                <td>Boston                                <td>Hong Kong                                <td>0045                                <td>1630                                <td><font color="green">Cruise</font>
-            </tr>
-        </table>
-        <table class="table_trans_sm">
-            <tr>
-                <th>&nbsp;
-                <th><h3>Flight</h3></th>
-            <th><h3>From</h3></th>
-            <th><h3>To</h3></th>
-            <th><h3>Dep</h3></th>
-            <th><h3>Arr</h3></th>
-            <!--<th><h3>Status</h3></th>-->
-            </tr>
-            <tr>
-                <td><a href='index.php?status=va&va=47011'><img src="/crewcenter/pics/valogos/0_s.jpg" border="0" width="100" height="22"></a>                                <td>BVI0805                                <td>Memphis                                <td>Toronto                                <td>0930                                <td>1020                                <!--<td><span>In Hangar</span>-->
-            </tr>
-            <tr>
-                <td><a href='index.php?status=va&va=470110'><img src="/crewcenter/pics/valogos/1_s.jpg" border="0" width="100" height="22"></a>                                <td>XYZ1                                <td>Paris                                <td>Nice                                <td>1000                                <td>1100                                <!--<td><span>In Hangar</span>-->
-            </tr>
-            <tr>
-                <td><a href='index.php?status=va&va=7661'><img src="/crewcenter/pics/valogos/7661_s.jpg" border="0" width="100" height="22"></a>                                <td>SXM10NY                                <td>New York                                <td>Memphis                                <td>1300                                <td>1500                                <!--<td><span>In Hangar</span>-->
-            </tr>
-        </table>
+    /// <summary>The new website's Flightradar feed, shaped as captured 2026-12-14 (names changed).</summary>
+    private const string Feed = """
+        {"flights":[{"aircraft":"Airbus A350-900","arrCity":"Hong Kong","arrIcao":"VHHH","arrLat":22.3089,"arrLon":113.915,"currentLat":53.02,"currentLon":104.2,"depCity":"Boston","depIcao":"KBOS","depLat":42.36,"depLon":-71.0,"depTime":0,"flightState":"Cruise","id":5842279,"pilot":"Robin Kipp","pilotId":107419,"ts":1796195420,"vaCode":"BVI","vaId":47011,"vaName":"BVI virtual"},
+        {"aircraft":"Boeing 777-300ER","arrCity":"Tokyo","arrIcao":"RJTT","depCity":"Dallas-Ft Worth","depIcao":"KDFW","depTime":0,"flightState":"Taxi","id":5860346,"pilot":"Gus Pacleb","pilotId":10328,"vaCode":"BVI","vaId":47011,"vaName":"BVI virtual"}],"total":2}
         """;
 
     private const string AirlinePage = """
@@ -76,9 +40,12 @@ public class FsaLiveFlightsTests
     private static readonly Airport Hkg = new("VHHH", "Hong Kong Intl", "", "", 22.3089, 113.915, 28, 0);
     private static readonly Airport Bos = new("KBOS", "Logan Intl", "", "", 42.3643, -71.0052, 20, 0);
 
+    private static (string dep, string arr)? Schedule(string number, string dep, string arr) =>
+        (number, dep, arr) == ("BVI3480", "KBOS", "VHHH") ? ("0045", "1630") : null;
+
     private static FsaLiveFlights.Placed RobinPlaced()
     {
-        var f = FsaLiveFlights.WithTable(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParseTable(TablePage))[0];
+        var f = FsaLiveFlights.WithPhases(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParsePhases(Feed), Schedule)[0];
         return FsaLiveFlights.Place(f, (lat, lon) => FsaLiveFlights.WhereFromAirports(lat, lon, (a, o, r) => r >= 80 ? Irkutsk : null),
             (lat, lon) => lat > 40 ? Bos : Hkg);
     }
@@ -105,41 +72,54 @@ public class FsaLiveFlightsTests
     }
 
     [Fact]
-    public void The_table_adds_the_phase_and_times_by_number_and_both_cities()
+    public void The_feed_adds_the_phase_by_pilot_and_both_cities()
     {
-        var merged = FsaLiveFlights.WithTable(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParseTable(TablePage));
-        Assert.Equal(("Cruise", "0045", "1630"), (merged[0].Phase, merged[0].DepTime, merged[0].ArrTime));
-        Assert.Null(merged[1].Phase);   // the CHARTER is not in the table: no phase is borrowed from another flight
+        var merged = FsaLiveFlights.WithPhases(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParsePhases(Feed));
+        Assert.Equal("Cruise", merged[0].Phase);
+        Assert.Null(merged[1].Phase);   // the same pilot on another route: no phase is borrowed from another flight
+    }
+
+    [Fact]
+    public void The_times_come_from_the_schedule_by_number_and_both_airports()
+    {
+        var f = FsaLiveFlights.WithPhases(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParsePhases(Feed), Schedule);
+        Assert.Equal(("0045", "1630"), (f[0].DepTime, f[0].ArrTime));
+        Assert.Null(f[1].DepTime);
+    }
+
+    [Fact]
+    public void Two_feed_flights_alike_give_no_phase()
+    {
+        var one = new FsaLivePhase("Robin Kipp", "Boston", "Hong Kong", "Cruise");
+        Assert.Null(FsaLiveFlights.WithPhases(FsaLiveFlights.ParseMap(MapPage)!, new[] { one, one with { Phase = "Taxi" } })[0].Phase);
+    }
+
+    [Fact]
+    public void An_answer_that_is_not_the_feed_is_null_not_empty()
+    {
+        Assert.Null(FsaLiveFlights.ParsePhases("<html>Flightradar</html>"));
+        Assert.Null(FsaLiveFlights.ParsePhases("{\"error\":\"unavailable\"}"));
+        Assert.Null(FsaLiveFlights.ParsePhases(""));
+        Assert.Empty(FsaLiveFlights.ParsePhases("{\"flights\":[],\"total\":0}")!);
     }
 
     [Fact]
     public void The_pilots_own_flight_takes_the_phase_their_client_reports_now()
     {
-        // the website's table still said Taxi in the climb (BVI0948, 2026-11-29): the client's log is the live answer
-        var stale = FsaLiveFlights.WithTable(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParseTable(TablePage));
+        // the website still said Taxi in the climb (BVI0948, 2026-11-29): the client's log is the live answer
+        var stale = FsaLiveFlights.WithPhases(FsaLiveFlights.ParseMap(MapPage)!, FsaLiveFlights.ParsePhases(Feed));
         var mine = stale[0];
         var merged = FsaLiveFlights.WithOwnPhase(stale, mine.Pilot, null, "Climb");
         Assert.Equal("Climb", merged[0].Phase);
         Assert.Equal(stale[1].Phase, merged[1].Phase);   // nobody else's phase is touched
-        Assert.Equal("Cruise", FsaLiveFlights.WithOwnPhase(stale, mine.Pilot, null, null)[0].Phase);   // no live phase: the table's
+        Assert.Equal("Cruise", FsaLiveFlights.WithOwnPhase(stale, mine.Pilot, null, null)[0].Phase);   // no live phase: the website's
         Assert.Equal("Cruise", FsaLiveFlights.WithOwnPhase(stale, "Someone Else", null, "Climb")[0].Phase);   // not mine
     }
 
     [Fact]
-    public void Booked_flights_are_only_the_airlines_own_and_not_a_longer_id_that_starts_the_same()
-    {
-        var booked = FsaLiveFlights.ParseBooked(TablePage, 47011)!;
-        var b = Assert.Single(booked);
-        Assert.Equal(("BVI0805", "Memphis", "Toronto", "0930"), (b.Number, b.From, b.To, b.DepTime));
-    }
-
-    [Fact]
-    public void A_booked_flight_is_in_the_hangar_and_names_no_pilot()
-    {
-        // who booked it is not on the page, and a pilot who is merely at the airport did not book it (Gus at Memphis)
+    public void A_booked_flight_is_in_the_hangar_and_names_no_pilot_when_nobody_can_be_told() =>
         Assert.Equal("BVI0805, Memphis to Toronto, scheduled 09:30 UTC, in the hangar (not started yet)",
-            FsaLiveFlights.BookedLine(FsaLiveFlights.ParseBooked(TablePage, 47011)![0]));
-    }
+            FsaLiveFlights.BookedLine(new FsaBookedLive("BVI0805", "Memphis", "Toronto", "0930", "")));
 
     [Fact]
     public void The_last_flights_read_with_airport_names()

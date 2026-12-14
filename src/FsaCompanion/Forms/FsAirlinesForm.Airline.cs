@@ -182,15 +182,20 @@ public sealed partial class FsAirlinesForm
     }
 
     /// <summary>The bank's net change over the period: gained or lost, money in and out, and each kind of spending
-    /// and income. A pilot whose account cannot open the airline's finances does not see the section at all.</summary>
+    /// and income. When it cannot be read the section says why: it used to disappear, and a pilot could not tell a page
+    /// closed to them from one that failed.</summary>
     private async Task LoadBankAsync(DateTime from, DateTime to, string periodName, bool refresh)
     {
         if (!_svc.HasLogin) { _bankHeading.Visible = _bankList.Visible = false; return; }
         var (tx, error) = await _svc.BankAsync(from, refresh);
         if (IsDisposed) return;
-        bool shown = tx != null;
-        _bankHeading.Visible = _bankList.Visible = shown;
-        if (!shown) { FsaCompanion.Infrastructure.Log.Info("fsairlines", $"bank not shown: {error}"); return; }
-        _bankList.SetLines(FsaBankParser.Summary(tx!, from, to, "The airline", periodName));
+        _bankHeading.Visible = _bankList.Visible = true;
+        if (tx == null)
+        {
+            FsaCompanion.Infrastructure.Log.Info("fsairlines", $"bank not read: {error}");
+            _bankList.SetLines(new[] { (error ?? "The bank could not be read") + "." });
+            return;
+        }
+        _bankList.SetLines(FsaBankParser.Summary(tx, from, to, "The airline", periodName));
     }
 }

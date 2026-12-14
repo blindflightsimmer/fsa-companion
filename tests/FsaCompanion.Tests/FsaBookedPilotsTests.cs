@@ -6,14 +6,14 @@ namespace FsaCompanion.Tests;
 /// exactly as captured from the website on 2026-12-03, names changed), and the matching.</summary>
 public class FsaBookedPilotsTests
 {
-    private const string PilotTable =
+    internal const string PilotTable =
         "<table class='table_filled_sm' id=\"tablePilots\"><tr><th >Pilot ID</th><th >Name</th><th >VA Rank</th><th >Location</th><th >Last Active</th><th ></th><th ></th><th ></th></tr>" +
         "<tr><td  >BVI101</td><td  >Ann Example</td><td  >CEO</td><td  >Kastrup</td><td  >Dec 03, 08:34</td><td title='Flight booked PLATINUM Account' width='1'  ><nobr><i class='fa fa-circle red'  title = 'Flight booked' ></i><i class='fa Fa-Star-O'  title = 'platinum' ></i></nobr></td><td  ><a href='index.php?status=profile&status2=logged&va=47011&p=107385'><i class='fa fa-info-circle'  title = 'info' ></i></a></td><td  ><a title='send message' href='index.php?status=msg_send&p=107385&status2=logged&va=47011&id=107385'><i class='fa fa-envelope-o'  title = 'pm' ></i></a></td></tr>" +
         "<tr><td  >BVI106</td><td  >bob sample</td><td  >Manager</td><td  >Douala</td><td  >Dec 03, 07:10</td><td title='Flight booked' width='1'  ><nobr><i class='fa fa-circle red'  title = 'Flight booked' ></i></nobr></td><td  ><a href='index.php?status=profile&status2=logged&va=47011&p=107418'><i class='fa fa-info-circle'  title = 'info' ></i></a></td><td  ><a title='send message' href='index.php?status=msg_send&p=107385&status2=logged&va=47011&id=107418'><i class='fa fa-envelope-o'  title = 'pm' ></i></a></td></tr>" +
         "<tr><td  >BVI107</td><td  >Cara Test</td><td  >Manager</td><td  >Ibiza</td><td  >Dec 02, 22:25</td><td title='Hanging around GOLD Account' width='1'  ><nobr><i class='fa fa-circle green'  title = 'Hanging around' ></i><i class='fa Fa-Star orange'  title = 'gold' ></i></nobr></td><td  ><a href='index.php?status=profile&status2=logged&va=47011&p=107419'><i class='fa fa-info-circle'  title = 'info' ></i></a></td><td  ></td></tr>" +
         "</table>";
 
-    private const string Profile =
+    internal const string Profile =
         "<tr>\n            <td>Location</td>\n            <td><a href='index.php?status=db_apt_info&apt=FKKD&status2=logged&va=47011&p=107418'>Douala<br>Douala/FKKD</a></td>\n        </tr>\n" +
         "<p align='right'>\n<i align='right'>Settings:</i> UTC | lbs | en</p>\n<h3>Booked flight</h3>\n<table class=\"flightpass\">\n<tr>\n<td>\n<td colspan=\"2\">\n<td>\n<td width=\"100\">\n<span>In Hangar</span>\n<td>\n</tr>\n" +
         "<tr>\n<td width=\"90\">CHARTER<td width=\"65\">02Dec<td width=\"75\">19.04<td width=\"70\">B752<td colspan=\"2\">BVI virtual</tr>\n<tr>\n<td colspan=\"2\">Douala<td colspan=\"2\">Entebbe</tr>\n<tr>\n<td>&nbsp;</tr>\n</table>\n" +
@@ -37,7 +37,16 @@ public class FsaBookedPilotsTests
     public void Profile_gives_the_booked_flight_and_the_pilots_airport()
     {
         var b = FsaBookedPilots.ParseProfileBooking(107418, Profile)!;
-        Assert.Equal(new FsaProfileBooking(107418, "CHARTER", "B752", "Douala", "Entebbe", "FKKD"), b);
+        Assert.Equal(new FsaProfileBooking(107418, "CHARTER", "B752", "Douala", "Entebbe", "FKKD") { DepTime = "1904" }, b);
+    }
+
+    [Fact]
+    public void The_hangar_list_is_the_bookings_by_departure_time()
+    {
+        var rows = FsaBookedPilots.Rows(new[] { FsaBookedPilots.ParseProfileBooking(107418, Profile)!,
+            new FsaProfileBooking(1, "BVI2872", "B752", "Copenhagen", "Vienna", "EKCH") { DepTime = "0930" } });
+        Assert.Equal(new[] { "BVI2872", "CHARTER" }, rows.Select(r => r.Number));
+        Assert.Equal("CHARTER, Douala to Entebbe, scheduled 19:04 UTC, in the hangar (not started yet)", FsaLiveFlights.BookedLine(rows[1]));
     }
 
     [Fact]

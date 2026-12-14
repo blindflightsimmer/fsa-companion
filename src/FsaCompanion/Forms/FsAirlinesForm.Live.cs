@@ -136,7 +136,7 @@ public sealed partial class FsAirlinesForm
                 var by = live.BookedBy.GetValueOrDefault(FsaBookedPilots.Key(x));
                 return FsaLiveFlights.BookedLine(x, by, FsaLiveTracker.ShortTypeName) + (by == null ? "" : LiveTourWords(by.Mine, by.PilotId, by.Pilot, x.From, x.To));
             }).ToList()
-            : new List<string> { "Not read yet." };
+            : new List<string> { _svc.HasLogin ? "Not read yet." : "Sign in to FS Airlines in Settings to see the flights booked." };
         if (booked.Count == 0) booked.Add("No flights booked and waiting.");
         _bookedLiveList.SetLines(booked);
         _bookedLiveList.AccessibleName = $"Booked, in the hangar, {live.Booked?.Count ?? 0}";

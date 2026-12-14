@@ -155,6 +155,12 @@ public sealed partial class FsAirlinesService : IDisposable
         Live.ProfilePage = async id => HasLogin && Pilot != null ? (await Web.GetProfilePageAsync(Credentials().vaId, id, WebSignIn)).html : null;
         Live.Fleet = async since => (await FleetFromWebsiteAsync(refresh: _fleetCsvAt < since).ConfigureAwait(true)) ?? Api.ParseKeptAircraftList();
         Live.Own = () => (Pilot?.PilotId ?? 0, Booked?.AircraftId ?? 0, Booked?.Aircraft?.Registration ?? "");
+        // the new website's feed has no times: the schedule already held gives them (a route added since it was read has
+        // none until it is read again)
+        Live.Schedule = (number, dep, arr) =>
+            _routes?.FirstOrDefault(r => string.Equals(r.Number.Trim(), number.Trim(), StringComparison.OrdinalIgnoreCase)
+                                         && string.Equals(r.Dep, dep, StringComparison.OrdinalIgnoreCase) && string.Equals(r.Arr, arr, StringComparison.OrdinalIgnoreCase))
+                is { TimesEstimated: false, DepTime: >= 0, ArrTime: >= 0 } t ? (t.DepTime.ToString("0000", CultureInfo.InvariantCulture), t.ArrTime.ToString("0000", CultureInfo.InvariantCulture)) : null;
         StartMessageWatch();
         Live.FlightsChanged += OnAirlineFlightsChanged;
         Live.OtherFlightsEnded += OnOtherFlightsEnded;

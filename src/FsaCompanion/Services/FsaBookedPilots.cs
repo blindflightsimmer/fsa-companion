@@ -17,7 +17,11 @@ public sealed record FsaPilotState(int PilotId, string VaId, string Name, string
 
 /// <summary>A pilot's booked flight as their profile page shows it (the "Booked flight" box): number ("BVI0805" or
 /// "CHARTER"), the aircraft TYPE ("B752", never the registration), both cities, and the airport the pilot is at.</summary>
-public sealed record FsaProfileBooking(int PilotId, string Number, string AircraftType, string From, string To, string LocationIcao);
+public sealed record FsaProfileBooking(int PilotId, string Number, string AircraftType, string From, string To, string LocationIcao)
+{
+    /// <summary>Scheduled departure, UTC, "1904"; empty when the box shows none.</summary>
+    public string DepTime { get; init; } = "";
+}
 
 /// <summary>Who booked one of the hangar list's flights and with what. <see cref="Registration"/> is empty when the
 /// aircraft could not be told apart from the airline's other aircraft (only its type is known then).</summary>
@@ -28,8 +32,8 @@ public sealed record FsaBookedBy(string Pilot, string AircraftType, string Regis
 }
 
 /// <summary>
-/// Who booked the flights in the Flight Monitor's hangar list, from the airline's own website pages (never the API).
-/// The hangar list names no pilot and no aircraft; the airline's crew-centre page marks each pilot "Flight booked",
+/// The airline's booked flights that have not started and who booked them, from its own website pages (never the API).
+/// The public list of them went with the old website (2026-12-13). The airline's crew-centre page marks each pilot "Flight booked",
 /// and that pilot's profile shows the booked flight (number, type, both cities). Measured 2026-12-03: marshall
 /// fairbrother's profile showed "CHARTER, B752, Douala to Entebbe" while the airline page marked him "Flight booked".
 /// The registration is not on any of those pages: it is the airline's one booked aircraft of that type parked where the
@@ -96,8 +100,15 @@ public static class FsaBookedPilots
         var cities = rows[flight + 1].Where(c => c.Length > 0).ToList();
         if (cities.Count < 2) return null;
         string icao = LocationIcao.Match(html) is { Success: true } m ? m.Groups[1].Value : "";
-        return new FsaProfileBooking(pilotId, f[0], f[3], cities[0], cities[1], icao);
+        // the time is written "19.04"
+        string dep = Regex.Match(f[2], @"^(\d{1,2})[.:](\d{2})$", RegexOptions.CultureInvariant) is { Success: true } t ? t.Groups[1].Value.PadLeft(2, '0') + t.Groups[2].Value : "";
+        return new FsaProfileBooking(pilotId, f[0], f[3], cities[0], cities[1], icao) { DepTime = dep };
     }
+
+    /// <summary>The hangar list: one row per booking read from a profile, earliest departure first.</summary>
+    public static List<FsaBookedLive> Rows(IEnumerable<FsaProfileBooking> bookings) =>
+        bookings.Select(b => new FsaBookedLive(b.Number, b.From, b.To, b.DepTime, ""))
+            .OrderBy(r => r.DepTime, StringComparer.Ordinal).ThenBy(r => r.Number, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>The hangar row a profile's booking is: the same number and both cities.</summary>
     public static bool Matches(FsaBookedLive row, FsaProfileBooking b) =>

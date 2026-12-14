@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.44.1 - 14 December 2026
+- Fixed: FS Airlines replaced its website on 13 December, and the page FSA Companion read the booked flights from is gone. The Live flights tab showed no booked flights, and no flight phases for other pilots. The booked flights now come from the airline's pilot list and each pilot's profile, and the phases from the new website's own flight map.
+- The booked flights now need your FS Airlines sign-in, because FS Airlines no longer lists them publicly. Without one, the list says so.
+- The scheduled times in a live flight's details now come from the airline's own schedule, because the new website does not give them. A charter has none.
+- The bank on the Airline tab now says why when it cannot be read. Before, the whole part disappeared, whether FS Airlines does not show the airline's finances to your account or the website did not answer.
+
 ## 1.44.0 - 13 December 2026
 - New: dispatch warns of a bumpy ride even when there is no official warning. Wind that changes quickly with height often means turbulence, and your SimBrief plan has the wind at several heights over every waypoint. About 20 minutes before a stretch where it changes by 6 knots or more per 1,000 feet, a message from dispatch says where it starts and ends, how long it lasts, and which level looks smoother, with the time and fuel compared with your plan. For example: "Dispatch advises: descend to flight level 290 before it, which looks smoother, at about 4 knots per 1,000 feet."
 - From 9 knots per 1,000 feet it says the ride may get rough. When no level within 4,000 feet looks clearly smoother, or the stretch is under 15 minutes, dispatch advises the seat belt signs.

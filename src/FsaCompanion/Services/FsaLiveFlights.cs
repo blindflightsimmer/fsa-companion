@@ -25,24 +25,25 @@ public sealed record FsaBookedLive(string Number, string From, string To, string
 /// <summary>One of the airline's last flights (crew-centre airline page): ICAO codes, "Nov 29, 00:08", "752nm", "100%".</summary>
 public sealed record FsaRecentFlight(string Dep, string Arr, string Arrival, string AircraftType, string Distance, string Pilot, string Rating);
 
-/// <summary>A row of the Flight Monitor's table: every airline's flights, with the phase and scheduled times.</summary>
-public sealed record FsaLiveRow(string Number, string From, string To, string DepTime, string ArrTime, string Phase);
+/// <summary>A flight of the website's Flightradar feed (every airline's): who, both cities and the phase, with both airport codes.</summary>
+public sealed record FsaLivePhase(string Pilot, string From, string To, string Phase, string DepIcao = "", string ArrIcao = "");
 
 /// <summary>
 /// Reads FS Airlines' public Flight Monitor. The map page for one airline
 /// (<c>plotmap4.php?show=curfli&amp;va=N</c>) carries a <c>markerList</c> JSON array — per flight a description
 /// ("BVI3480 / Boston - Hong Kong / A359 / BVI virtual / Robin Kipp"), its position and heading — and a
 /// <c>flightPlanCoordinates</c> array with each flight's departure and arrival points, in the same order. The
-/// monitor's table page lists every airline's flights (it ignores the airline filter) with the phase and the
-/// scheduled times, so its rows are matched by flight number and both cities. Pure, so it is tested without the site.
+/// phases come from the feed behind the new website's Flightradar page, which carries no flight number, so its flights
+/// are matched by pilot and both cities. (The old monitor's table page, with phases, times and the booked flights, went
+/// when the website was replaced on 2026-12-13: it redirects to Flightradar, which has no table.) Pure, so it is tested without the site.
 /// </summary>
 public static class FsaLiveFlights
 {
     public const string Base = "https://www.fsairlines.net";
     public static string MapUrl(int vaId) =>
         $"{Base}/plotmap4.php?show=curfli&va={vaId.ToString(CultureInfo.InvariantCulture)}&map=world&mapType=road&width=100%25&height=400";
-    public static string TableUrl(int vaId) =>
-        $"{Base}/index.php?status=flightmonitor&show=curfli&va={vaId.ToString(CultureInfo.InvariantCulture)}&map=world";
+    /// <summary>The website's own Flightradar feed: public, no key, so none of the shared API allowance.</summary>
+    public const string PhasesUrl = Base + "/api/v2/community/flights?region=world";
 
     private static readonly Regex MarkerList = new(@"var\s+markerList\s*=\s*(\[.*?\]);\s*\n", RegexOptions.Singleline | RegexOptions.CultureInvariant);
     private static readonly Regex PathList = new(@"var\s+flightPlanCoordinates\s*=\s*(\[.*?\]);\s*\n", RegexOptions.Singleline | RegexOptions.CultureInvariant);
@@ -120,41 +121,46 @@ public static class FsaLiveFlights
     private static readonly Regex TableBlock = new(@"<table[^>]*>(.*?)</table>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
     private static readonly Regex RowBlock = new(@"<tr[^>]*>(.*?)</tr>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
-    /// <summary>The rows of the "current flights" table (the first table with a Status column); null when there is none.</summary>
-    public static List<FsaLiveRow>? ParseTable(string html)
+    /// <summary>The Flightradar feed's flights; null when the answer is not that feed.</summary>
+    public static List<FsaLivePhase>? ParsePhases(string? json)
     {
-        foreach (Match t in TableBlock.Matches(html ?? ""))
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
         {
-            var rows = RowBlock.Matches(t.Groups[1].Value);
-            if (rows.Count == 0 || !Clean(rows[0].Groups[1].Value).Contains("Status", StringComparison.OrdinalIgnoreCase)) continue;
-            var list = new List<FsaLiveRow>();
-            foreach (Match r in rows.Cast<Match>().Skip(1))
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("flights", out var all)
+                || all.ValueKind != JsonValueKind.Array) return null;
+            var list = new List<FsaLivePhase>();
+            foreach (var f in all.EnumerateArray())
             {
-                // cells are written without closing tags: split on each opening <td>
-                var cells = Regex.Split(r.Groups[1].Value, @"<td[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-                    .Skip(1).Select(Clean).ToList();
-                if (cells.Count < 7) continue;   // logo, flight, from, to, dep, arr, status
-                list.Add(new FsaLiveRow(cells[1], cells[2], cells[3], cells[4], cells[5], cells[6]));
+                if (f.ValueKind != JsonValueKind.Object) continue;
+                string S(string name) => f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? Clean(v.GetString()!) : "";
+                list.Add(new FsaLivePhase(S("pilot"), S("depCity"), S("arrCity"), S("flightState"), S("depIcao"), S("arrIcao")));
             }
             return list;
         }
-        return null;
+        catch (JsonException) { return null; }
     }
 
-    /// <summary>The map's flights with the table's phase and times added where a row names the same flight
-    /// number and both cities (a CHARTER number alone is shared by many flights).</summary>
-    public static List<FsaLiveFlight> WithTable(IReadOnlyList<FsaLiveFlight> flights, IReadOnlyList<FsaLiveRow>? rows)
+    /// <summary>The map's flights with the feed's phase added where exactly one of its flights has the same pilot and
+    /// both cities (two pilots can share a name: no phase is better than another flight's). The feed has no times: <paramref name="schedule"/> gives a route's
+    /// departure and arrival (UTC, "0045") by flight number and both airports, from the airline's schedule.</summary>
+    public static List<FsaLiveFlight> WithPhases(IReadOnlyList<FsaLiveFlight> flights, IReadOnlyList<FsaLivePhase>? phases,
+        Func<string, string, string, (string dep, string arr)?>? schedule = null)
     {
-        if (rows == null || rows.Count == 0) return flights.ToList();
+        if (phases == null || phases.Count == 0) return flights.ToList();
         return flights.Select(f =>
         {
-            var row = rows.FirstOrDefault(r => Same(r.Number, f.Number) && Same(r.From, f.From) && Same(r.To, f.To));
-            return row == null ? f : f with { Phase = row.Phase, DepTime = row.DepTime, ArrTime = row.ArrTime };
+            if (f.Pilot.Length == 0) return f;
+            var hits = phases.Where(r => Same(r.Pilot, f.Pilot) && Same(r.From, f.From) && Same(r.To, f.To)).Take(2).ToList();
+            if (hits.Count != 1) return f;
+            var g = hits[0].Phase.Length > 0 ? f with { Phase = hits[0].Phase } : f;
+            return schedule?.Invoke(f.Number, hits[0].DepIcao, hits[0].ArrIcao) is { } t ? g with { DepTime = t.dep, ArrTime = t.arr } : g;
         }).ToList();
     }
 
     /// <summary>The pilot's own flight with the phase their FS Airlines client is reporting right now. The website's
-    /// table lags (and is only read while the Live flights tab is shown), so it can still say "Taxi" in the climb;
+    /// feed lags (and is only read while the Live flights tab is shown), so it can still say "Taxi" in the climb;
     /// the client's own log is the live answer. Unchanged when there is no live phase or no own flight.</summary>
     public static List<FsaLiveFlight> WithOwnPhase(IReadOnlyList<FsaLiveFlight> flights, string? pilotName, string? bookedNumber, string? livePhase)
     {
@@ -189,37 +195,6 @@ public static class FsaLiveFlights
     private static List<string> Cells(string rowHtml, string cellTag = "td") =>
         Regex.Split(rowHtml, $@"<{cellTag}[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Skip(1)
             .Select(c => Clean(Regex.Replace(c, "<!--.*?(-->|$)", " ", RegexOptions.Singleline))).ToList();
-
-    /// <summary>
-    /// The airline's booked flights that have not started (FS Airlines lists them "In Hangar"): the Flight Monitor
-    /// page's booked table, where — unlike the current-flights table — each row links its airline
-    /// (<c>status=va&amp;va=N</c>), so only rows linking <paramref name="vaId"/> are taken. Null when the page has no
-    /// booked table (the site changed), never an empty list for that.
-    /// </summary>
-    public static List<FsaBookedLive>? ParseBooked(string html, int vaId)
-    {
-        string link = $"status=va&va={vaId.ToString(CultureInfo.InvariantCulture)}";
-        var tables = TableBlock.Matches(html ?? "");
-        foreach (Match t in tables)
-        {
-            var rows = RowBlock.Matches(t.Groups[1].Value);
-            if (rows.Count == 0) continue;
-            string head = Clean(rows[0].Groups[1].Value);
-            // the booked table: a Flight column, and rows that link their airline
-            if (!head.Contains("Flight", StringComparison.OrdinalIgnoreCase) || !t.Groups[1].Value.Contains("status=va&va=", StringComparison.Ordinal)) continue;
-            var list = new List<FsaBookedLive>();
-            foreach (Match r in rows.Cast<Match>().Skip(1))
-            {
-                string raw = r.Groups[1].Value;
-                if (!raw.Contains(link + "'", StringComparison.Ordinal) && !raw.Contains(link + "\"", StringComparison.Ordinal)) continue;
-                var c = Cells(raw);
-                if (c.Count < 6) continue;   // logo, flight, from, to, dep, arr
-                list.Add(new FsaBookedLive(c[1], c[2], c[3], c[4], c[5]));
-            }
-            return list;
-        }
-        return null;
-    }
 
     /// <summary>The flight booked again after it stopped: same number and both cities in the booked list.</summary>
     public static bool IsBookedAgain(FsaLiveFlight f, IReadOnlyList<FsaBookedLive>? booked) =>
