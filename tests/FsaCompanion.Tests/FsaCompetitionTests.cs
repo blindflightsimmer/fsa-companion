@@ -330,4 +330,16 @@ public class FsaCompetitionTests
         for (int i = 0; i < 20; i++) same.Add(F(Me, Now.AddDays(-i), 1, vs: i < 10 ? -205 : -200));
         Assert.Equal("Your last ten landings average 205 feet per minute, about the same as the ten before them (200).", FsaCompetition.LandingTrend(same)[0]);
     }
+
+    [Fact]
+    public void StreakTabLine_IsNeverEmpty_AndSaysTheStreakOnceFlown()
+    {
+        // the case that crashed the Airline tab: a 2+ week streak with this week already flown
+        Assert.Equal("You have flown 3 weeks in a row, including this week.", FsaCompetition.StreakTabLine(3, true));
+        Assert.Equal("You have flown 3 weeks in a row. Fly this week to make it 4.", FsaCompetition.StreakTabLine(3, false));
+        Assert.Equal("You have flown this week. Fly next week too to start a streak.", FsaCompetition.StreakTabLine(1, true));
+        Assert.Equal("Fly this week to start a streak.", FsaCompetition.StreakTabLine(1, false));
+        Assert.Equal("Fly this week to start a streak.", FsaCompetition.StreakTabLine(0, false));
+        for (int w = 0; w < 5; w++) { Assert.NotNull(FsaCompetition.StreakTabLine(w, true)); Assert.NotNull(FsaCompetition.StreakTabLine(w, false)); }
+    }
 }

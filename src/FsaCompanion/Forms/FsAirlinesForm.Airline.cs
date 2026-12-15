@@ -92,7 +92,7 @@ public sealed partial class FsAirlinesForm
         {
             if (IsDisposed) return;
             var (weeks, flown) = FsaCompetition.WeekStreak(mine.Where(f => f.When != null).Select(f => f.When!.Value), now);
-            you.Add(weeks >= 2 ? FsaCompetition.StreakLine(weeks, flown)! : weeks == 1 && flown ? "You have flown this week. Fly next week too to start a streak." : "Fly this week to start a streak.");
+            you.Add(FsaCompetition.StreakTabLine(weeks, flown));
             you.AddRange(FsaCompetition.Records(mine));
         }
         if (IsDisposed) return;

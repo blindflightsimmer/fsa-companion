@@ -205,6 +205,16 @@ public static class FsaCompetition
         return $"You have flown {weeks} weeks in a row. Fly this week to make it {weeks + 1}.";
     }
 
+    /// <summary>The Airline tab's streak line, always a line (unlike <see cref="StreakLine"/>, which is only the
+    /// reminder while this week is still to fly). A 2+ week streak already flown this week has no reminder, and the
+    /// tab once added that null to its list, which threw and stopped the bank and standings loading.</summary>
+    public static string StreakTabLine(int weeks, bool flownThisWeek)
+    {
+        if (weeks >= 2) return StreakLine(weeks, flownThisWeek) ?? $"You have flown {weeks} weeks in a row, including this week.";
+        if (weeks == 1 && flownThisWeek) return "You have flown this week. Fly next week too to start a streak.";
+        return "Fly this week to start a streak.";
+    }
+
     /// <summary>How long before, and after, a flight left the live map its report may have been filed.</summary>
     public static readonly TimeSpan ReportWindow = TimeSpan.FromMinutes(30);
 

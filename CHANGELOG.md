@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.44.2 - 15 December 2026
+- Fixed: the Airline tab stopped partway through loading for a pilot who had flown two weeks or more in a row and had already flown this week. Your place, the totals, the standings, the bank, the challenges and the pilot list stayed empty, whichever period you picked. It now loads in full, and Your place says "You have flown 3 weeks in a row, including this week." Thanks to Andreas for finding the cause.
+
 ## 1.44.1 - 14 December 2026
 - Fixed: FS Airlines replaced its website on 13 December, and the page FSA Companion read the booked flights from is gone. The Live flights tab showed no booked flights, and no flight phases for other pilots. The booked flights now come from the airline's pilot list and each pilot's profile, and the phases from the new website's own flight map.
 - The booked flights now need your FS Airlines sign-in, because FS Airlines no longer lists them publicly. Without one, the list says so.
