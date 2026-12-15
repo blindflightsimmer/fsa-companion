@@ -344,13 +344,16 @@ public static class FlightDebrief
         return rate > 0 ? rate : null;
     }
 
+    /// <summary>The landing in a word. "hard" and "very hard" are FS Airlines' own lines (a developer on its forum,
+    /// March 2025: over 600 fpm is its hard landing penalty, over 1,500 its very hard one), so the debrief never calls a
+    /// landing hard that FS Airlines did not penalise, nor very hard one it only called hard.</summary>
     public static string LandingWord(int fpm) => fpm switch
     {
         <= 60 => "butter",
         <= 150 => "smooth",
         <= 300 => "good",
-        <= 450 => "firm",
-        <= 600 => "hard",
+        <= 600 => "firm",
+        <= 1500 => "hard",
         _ => "very hard",
     };
 

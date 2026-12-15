@@ -130,7 +130,7 @@ public class FlightDebriefTests
         var r = Debrief(Flight(crossFt: -40, bounce: true), fpm: 520);
         var landing = Section(r, "Landing");
         Assert.True(landing.Contains("40 feet left of the centreline."), string.Join(" | ", landing));
-        Assert.Contains("Touchdown at 520 feet per minute: hard.", landing);
+        Assert.Contains("Touchdown at 520 feet per minute: firm.", landing);
         Assert.Contains("40 feet left of the centreline.", landing);
         Assert.Contains("You bounced once, about 2 feet high.", landing);
         Assert.Contains("Centreline from touchdown down to 60 knots: on average 40 feet from it, at most 40 feet left: it wandered.", landing);
@@ -344,4 +344,14 @@ public class FlightDebriefPrint(Xunit.Abstractions.ITestOutputHelper output)
         var r = (FlightDebriefResult)d.Invoke(null, new object?[] { s, 140, null, null, null })!;
         foreach (var line in Forms.FsaDebriefDialog.Lines(r.Sections)) output.WriteLine(line);
     }
+
+    [Theory]
+    [InlineData(450, "firm")]
+    [InlineData(600, "firm")]
+    [InlineData(601, "hard")]
+    [InlineData(733, "hard")]      // Andreas, 14 December 2026: FS Airlines' hard landing penalty, rating 95
+    [InlineData(1500, "hard")]
+    [InlineData(1501, "very hard")]
+    public void LandingWord_follows_FS_Airlines_own_lines(int fpm, string word) =>
+        Assert.Equal(word, FlightDebrief.LandingWord(fpm));
 }

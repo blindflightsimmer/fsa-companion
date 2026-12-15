@@ -58,17 +58,17 @@ public class DebriefReviewFixesTests
     public void A_filed_rate_is_judged_even_when_the_landing_was_not_recorded()
     {
         var r = Build(new List<FlightSample>(), -520);
-        Assert.Contains("Touchdown at 520 feet per minute: hard.", Section(r, "Landing"));
+        Assert.Contains("Touchdown at 520 feet per minute: firm.", Section(r, "Landing"));
         Assert.Equal(75, r.Score);
         Assert.True(r.LandingJudged);
-        Assert.Contains("hard landing", Section(r, "Verdict")[0]);
+        Assert.Contains("firm landing", Section(r, "Verdict")[0]);
     }
 
     [Fact]
     public void The_reports_own_rate_counts_as_filed()
     {
         var r = Build(new List<FlightSample>(), null, F(1, 1, "Declan", T0, 2, vs: -470));
-        Assert.Contains("Touchdown at 470 feet per minute: hard.", Section(r, "Landing"));
+        Assert.Contains("Touchdown at 470 feet per minute: firm.", Section(r, "Landing"));
     }
 
     [Fact]

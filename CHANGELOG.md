@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.44.3 - 15 December 2026
+- The flight debrief now calls a landing hard or very hard by FS Airlines' own lines: hard above 600 feet per minute, where FS Airlines gives its hard landing penalty, and very hard above 1,500, where it gives its very hard one. Up to 600 is now firm. Before, anything above 600 was very hard and 451 to 600 was hard, so a landing FS Airlines did not penalise could be called hard. BVI's limit for not submitting a flight stays at 800.
+
 ## 1.44.2 - 15 December 2026
 - Fixed: the Airline tab stopped partway through loading for a pilot who had flown two weeks or more in a row and had already flown this week. Your place, the totals, the standings, the bank, the challenges and the pilot list stayed empty, whichever period you picked. It now loads in full, and Your place says "You have flown 3 weeks in a row, including this week." Thanks to Andreas for finding the cause.
 
