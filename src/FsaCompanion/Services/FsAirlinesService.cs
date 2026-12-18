@@ -3072,6 +3072,40 @@ public sealed partial class FsAirlinesService : IDisposable
         return (false, $"FS Airlines did not confirm the repair of {aircraft.Registration}. It said: {page}. Check the Fleet tab before trying again, so it is not paid twice");
     }
 
+    // ---------------- aircraft hold ----------------
+
+    /// <summary>What FS Airlines offers for this aircraft on its Place on hold page (only accounts that manage
+    /// aircraft get a button there); its words when nothing is offered.</summary>
+    public async Task<(FsaHoldOffer offer, string? error)> HoldOfferAsync(FsaAircraft aircraft)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (FsaHoldOffer.None, login.Explain());
+        return await Web.HoldOfferAsync(Credentials().vaId, Pilot!.PilotId, aircraft.Id, WebSignIn);
+    }
+
+    /// <summary>Places the aircraft on hold, or releases it, and checks the fleet list agrees. Call
+    /// <see cref="HoldOfferAsync"/> first: it opens the page the button is posted from.</summary>
+    public async Task<(bool ok, string message)> SetHoldAsync(FsaAircraft aircraft, bool release)
+    {
+        var login = await EnsureLoginAsync();
+        if (!login.Ok) return (false, login.Explain());
+        var (sent, words) = await Web.SetHoldAsync(Credentials().vaId, Pilot!.PilotId, aircraft.Id, release, WebSignIn);
+        if (!sent) return (false, words);
+        _lastFleetChangeUtc = DateTime.UtcNow;
+        Api.Gate.Forget("getAircraftList");
+        Api.Gate.Forget("getBookableAircraft");
+        var (fleet, _) = await Web.GetAircraftCsvAsync(Credentials().vaId, WebSignIn);
+        if (fleet?.FirstOrDefault(a => a.Id == aircraft.Id) is { } now)
+        {
+            bool held = FsaAircraftHoldParser.IsOnHold(now);
+            if (held != release)
+                return (true, release ? $"{aircraft.Registration} is off hold and free for booking." : $"{aircraft.Registration} is now on hold. Nobody can book it until the hold is released.");
+            string said = words.Length > 200 ? words[..200] : words;
+            return (false, $"{aircraft.Registration} is {(held ? "still on hold" : "not on hold")}: the fleet list says {now.StatusText.ToLowerInvariant()}. FS Airlines said: {said}");
+        }
+        return (true, $"FS Airlines took the request, but the fleet list could not be read to check it. Refresh the Fleet tab.");
+    }
+
     /// <summary>Fleet name to fleet number; a name two fleets share is left out (its aircraft keep no number rather
     /// than the wrong one).</summary>
     private static Dictionary<string, int> FleetIdsByName(List<FsaFleet>? fleets) =>

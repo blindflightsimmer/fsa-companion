@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.45.0 - 18 December 2026
+- New, Fleet tab: Place on hold. It puts the selected aircraft on hold, as the website's own Place on hold does, so nobody can book it. On an aircraft that is on hold the button is Take off hold, which frees it again at once and costs nothing. Both ask first. Only for accounts that manage aircraft.
+- Booking or chartering an aircraft that is on hold from the Fleet tab now asks whether to take it off hold. Yes frees it and carries on with the booking.
+- The Fleet tab says "on hold" for a held aircraft, which FS Airlines keeps apart from mothballed.
+
 ## 1.44.3 - 15 December 2026
 - The flight debrief now calls a landing hard or very hard by FS Airlines' own lines: hard above 600 feet per minute, where FS Airlines gives its hard landing penalty, and very hard above 1,500, where it gives its very hard one. Up to 600 is now firm. Before, anything above 600 was very hard and 451 to 600 was hard, so a landing FS Airlines did not penalise could be called hard. BVI's limit for not submitting a flight stays at 800.
 

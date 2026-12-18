@@ -2056,8 +2056,10 @@ public sealed partial class FsAirlinesForm : Form
     }
 
     /// <summary>"D-AVDN is in maintenance, so it cannot be booked now." — the Fleet tab's book and charter buttons.</summary>
+    private static string StatusSpoken(FsaAircraft a) => a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free";
+
     private static string NotBookableWords(FsaAircraft a) =>
-        $"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be booked now.";
+        $"{a.Registration} is {StatusSpoken(a)}, so it cannot be booked now.";
 
     /// <summary>
     /// Books a scheduled flight: the pilot chooses from the aircraft FS Airlines offers for it, the list starting on
@@ -2599,6 +2601,12 @@ public sealed partial class FsAirlinesForm : Form
             if (SelectedAircraft() == null) { SayResult("Choose an aircraft first."); return; }
             if (!BookingOpen()) return;
             if (await CurrentAircraftAsync() is not { } a) return;
+            // on hold: offer to take it off hold first (instant), then carry on with the booking
+            if (FsaAircraftHoldParser.IsOnHold(a))
+            {
+                if (await OfferReleaseHoldAsync(a, "booked") is not { } released) return;
+                a = released;
+            }
             // in maintenance, booked, being sold or moving: never offer a paid pilot move for an aircraft FS Airlines will not book
             if (!a.FreeForBooking) { SayResult(NotBookableWords(a)); return; }
             // FS Airlines books only from where the pilot is: offer the move first (cost, then Yes or No)
@@ -2626,6 +2634,11 @@ public sealed partial class FsAirlinesForm : Form
         charterThis.Click += async (_, _) =>
         {
             if (await CurrentAircraftAsync() is not { } a) return;
+            if (FsaAircraftHoldParser.IsOnHold(a))
+            {
+                if (await OfferReleaseHoldAsync(a, "chartered") is not { } released) return;
+                a = released;
+            }
             if (!a.FreeForBooking) { SayResult(NotBookableWords(a)); return; }
             // the training fleet flies training flights only, and a charter never is one
             if (FsaTraining.InTrainingFleet(a)) { SayResult($"{a.Registration} is a training aircraft, and it flies training flights only, so it cannot be chartered."); return; }
@@ -2644,7 +2657,7 @@ public sealed partial class FsAirlinesForm : Form
         moveAircraft.Click += async (_, _) => await SafelyAsync(async () =>
         {
             if (await CurrentAircraftAsync() is not { } a) return;
-            if (!a.FreeForBooking) { SayResult($"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be moved now."); return; }
+            if (!a.FreeForBooking) { SayResult($"{a.Registration} is {StatusSpoken(a)}, so it cannot be moved now."); return; }
             using var chain = BeginChain();
             string here = _svc.Pilot?.Location ?? "";
             if (AskAirport($"Move {a.Registration}", $"{a.Registration} is at {a.Location}. Move it to which airport? Type its ICAO code.",
@@ -2660,6 +2673,11 @@ public sealed partial class FsAirlinesForm : Form
         _repairAircraft.Visible = _svc.MayRepairAircraft;
         _fleetList.SelectedIndexChanged += (_, _) => _repairAircraft.Visible = _svc.MayRepairAircraft;
         buttons.Controls.Add(_repairAircraft);
+        // hold (the website's Place on hold, and Release Hold on the same page): accounts that manage aircraft
+        _holdAircraft.Click += async (_, _) => await SafelyAsync(HoldOrReleaseSelectedAircraftAsync);
+        _fleetList.SelectedIndexChanged += (_, _) => UpdateHoldButton();
+        UpdateHoldButton();
+        buttons.Controls.Add(_holdAircraft);
         var details = new Button { Text = "Aircraft &details", AutoSize = true };
         details.Click += async (_, _) => await ShowAircraftDetailsAsync();
         buttons.Controls.Add(details);
@@ -2693,6 +2711,86 @@ public sealed partial class FsAirlinesForm : Form
     }
 
     private readonly Button _repairAircraft = new() { Text = "Re&pair this aircraft", AutoSize = true };
+    private readonly Button _holdAircraft = new() { Text = "Place on h&old", AutoSize = true, Visible = false };
+
+    /// <summary>"Place on hold" for a free aircraft, "Take off hold" for a held one, hidden for any other aircraft
+    /// (booked, in maintenance, being moved or sold, mothballed) and for accounts that do not manage aircraft.</summary>
+    private void UpdateHoldButton()
+    {
+        var a = SelectedAircraft();
+        bool held = a != null && FsaAircraftHoldParser.IsOnHold(a);
+        _holdAircraft.Text = held ? "Take off h&old" : "Place on h&old";
+        _holdAircraft.Visible = _svc.MayRepairAircraft && !_holdRefused && a != null && (held || a.FreeForBooking);
+    }
+
+    private bool _holdRefused;
+
+    /// <summary>Places the selected aircraft on hold, or takes it off hold, after a Yes (No is the default). An account
+    /// the website refuses is told once, and the button goes.</summary>
+    private Task HoldOrReleaseSelectedAircraftAsync() => OnceAsync("hold-aircraft", false, async () =>
+    {
+        if (await CurrentAircraftAsync() is not { } a) return false;
+        bool release = FsaAircraftHoldParser.IsOnHold(a);
+        if (!release && !a.FreeForBooking) { SayResult($"{a.Registration} is {StatusSpoken(a)}, so it cannot be placed on hold now."); return false; }
+        if (!await HoldOfferedAsync(a, release)) return false;
+        string text = release
+            ? $"Take {a.Registration} at {a.Location} off hold? It will be free for booking again."
+            : $"Place {a.Registration} at {a.Location} on hold?\n\nWhile it is on hold nobody can book it. Taking it off hold is instant and costs nothing.";
+        string title = release ? $"Take {a.Registration} off hold" : $"Place {a.Registration} on hold";
+        if (MessageBox.Show(this, text, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            SayResult(release ? "Left on hold." : "Not placed on hold.");
+            return false;
+        }
+        var (ok, message) = await _svc.SetHoldAsync(a, release);
+        await LoadFleetAsync();
+        UpdateHoldButton();
+        FocusThenSay(_fleetList, message);   // focus first: a focus move after the result would cut it off
+        return ok;
+    });
+
+    /// <summary>Whether the website offers what is wanted (a hold, or a release); says why not when it does not.</summary>
+    private async Task<bool> HoldOfferedAsync(FsaAircraft a, bool release)
+    {
+        var (offer, error) = await _svc.HoldOfferAsync(a);
+        if (offer == (release ? FsaHoldOffer.Release : FsaHoldOffer.Hold)) return true;
+        if (offer == FsaHoldOffer.None && error?.Contains("could not be reached", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            _holdRefused = true;
+            UpdateHoldButton();
+        }
+        SayResult(offer != FsaHoldOffer.None
+            ? $"{a.Registration} has changed since the list was read: it is {(offer == FsaHoldOffer.Release ? "on hold" : "not on hold")}. Refresh the Fleet tab."
+            : error ?? "FS Airlines did not offer it.");
+        return false;
+    }
+
+    /// <summary>
+    /// Booking or chartering an aircraft that is on hold: asks whether to take it off hold first (Yes, No default) and
+    /// returns the aircraft as it is now once it is off hold, so the booking carries on; null when it stays on hold.
+    /// A pilot who may not release holds is told so.
+    /// </summary>
+    private async Task<FsaAircraft?> OfferReleaseHoldAsync(FsaAircraft a, string what)
+    {
+        if (!_svc.MayRepairAircraft)
+        {
+            SayResult($"{a.Registration} is on hold, so it cannot be {what}. Only a manager can take it off hold.");
+            return null;
+        }
+        if (MessageBox.Show(this, $"{a.Registration} is on hold, so it cannot be {what}.\n\nTake it off hold now?",
+                $"{a.Registration} is on hold", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            SayResult("Left on hold.");
+            return null;
+        }
+        if (!await HoldOfferedAsync(a, release: true)) return null;
+        var (ok, message) = await _svc.SetHoldAsync(a, release: true);
+        await LoadFleetAsync();
+        UpdateHoldButton();
+        SayResult(message);
+        if (!ok) return null;
+        return SelectedAircraft() is { } now && now.Id == a.Id && now.FreeForBooking ? now : a with { StatusText = "Free For Booking" };
+    }
 
     /// <summary>
     /// Reads the website's repair quote for the selected aircraft, names the work, the time out of service and the
@@ -2702,7 +2800,7 @@ public sealed partial class FsAirlinesForm : Form
     private Task RepairSelectedAircraftAsync() => OnceAsync("repair-aircraft", false, async () =>
     {
         if (await CurrentAircraftAsync() is not { } a) return false;
-        if (!a.FreeForBooking) { SayResult($"{a.Registration} is {(a.StatusText.Length > 0 ? a.StatusText.ToLowerInvariant() : "not free")}, so it cannot be repaired now."); return false; }
+        if (!a.FreeForBooking) { SayResult($"{a.Registration} is {StatusSpoken(a)}, so it cannot be repaired now."); return false; }
         var (quote, error) = await _svc.RepairQuoteAsync(a);
         if (quote?.Cheapest is not { } centre)
         {
@@ -2914,7 +3012,7 @@ public sealed partial class FsAirlinesForm : Form
     /// flew. Nothing for an aircraft from the API's list that is free (as before).</summary>
     private static string FleetExtras(FsaAircraft a)
     {
-        string s = a.FreeForBooking ? "" : $", {a.StatusText.ToLowerInvariant()}";
+        string s = a.FreeForBooking ? "" : $", {StatusSpoken(a)}";
         if (a.LastFlightUtc is { } last)
         {
             int d = (int)(DateTime.UtcNow - last).TotalDays;
