@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.45.1 - 18 December 2026
+- Fixed: the maximum landing weight could be badly wrong, for example an A380's as 12,292 kg, so the Ready list said a normal plan landed hundreds of tonnes overweight. FSA Companion read the figure off the FS Airlines client's Flying page with text recognition, which misread it, and then kept the wrong figure for every later flight in that type. It now takes FS Airlines' maximum from the aircraft type page on its website, which is exact. The screen figure is used only when the website cannot be read and it agrees with your SimBrief airframe's. The wrongly kept figures are deleted, so nothing needs doing. Thanks to Andreas for reporting it.
+
 ## 1.45.0 - 18 December 2026
 - New, Fleet tab: Place on hold. It puts the selected aircraft on hold, as the website's own Place on hold does, so nobody can book it. On an aircraft that is on hold the button is Take off hold, which frees it again at once and costs nothing. Both ask first. Only for accounts that manage aircraft.
 - Booking or chartering an aircraft that is on hold from the Fleet tab now asks whether to take it off hold. Yes frees it and carries on with the booking.

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FsaCompanion.Infrastructure;
 
 namespace FsaCompanion.Services;
@@ -7,9 +6,11 @@ namespace FsaCompanion.Services;
 /// FS Airlines' maximum landing weight, and the words for a landing over it. FS Airlines judges an overweight
 /// landing against its OWN maximum for the aircraft type (from its server's aircraft data; the client keeps it as
 /// d_MLW), which nobody can change from the client or the website and which need not be the SimBrief airframe's.
-/// The client shows it on its Flying page as "Landing weight: 87400 kg (-6403 kg)". The bracket is not a margin
-/// FSA Companion can explain (measured 2026-11-27: it moved only with the fuel, fuel plus it always about 3,100 kg,
-/// whatever the aircraft weighed), so only the maximum is used. Pure, apart from <see cref="FsaLandingWeights"/>.
+/// The website's aircraft type page prints it as text ("Max Landing Weight: 391000 kg"), and that is the figure
+/// used. The client also shows it on its Flying page ("Landing weight: 87400 kg (-6403 kg)"), but that is read off
+/// the screen, and the reads were wrong (2026-12-18: an A380 read as 12,292 kg against the page's 391,000; an A320neo
+/// as 87,400 against 67,400, an A319 as 82,500 against 62,500), so a screen read is used only when the website could
+/// not be read and it agrees with the SimBrief airframe (<see cref="Choose"/>). Pure.
 /// </summary>
 public static class FsaLandingWeight
 {
@@ -24,6 +25,22 @@ public static class FsaLandingWeight
         int bracket = first.IndexOf('(');
         if (bracket >= 0) first = first[..bracket];
         return FsaWeight.ParseKg(first) is double kg && kg is >= 2_000 and <= 700_000 ? kg : null;
+    }
+
+    /// <summary>How far a screen read may be from the SimBrief airframe's maximum and still be believed.</summary>
+    public const double ScreenReadTolerance = 0.10;
+
+    /// <summary>
+    /// The maximum to judge by: the website type page's (exact text) when known; else the client's Flying page read
+    /// off the screen, only when the SimBrief airframe's maximum is known and the read is within
+    /// <see cref="ScreenReadTolerance"/> of it — a screen read that nothing can check is never used. Null when
+    /// neither is usable (the callers then fall back to the SimBrief airframe's, said as such).
+    /// </summary>
+    public static double? Choose(double? websiteKg, double? screenKg, double? simBriefKg)
+    {
+        if (websiteKg is double w && w > 0) return w;
+        if (screenKg is not double s || s <= 0 || simBriefKg is not double sb || sb <= 0) return null;
+        return Math.Abs(s - sb) <= sb * ScreenReadTolerance ? s : null;
     }
 
     /// <summary>
@@ -47,7 +64,7 @@ public static class FsaLandingWeight
 
     /// <summary>
     /// The In flight list's landing weight line, so the maximum can be checked at any time and not only when
-    /// something is wrong: the maximum (FS Airlines' own for the type when its client has shown it, else the SimBrief
+    /// something is wrong: the maximum (FS Airlines' own for the type, see <see cref="Choose"/>, else the SimBrief
     /// airframe's, said as such), the aircraft's weight now against it, and the SimBrief plan's landing weight.
     /// Null when nothing is known.
     /// </summary>
@@ -57,7 +74,7 @@ public static class FsaLandingWeight
         var parts = new List<string>();
         if (max is double m)
         {
-            parts.Add(fsaMaxKg != null ? $"FS Airlines' maximum {FsaWeight.Text(m)}" : $"maximum {FsaWeight.Text(m)} (the SimBrief airframe's; FS Airlines' own is known once its client has shown it)");
+            parts.Add(fsaMaxKg != null ? $"FS Airlines' maximum {FsaWeight.Text(m)}" : $"maximum {FsaWeight.Text(m)} (the SimBrief airframe's; FS Airlines' own could not be read)");
             if (nowKg is double now && now > 0)
                 parts.Add(now > m
                     ? $"weight now {FsaWeight.Text(now)}, {FsaWeight.Text(now - m)} over the maximum: burn that before landing"
@@ -87,40 +104,17 @@ public static class FsaLandingWeight
     }
 }
 
-/// <summary>FS Airlines' maximum landing weight per aircraft type, as its client has shown it, kept on this computer
-/// so the Ready list can check a plan before the client shows it for this flight.</summary>
-public sealed class FsaLandingWeights
+/// <summary>Up to 1.45.0 the screen reads were kept per type in landing_weights.json and trusted over the website;
+/// they were wrong, so the file is removed.</summary>
+public static class FsaOldLandingWeights
 {
-    public Dictionary<string, double> MaxKgByType { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-    private static string FilePath => Path.Combine(AppPaths.DataFolder, "landing_weights.json");
-
-    public static FsaLandingWeights Load()
+    public static void Remove()
     {
         try
         {
-            if (!File.Exists(FilePath)) return new();
-            var kept = JsonSerializer.Deserialize<FsaLandingWeights>(File.ReadAllText(FilePath)) ?? new();
-            kept.MaxKgByType = new Dictionary<string, double>(kept.MaxKgByType, StringComparer.OrdinalIgnoreCase);
-            return kept;
+            string path = Path.Combine(AppPaths.DataFolder, "landing_weights.json");
+            if (File.Exists(path)) { File.Delete(path); Log.Info("fsairlines", "removed the old screen-read landing weights"); }
         }
-        catch (Exception ex) { Log.Warn("fsairlines", $"landing weights: {ex.Message}"); return new(); }
-    }
-
-    public double? For(string icao) => icao.Length > 0 && MaxKgByType.TryGetValue(icao.Trim(), out var kg) ? kg : null;
-
-    /// <summary>Records a type's maximum; true when it was new or different.</summary>
-    public bool Set(string icao, double kg)
-    {
-        icao = icao.Trim().ToUpperInvariant();
-        if (icao.Length == 0 || (MaxKgByType.TryGetValue(icao, out var had) && Math.Abs(had - kg) < 1)) return false;
-        MaxKgByType[icao] = kg;
-        try
-        {
-            Directory.CreateDirectory(AppPaths.DataFolder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
-        }
-        catch (Exception ex) { Log.Warn("fsairlines", $"landing weights save: {ex.Message}"); }
-        return true;
+        catch (Exception ex) { Log.Warn("fsairlines", $"old landing weights: {ex.Message}"); }
     }
 }

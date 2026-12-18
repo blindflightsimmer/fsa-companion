@@ -110,6 +110,7 @@ public sealed partial class FsAirlinesService : IDisposable
         _announcer = announcer;
         _sim = sim;
         _airports = airports;
+        FsaOldLandingWeights.Remove();
         Api = new FsaApiClient(Credentials, Path.Combine(AppPaths.DataFolder, "apicache"));
         Api.BookingChanged += () => _lastFleetChangeUtc = DateTime.UtcNow;
         Api.Gate.Forgotten += OnGateForgotten;
@@ -1302,20 +1303,18 @@ public sealed partial class FsAirlinesService : IDisposable
 
     private bool _overweightLanding;
 
-    /// <summary>FS Airlines' maximum landing weight per type, as its client has shown it (for the Ready list).</summary>
-    public FsaLandingWeights LandingWeights { get; } = FsaLandingWeights.Load();
     private double? _pageMaxLandingKg, _flightMaxLandingKg, _touchdownKg;
 
     /// <summary>The client's Flying page shows FS Airlines' maximum landing weight; it is read from the screen, so a
-    /// figure is taken only when two reads in a row agree.</summary>
+    /// figure is taken only when two reads in a row agree, and even then it is only a last resort
+    /// (<see cref="FsaLandingWeight.Choose"/>): the website's type page wins, and the read is never kept past the flight.</summary>
     private void NoteMaxLanding(FsaPage page)
     {
         if (page.Lines.Select(l => FsaLandingWeight.MaxFromPage(l.Text)).FirstOrDefault(v => v != null) is not double kg) return;
         if (_pageMaxLandingKg is double prev && Math.Abs(prev - kg) < 1 && _flightMaxLandingKg != kg)
         {
             _flightMaxLandingKg = kg;
-            if (Booked?.Aircraft?.Icao is { Length: > 0 } icao && LandingWeights.Set(icao, kg))
-                Log.Info("fsairlines", FormattableString.Invariant($"FS Airlines' maximum landing weight for {icao}: {kg:0} kg"));
+            Log.Info("fsairlines", FormattableString.Invariant($"the client's Flying page reads a maximum landing weight of {kg:0} kg (a screen read; the website's type page wins)"));
         }
         _pageMaxLandingKg = kg;
     }
@@ -1352,7 +1351,7 @@ public sealed partial class FsAirlinesService : IDisposable
             if (FsaPolicy.IsOverweightLanding(p) && !_overweightLanding)
             {
                 _overweightLanding = true;
-                double? max = _flightMaxLandingKg ?? (Booked?.Aircraft?.Icao is { } icao ? LandingWeights.For(icao) : null);
+                double? max = Booked is { } bk ? KnownMaxLandingKg(bk) : null;
                 Log.Info("fsairlines", FormattableString.Invariant($"overweight landing: FS Airlines maximum {max?.ToString("0") ?? "unknown"} kg, simulator at touchdown {_touchdownKg?.ToString("0") ?? "unknown"} kg"));
                 Say(FsaLandingWeight.Notice(max, _touchdownKg));
                 StateChanged?.Invoke(this, EventArgs.Empty);
@@ -1665,44 +1664,62 @@ public sealed partial class FsAirlinesService : IDisposable
     private readonly Dictionary<string, double> _typePageMaxLandingKg = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _typePageMaxLandingAsked = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>FS Airlines' maximum landing weight for the booked type: the one its client has shown (the one it
-    /// judges by), else the one on its aircraft page (the website; no API call). Null when neither is known.</summary>
-    public async Task<double?> FsaMaxLandingKgAsync(FsaBookedFlight b)
+    /// <summary>FS Airlines' maximum landing weight for the booked type: the one on its aircraft type page (the
+    /// website, text; no API call), else this flight's screen read of the client's Flying page when it agrees with the
+    /// SimBrief airframe (<see cref="FsaLandingWeight.Choose"/>). Null when neither is usable.</summary>
+    public async Task<double?> FsaMaxLandingKgAsync(FsaBookedFlight b, double? simBriefMaxKg = null)
     {
         string icao = b.Aircraft?.Icao ?? "";
         if (icao.Length == 0) return null;
-        if ((_flightMaxLandingKg ?? LandingWeights.For(icao)) is double shown) return shown;
-        if (_typePageMaxLandingKg.TryGetValue(icao, out double kept)) return kept;
-        try
+        if (!_typePageMaxLandingKg.ContainsKey(icao))
         {
-            if (await TypeSpecKgAsync(b.Aircraft?.TypeId ?? 0, "Max Landing Weight") is double page)
+            try
             {
-                _typePageMaxLandingKg[icao] = page;
-                Log.Info("fsairlines", FormattableString.Invariant($"FS Airlines' maximum landing weight for {icao} from its aircraft page: {page:0} kg"));
-                return page;
+                if (await TypeSpecKgAsync(b.Aircraft?.TypeId ?? 0, "Max Landing Weight") is double page)
+                {
+                    _typePageMaxLandingKg[icao] = page;
+                    Log.Info("fsairlines", FormattableString.Invariant($"FS Airlines' maximum landing weight for {icao} from its aircraft page: {page:0} kg"));
+                }
             }
+            catch (Exception ex) { Log.Info("fsairlines", $"maximum landing weight page: {ex.Message}"); }
         }
-        catch (Exception ex) { Log.Info("fsairlines", $"maximum landing weight page: {ex.Message}"); }
-        return null;
+        return KnownMaxLandingKg(b, simBriefMaxKg);
     }
 
+    /// <summary>What is known now, without reading anything: the type page's figure if read this session, else this
+    /// flight's checked screen read (<see cref="FsaLandingWeight.Choose"/>), the SimBrief airframe's maximum from the
+    /// given figure or this flight's plan.</summary>
+    private double? KnownMaxLandingKg(FsaBookedFlight b, double? simBriefMaxKg = null)
+    {
+        string icao = b.Aircraft?.Icao ?? "";
+        if (icao.Length == 0) return null;
+        double? page = _typePageMaxLandingKg.TryGetValue(icao, out double kept) ? kept : null;
+        simBriefMaxKg ??= FlightPlan(b)?.MaxLandingKg is double sb && sb > 0 ? sb : null;
+        double? chosen = FsaLandingWeight.Choose(page, _flightMaxLandingKg, simBriefMaxKg);
+        if (page == null && _flightMaxLandingKg is double read && chosen == null && _screenReadDropLogged != read)
+        {
+            _screenReadDropLogged = read;
+            Log.Info("fsairlines", FormattableString.Invariant($"screen read of {read:0} kg not used: no type page figure, and it does not agree with the SimBrief airframe's {simBriefMaxKg?.ToString("0") ?? "unknown"} kg"));
+        }
+        return chosen;
+    }
+    private double? _screenReadDropLogged;
+
+    /// <summary>The ACARS SimBrief plan when it is this flight's, in this type; else null.</summary>
+    private SimBriefPlan? FlightPlan(FsaBookedFlight b) =>
+        _acarsPlan is { } p && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr)
+        && string.Equals(p.AircraftIcao.Trim(), (b.Aircraft?.Icao ?? "").Trim(), StringComparison.OrdinalIgnoreCase) ? p : null;
+
     /// <summary>The In flight list's landing weight line (<see cref="FsaLandingWeight.InFlightLine"/>): FS Airlines'
-    /// maximum as its client showed it this flight or before for the type, the SimBrief plan's figures when the plan
-    /// is this flight's in this type.</summary>
+    /// maximum from its aircraft type page (<see cref="KnownMaxLandingKg"/>), the SimBrief plan's figures when the
+    /// plan is this flight's in this type.</summary>
     private string? LandingWeightLine(FsaBookedFlight b, double? nowKg)
     {
         string icao = b.Aircraft?.Icao ?? "";
-        double? fsaMax = _flightMaxLandingKg ?? (icao.Length > 0 ? LandingWeights.For(icao) : null);
-        if (fsaMax == null && icao.Length > 0)
-        {
-            // FS Airlines' aircraft page has a maximum too: used until its client has shown its own (read once, in
-            // the background; the line has it on the next refresh)
-            if (_typePageMaxLandingKg.TryGetValue(icao, out double page)) fsaMax = page;
-            else if (_typePageMaxLandingAsked.Add(icao)) _ = FsaMaxLandingKgAsync(b);
-        }
-        var plan = _acarsPlan is { } p && Same(p.Origin, b.Dep) && Same(p.Destination, b.Arr)
-                   && string.Equals(p.AircraftIcao.Trim(), icao.Trim(), StringComparison.OrdinalIgnoreCase) ? p : null;
-        return FsaLandingWeight.InFlightLine(nowKg, fsaMax, plan?.MaxLandingKg, plan?.EstLandingKg);
+        // the type page is read once, in the background; the line has it on the next refresh
+        if (icao.Length > 0 && !_typePageMaxLandingKg.ContainsKey(icao) && _typePageMaxLandingAsked.Add(icao)) _ = FsaMaxLandingKgAsync(b);
+        var plan = FlightPlan(b);
+        return FsaLandingWeight.InFlightLine(nowKg, KnownMaxLandingKg(b), plan?.MaxLandingKg, plan?.EstLandingKg);
     }
 
     // ---------------- destination weather (the diversion helper) ----------------

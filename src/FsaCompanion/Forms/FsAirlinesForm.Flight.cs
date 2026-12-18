@@ -403,10 +403,10 @@ public sealed partial class FsAirlinesForm
             if (IsDisposed || _svc.Booked != b) return;
         }
         // the maximum landing weight is always on the list before Fly!, not only when the plan is over it
-        double? fsaMaxLanding = await _svc.FsaMaxLandingKgAsync(b);
-        if (IsDisposed || _svc.Booked != b) return;
         var landingPlan = _readyPlan != null && string.Equals(_readyPlan.AircraftIcao, b.Aircraft?.Icao ?? "", StringComparison.OrdinalIgnoreCase)
                           && string.Equals(_readyPlan.Origin, b.Dep, StringComparison.OrdinalIgnoreCase) && string.Equals(_readyPlan.Destination, b.Arr, StringComparison.OrdinalIgnoreCase) ? _readyPlan : null;
+        double? fsaMaxLanding = await _svc.FsaMaxLandingKgAsync(b, landingPlan?.MaxLandingKg is double sbMax && sbMax > 0 ? sbMax : null);
+        if (IsDisposed || _svc.Booked != b) return;
         if (FsaLandingWeight.OverLine(_readyPlan, b.Aircraft?.Icao ?? "", fsaMaxLanding) is { } overLanding) { lines.Add(overLanding); toCheck++; }
         else if (FsaLandingWeight.InFlightLine(null, fsaMaxLanding, landingPlan?.MaxLandingKg, landingPlan?.EstLandingKg) is { } landingLine) lines.Add(landingLine);
         lines.Add(_svc.ClientRunning ? "The FS Airlines client is open." : "The FS Airlines client is not open yet.");

@@ -53,4 +53,16 @@ public class FsaLandingWeightTests
         Assert.Contains("over the SimBrief airframe's maximum landing weight of 87,000 kg", FsaLandingWeight.OverLine(Plan("B752", 88000, 87000), "B752", null));
         Assert.Null(FsaLandingWeight.OverLine(plan, "A320", 50000));          // a plan for another type says nothing
     }
+
+    [Fact]
+    public void The_website_figure_wins_and_a_screen_read_must_agree_with_SimBrief()
+    {
+        // Andreas, 2026-12-18: the A380's Flying page read as 12,292 kg; the type page says 391,000
+        Assert.Equal(391000, FsaLandingWeight.Choose(391000, 12292, 395000));
+        Assert.Null(FsaLandingWeight.Choose(null, 12292, 395000));           // a wild screen read is dropped
+        Assert.Null(FsaLandingWeight.Choose(null, 87400, 67400));            // A320neo: 6 read as 8
+        Assert.Equal(390000, FsaLandingWeight.Choose(null, 390000, 395000)); // agrees within 10 %: used
+        Assert.Null(FsaLandingWeight.Choose(null, 390000, null));            // nothing to check it against: not used
+        Assert.Null(FsaLandingWeight.Choose(null, null, 395000));            // the SimBrief figure is the caller's fallback, said as such
+    }
 }
