@@ -1,0 +1,102 @@
+{
+ "generated": "2026-12-19T09:59:04Z",
+ "date": "2026-12-19",
+ "missions": [
+  {
+   "title": "Fiji Drought Relief Operation",
+   "why": "Fiji has extended its national disaster state as El Niño-driven drought threatens water supplies across the islands.",
+   "task": "Deliver emergency water purification kits and relief supplies into Nadi International Airport.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "NFFN",
+   "to_name": "Nadi International Airport",
+   "source": "Fiji extends state of disaster as El Niño fuels severe drought",
+   "id": "2026-12-19-1"
+  },
+  {
+   "title": "Hokkaido Earthquake Support Flight",
+   "why": "A powerful magnitude 7.1 earthquake struck off the eastern coast of Hokkaido, prompting emergency regional response efforts.",
+   "task": "Transport inspection equipment and disaster assistance supplies to New Chitose Airport in Hokkaido.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "RJCC",
+   "to_name": "New Chitose Airport",
+   "source": "M7.1 East of Hokkaido, Japan",
+   "id": "2026-12-19-2"
+  },
+  {
+   "title": "Holiday Express Delivery Sprint",
+   "why": "Retail giants Amazon and Walmart are racing to speed up deliveries amid massive peak-season consumer demand.",
+   "task": "Fly urgent air cargo containers into the primary distribution hub at Cincinnati/Northern Kentucky International Airport.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "KCVG",
+   "to_name": "Cincinnati Northern Kentucky International Airport",
+   "source": "Amazon versus Walmart – the race for faster delivery",
+   "id": "2026-12-19-3"
+  },
+  {
+   "title": "MLS Champions Welcome in Vancouver",
+   "why": "The Vancouver Whitecaps defeated New England Revolution to claim their first-ever MLS Cup championship.",
+   "task": "Fly soccer supporters into Vancouver International Airport to celebrate the historic trophy win.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "CYVR",
+   "to_name": "Vancouver International Airport",
+   "source": "Muller helps Vancouver Whitecaps win first MLS Cup",
+   "id": "2026-12-19-4"
+  },
+  {
+   "title": "Second Test Showdown in Adelaide",
+   "why": "Australia and New Zealand face off in a closely fought second Test match at Adelaide Oval.",
+   "task": "Fly cricket fans into Adelaide Airport for the thrilling weekend stages of the Test match.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "YPAD",
+   "to_name": "Adelaide International Airport",
+   "source": "Second Test evenly poised after Head hits 151 - Australia v New Zealand scorecard",
+   "id": "2026-12-19-5"
+  },
+  {
+   "title": "London International Horse Show",
+   "why": "Olympic champion Charlotte Dujardin claimed double victory in dressage at the prestigious London International Horse Show.",
+   "task": "Fly equestrian enthusiasts into London City Airport for the premier equestrian competition at ExCeL London.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "EGLC",
+   "to_name": "London City Airport",
+   "source": "Dujardin secures double triumph in London",
+   "id": "2026-12-19-6"
+  },
+  {
+   "title": "Hollywood Dunesday Blockbuster Rush",
+   "why": "The dual box office launch of Avengers: Doomsday and Dune: Part Three is drawing huge crowds across US theaters.",
+   "task": "Fly excited movie fans into Los Angeles for major weekend premiere screenings and cinema events.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "KLAX",
+   "to_name": "Los Angeles International Airport",
+   "source": "US fans enjoy 'Dunesday' as blockbuster films released on same day",
+   "id": "2026-12-19-7"
+  },
+  {
+   "title": "Earthquake relief flight",
+   "why": "A magnitude 7.1 earthquake struck East of Hokkaido, Japan.",
+   "task": "Fly relief supplies and aid workers' equipment into Yuzhno-Sakhalinsk International Airport.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "UHSS",
+   "to_name": "Yuzhno-Sakhalinsk International Airport",
+   "source": "USGS: M7.1 East of Hokkaido, Japan",
+   "id": "2026-12-19-8"
+  }
+ ]
+}
