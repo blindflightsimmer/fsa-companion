@@ -125,7 +125,10 @@ public static class FsaPlanMatch
         var replaced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (hasRoute) replaced.Add("route");
         if (hasTime) { replaced.Add("deph"); replaced.Add("depm"); }
-        if (fresh != null) replaced.Add("date");
+        // the plan's own date goes with its time: without one SimBrief takes today, and a plan for tomorrow morning
+        // (or this evening's, copied after midnight) would be planned on the wrong day
+        DateTime? planDate = fresh == null && hasTime && plan.Times is { } pt ? DayOf(plan.DepTimeUtc, pt.OutUtc) : null;
+        if (fresh != null || planDate != null) replaced.Add("date");
         var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Where(p => !replaced.Contains(p.Split('=')[0])).ToList();
         if (hasRoute) pairs.Add("route=" + Uri.EscapeDataString(plan.Route.Trim()));
@@ -137,11 +140,22 @@ public static class FsaPlanMatch
         }
         else if (hasTime)
         {
+            if (planDate is { } d) pairs.Add("date=" + d.ToString("ddMMMyy", CultureInfo.InvariantCulture).ToUpperInvariant());
             pairs.Add("deph=" + (plan.DepTimeUtc / 100).ToString(CultureInfo.InvariantCulture));
             pairs.Add("depm=" + (plan.DepTimeUtc % 100).ToString(CultureInfo.InvariantCulture));
         }
         used = true;
         return head + "?" + string.Join("&", pairs);
+    }
+
+    /// <summary>The day a plan's "HHMM" departure falls on: the day of its off-block estimate, moved a day when the two
+    /// sit either side of midnight (est_out is the scheduled time in practice, but they are separate fields).</summary>
+    internal static DateTime DayOf(int hhmm, DateTime outUtc)
+    {
+        var t = outUtc.Date.AddHours(hhmm / 100).AddMinutes(hhmm % 100);
+        if ((t - outUtc).TotalHours > 12) t = t.AddDays(-1);
+        else if ((outUtc - t).TotalHours > 12) t = t.AddDays(1);
+        return t;
     }
 
     /// <summary>
@@ -158,7 +172,17 @@ public static class FsaPlanMatch
         var pairs = (q < 0 ? "" : dispatchUrl[(q + 1)..]).Split('&', StringSplitOptions.RemoveEmptyEntries).ToList();
         int? Value(string name) => pairs.Select(p => p.Split('=', 2)).Where(kv => kv.Length == 2 && kv[0].Equals(name, StringComparison.OrdinalIgnoreCase))
             .Select(kv => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out int v) ? v : (int?)null).FirstOrDefault();
-        if (Value("deph") is int h && Value("depm") is int m && h is >= 0 and < 24 && m is >= 0 and < 60)
+        string? dateText = pairs.Select(p => p.Split('=', 2)).Where(kv => kv.Length == 2 && kv[0].Equals("date", StringComparison.OrdinalIgnoreCase))
+            .Select(kv => Uri.UnescapeDataString(kv[1])).FirstOrDefault();
+        if (Value("deph") is int dh && Value("depm") is int dm && dh is >= 0 and < 24 && dm is >= 0 and < 60
+            && dateText != null && DateTime.TryParseExact(dateText, "ddMMMyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+        {
+            // a dated departure says which day itself: kept when it is at least the setup time away and within a day
+            // (a plan for this evening is 13 hours ahead of a morning and was being moved to 30 minutes from now)
+            double away = (day.Date.AddHours(dh).AddMinutes(dm) - nowUtc).TotalMinutes;
+            if (away >= SetupMinutes && away <= FsaOnTime.PlanAheadHours * 60) return dispatchUrl;
+        }
+        else if (Value("deph") is int h && Value("depm") is int m && h is >= 0 and < 24 && m is >= 0 and < 60)
         {
             // minutes until that time of day comes round next; more than 12 hours "ahead" is a time already past today
             double ahead = ((h * 60 + m) - (nowUtc.Hour * 60 + nowUtc.Minute) + 1440) % 1440;

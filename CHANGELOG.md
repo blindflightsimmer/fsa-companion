@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.45.2 - 19 December 2026
+- Fixed: a SimBrief plan for later today was treated as a plan for the wrong date when its departure was more than 12 hours away. A plan for 23:00 made in the morning got "generate a new SimBrief plan for when you are flying" in the Ready list, and Plan in SimBrief moved its departure to 30 minutes from now. A plan departing up to a day ahead now counts as it is, and Plan in SimBrief keeps its time and date. A departure more than 12 hours ago still asks for a new plan.
+- Briefing room: Leaving now has every hour up to 24 hours, not just 3, 4, 6, 12 and 24. When your latest SimBrief plan for the flight departs later than now, its exact time is in the list and the box starts on it. Thanks to Andreas for reporting it.
+
 ## 1.45.1 - 18 December 2026
 - Fixed: the maximum landing weight could be badly wrong, for example an A380's as 12,292 kg, so the Ready list said a normal plan landed hundreds of tonnes overweight. FSA Companion read the figure off the FS Airlines client's Flying page with text recognition, which misread it, and then kept the wrong figure for every later flight in that type. It now takes FS Airlines' maximum from the aircraft type page on its website, which is exact. The screen figure is used only when the website cannot be read and it agrees with your SimBrief airframe's. The wrongly kept figures are deleted, so nothing needs doing. Thanks to Andreas for reporting it.
 

@@ -1226,8 +1226,15 @@ public sealed partial class FsAirlinesForm : Form
                 "Briefing room", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
             SettingsManager.Save();
         }
+        // the pilot's own SimBrief plan for this flight puts its departure in Leaving, chosen first, so a flight
+        // planned for this evening is briefed for this evening (Andreas, 2026-12-19)
+        DateTime? planOut = null;
+        if (planning && await LatestPlanAsync() is { Times: { } times } plan
+            && string.Equals(plan.Origin, b.Dep, StringComparison.OrdinalIgnoreCase) && string.Equals(plan.Destination, b.Arr, StringComparison.OrdinalIgnoreCase))
+            planOut = times.OutUtc;
+        if (IsDisposed || _svc.Booked != b) return;
         using var room = new FsaBriefingRoomDialog(stepTitle != null ? Step("Briefing room", stepTitle) : title,
-            (departureUtc, fresh, onVatsim) => _svc.Briefings.BriefingRoomAsync(b, departureUtc, fresh, onVatsim), SayResult, s.BriefingOnVatsim == true, planning);
+            (departureUtc, fresh, onVatsim) => _svc.Briefings.BriefingRoomAsync(b, departureUtc, fresh, onVatsim), SayResult, s.BriefingOnVatsim == true, planning, planOut);
         var result = room.ShowDialog(this);
         if (room.OnVatsim != s.BriefingOnVatsim) { s.BriefingOnVatsim = room.OnVatsim; SettingsManager.Save(); }
         if (result != DialogResult.OK || !planning || _svc.Booked != b) return;

@@ -123,11 +123,17 @@ public sealed class FsaOnTime
     public bool IsFor(string flight, string dep, string arr) =>
         Same(Flight, flight) && Same(Dep, dep) && Same(Arr, arr);
 
-    /// <summary>A plan is used only when its off-block time is within this many hours of the flight (now, or the
-    /// actual off blocks): its date is the pilot's own choice and is never moved. Further away, which day was meant
-    /// cannot be told (07:00 seen at 20:00 is 13 hours late or 11 hours early), so the plan is left out and the pilot
-    /// is asked for a new one instead (<see cref="WrongDateLine"/>).</summary>
+    /// <summary>A plan is used only when its off-block time is at most this many hours BEFORE the flight (now, or the
+    /// actual off blocks): its date is the pilot's own choice and is never moved. Further back, which day was meant
+    /// cannot be told (07:00 seen at 20:00 is 13 hours late or 11 hours early: SimBrief's date starts on today), so
+    /// the plan is left out and the pilot is asked for a new one instead (<see cref="WrongDateLine"/>).</summary>
     public const double PlanWindowHours = 12;
+
+    /// <summary>A plan departing AHEAD of the flight is used up to a day ahead: a departure later than now is one
+    /// the pilot chose on purpose (SimBrief starts on the current time), so a plan for this evening made this
+    /// morning is for this flight. At 12 hours a 23:00 plan seen at 10:00 was called the wrong date and the
+    /// pilot told to make a new one (Andreas, 2026-12-19).</summary>
+    public const double PlanAheadHours = 24;
 
     /// <summary>Off blocks of the latest SimBrief plan for this flight's airports that was too far from the flight
     /// to use; null once a plan is taken.</summary>
@@ -136,7 +142,7 @@ public sealed class FsaOnTime
     /// <summary>True when a plan off blocks at <paramref name="planOut"/> may be timed against a flight at
     /// <paramref name="reference"/>.</summary>
     public static bool PlanDateFits(DateTime planOut, DateTime reference) =>
-        Math.Abs((reference - planOut).TotalHours) <= PlanWindowHours;
+        (reference - planOut).TotalHours is var late && late <= PlanWindowHours && -late <= PlanAheadHours;
 
     /// <summary>
     /// Takes the plan when it is for this flight's airports and its date fits the flight (<see cref="PlanWindowHours"/>);

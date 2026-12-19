@@ -29,6 +29,7 @@ internal sealed class FsaBriefingRoomDialog : Form
     private readonly List<(BriefingSuggestionKind kind, CheckBox box)> _boxes = new();
     private readonly DateTime _openedUtc = DateTime.UtcNow;
     private readonly bool _planning;
+    private readonly IReadOnlyList<LeavingChoice> _leavingChoices;
     private ComboBox? _fuel;
     private TextBox? _dispatch;
     private BriefingView? _view;
@@ -39,7 +40,7 @@ internal sealed class FsaBriefingRoomDialog : Form
     public BriefingChoice? Choice { get; private set; }
 
     /// <summary>The departure the last briefing was worked out for (also when planning without suggestions).</summary>
-    public DateTime DepartureUtc => _view?.DepartureUtc ?? BriefingLeaving.At(BriefingLeaving.DefaultMinutes, _openedUtc);
+    public DateTime DepartureUtc => _view?.DepartureUtc ?? ChosenDeparture();
 
     /// <summary>The "Flying on VATSIM" box as the pilot left it.</summary>
     public bool OnVatsim => _vatsim.Checked;
@@ -48,8 +49,12 @@ internal sealed class FsaBriefingRoomDialog : Form
     /// say whether the flight is on VATSIM (off: VATSIM is neither read nor mentioned).</param>
     /// <param name="planning">False when opened only to read (a flight already under way): the planning buttons
     /// and the choices are left out.</param>
-    public FsaBriefingRoomDialog(string title, Func<DateTime, bool, bool, Task<BriefingView>> load, Action<string> say, bool onVatsim, bool planning = true)
+    /// <param name="planOutUtc">The off-block time of the pilot's latest SimBrief plan for this flight, offered in
+    /// Leaving and chosen first when it is later than now and within a day (null: none).</param>
+    public FsaBriefingRoomDialog(string title, Func<DateTime, bool, bool, Task<BriefingView>> load, Action<string> say, bool onVatsim, bool planning = true,
+        DateTime? planOutUtc = null)
     {
+        _leavingChoices = BriefingLeaving.Choices(_openedUtc, planOutUtc);
         _load = load;
         _say = say;
         _planning = planning;
@@ -68,8 +73,8 @@ internal sealed class FsaBriefingRoomDialog : Form
 
         panel.Controls.Add(new Label { Text = "&Leaving", AutoSize = true, Margin = new Padding(3, 8, 3, 2), Font = bold });
         _leaving = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, AccessibleName = "Leaving", Font = font };
-        foreach (int m in BriefingLeaving.Minutes) _leaving.Items.Add(BriefingLeaving.Words(m, _openedUtc));
-        _leaving.SelectedIndex = Math.Max(0, BriefingLeaving.Minutes.ToList().IndexOf(BriefingLeaving.DefaultMinutes));
+        foreach (var c in _leavingChoices) _leaving.Items.Add(c.Words);
+        _leaving.SelectedIndex = BriefingLeaving.DefaultIndex(_leavingChoices, _openedUtc);
         _leaving.SelectedIndexChanged += async (_, _) => { if (!_filling) await ChangedAsync(); };
         panel.Controls.Add(_leaving);
         _vatsim = new CheckBox { Text = "Flying on &VATSIM", Checked = onVatsim, AutoSize = true, FlatStyle = FlatStyle.System, Font = font, Margin = new Padding(3, 8, 3, 2) };
@@ -101,7 +106,7 @@ internal sealed class FsaBriefingRoomDialog : Form
     }
 
     private DateTime ChosenDeparture() =>
-        BriefingLeaving.At(BriefingLeaving.Minutes[Math.Max(0, _leaving.SelectedIndex)], _openedUtc);
+        _leavingChoices[_leaving.SelectedIndex >= 0 ? _leaving.SelectedIndex : BriefingLeaving.DefaultIndex(_leavingChoices, _openedUtc)].At;
 
     private int ChosenFuelMinutes() => _fuel is { SelectedIndex: >= 0 } f ? f.SelectedIndex * FsaDispatch.StepMinutes : _view?.ExtraFuelMinutes ?? 0;
 

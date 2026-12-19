@@ -389,10 +389,10 @@ public class PlanInSimBriefLinkTests
         Assert.DoesNotContain("deph=7", url);
         Assert.DoesNotContain("deph=9", url);
 
-        // the same plan seen within 12 hours keeps its own time, and no date is sent
+        // the same plan seen within 12 hours keeps its own time, with its own date
         string same = FsaPlanMatch.WithPlanRouteAndTime(FsaLink, old, "EIDW", "EGKK", out _, new DateTime(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc));
         Assert.Contains("deph=7", same);
-        Assert.DoesNotContain("date=", same);
+        Assert.Contains("date=01DEC26", same);
     }
 
     [Fact]

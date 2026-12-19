@@ -95,21 +95,30 @@ public sealed record BriefingChoice(int ExtraFuelMinutes, int ExtraTaxiMinutes, 
     }
 }
 
+/// <summary>One choice in the briefing room's Leaving box: the departure it stands for and the words it shows.</summary>
+public sealed record LeavingChoice(DateTime At, string Words, bool IsPlan);
+
 /// <summary>The briefing room's "Leaving" choices: when the pilot means to be off the stand.</summary>
 public static class BriefingLeaving
 {
     /// <summary>Minutes from now for each choice, in the order shown: every quarter of an hour to two hours, then
-    /// longer waits.</summary>
-    public static readonly IReadOnlyList<int> Minutes = new[] { 15, 30, 45, 60, 75, 90, 105, 120, 180, 240, 360, 720, 1440 };
+    /// every hour to a day. It used to jump from 6 to 12 to 24 hours, so a flight planned for this evening could not
+    /// be briefed for its own time (Andreas, 2026-12-19: a SimBrief plan for 23:00 offered 12 or 24 hours).</summary>
+    public static readonly IReadOnlyList<int> Minutes =
+        new[] { 15, 30, 45, 60, 75, 90, 105, 120 }.Concat(Enumerable.Range(3, 22).Select(h => h * 60)).ToArray();
 
     /// <summary>The choice the box starts on: the time to set up in SimBrief (<see cref="FsaPlanMatch.SetupMinutes"/>).</summary>
     public const int DefaultMinutes = 30;
 
+    /// <summary>The longest wait a SimBrief plan's own departure is offered for, the same day ahead the box reaches.</summary>
+    public const int MaxPlanMinutes = 24 * 60;
+
     /// <summary>"In 30 minutes, at 14:35 UTC" for a choice; times are rounded up to five minutes as the SimBrief
     /// link's are.</summary>
-    public static string Words(int minutes, DateTime nowUtc)
+    public static string Words(int minutes, DateTime nowUtc) => WordsAt(minutes, At(minutes, nowUtc), nowUtc);
+
+    private static string WordsAt(int minutes, DateTime at, DateTime nowUtc)
     {
-        var at = At(minutes, nowUtc);
         // under two hours the minutes are said as minutes ("75 minutes"), the way a pilot says them
         string span = minutes == 60 ? "1 hour" : minutes < 120 ? $"{minutes} minutes"
             : minutes % 60 == 0 ? $"{minutes / 60} hours"
@@ -123,5 +132,37 @@ public static class BriefingLeaving
         t = new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, DateTimeKind.Utc);
         int over = t.Minute % 5;
         return over == 0 ? t : t.AddMinutes(5 - over);
+    }
+
+    /// <summary>
+    /// The Leaving box's choices in time order. When the pilot's latest SimBrief plan for this flight departs later
+    /// than now and within a day, its own off-block time is one of them, at its exact minute: "In 12 hours 55 minutes,
+    /// at 23:00 UTC, your SimBrief plan's departure".
+    /// </summary>
+    public static IReadOnlyList<LeavingChoice> Choices(DateTime nowUtc, DateTime? planOutUtc = null)
+    {
+        var list = Minutes.Select(m => new LeavingChoice(At(m, nowUtc), Words(m, nowUtc), false)).ToList();
+        if (planOutUtc is { } p)
+        {
+            var at = new DateTime(p.Year, p.Month, p.Day, p.Hour, p.Minute, 0, DateTimeKind.Utc);
+            int minutes = (int)Math.Round((at - nowUtc).TotalMinutes, MidpointRounding.AwayFromZero);
+            if (minutes >= 1 && minutes <= MaxPlanMinutes)
+            {
+                list.RemoveAll(c => c.At == at);
+                list.Add(new LeavingChoice(at, WordsAt(minutes, at, nowUtc) + ", your SimBrief plan's departure", true));
+                list.Sort((a, b) => a.At.CompareTo(b.At));
+            }
+        }
+        return list;
+    }
+
+    /// <summary>The choice the box starts on: the SimBrief plan's departure when it is offered, else
+    /// <see cref="DefaultMinutes"/> from now.</summary>
+    public static int DefaultIndex(IReadOnlyList<LeavingChoice> choices, DateTime nowUtc)
+    {
+        int plan = choices.ToList().FindIndex(c => c.IsPlan);
+        if (plan >= 0) return plan;
+        var at = At(DefaultMinutes, nowUtc);
+        return Math.Max(0, choices.ToList().FindIndex(c => c.At == at));
     }
 }
