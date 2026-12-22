@@ -2806,18 +2806,12 @@ public sealed partial class FsAirlinesService : IDisposable
             }
             catch (Exception ex) { Log.Info("packages", $"SimBrief plan: {ex.Message}"); }
         }
-        var w = SimBriefMyAirframes.Kept.WeightsFor(icao) ?? FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
-        double? fsaMzfw = await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), dow = await TypeSpecKgAsync(typeId, "Dry Operating Weight");
         // the seats the aircraft has NOW, from its own page: the airline's log remembers the most it ever carried,
         // which is wrong for a while after a layout change; the log only when the page cannot be read
-        int? seats = null;
-        try
-        {
-            var login = await EnsureLoginAsync();
-            if (login.Ok && await Web.GetAircraftSeatsAsync(Credentials().Item1, Pilot!.PilotId, aircraftId, WebSignIn) is { } now) seats = now.Economy + now.Business + now.First;
-            seats ??= (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao);
-        }
-        catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); }
+        int? seats = await AircraftSeatsAsync(aircraftId, icao, typeId);
+        // a freighter: the weights of the freighter airframe the pilot chose, not the type's passenger one
+        var w = SimBriefMyAirframes.Kept.WeightsFor(icao, freight: seats == 0) ?? FsaPayloadRoom.FromPlan(plan, icao) ?? await SimBriefAirframes.GetAsync(icao);
+        double? fsaMzfw = await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), dow = await TypeSpecKgAsync(typeId, "Dry Operating Weight");
         double? airframeCargo = seats is int full && FsaPayloadRoom.AirframeCargoRoom(w, full) is double afRoom ? afRoom - FsaPayloadRoom.CrewKg(full) : null;
         double? room = FsaPayloadRoom.PreBookingRoom(fsaMzfw, w?.MzfwKg, dow, seats, plan?.CargoKg, airframeCargo);
         Log.Info("packages", FormattableString.Invariant($"room before booking {aircraftId} ({icao}) {dep}-{arr}: FSA MZFW {fsaMzfw}, SimBrief MZFW {w?.MzfwKg} ({w?.Source}), DOW {dow}, seats {seats}, plan cargo {plan?.CargoKg}, airframe cargo room {airframeCargo}, room {room}"));
@@ -2825,18 +2819,32 @@ public sealed partial class FsAirlinesService : IDisposable
             ? "How much this aircraft can take under its maximum zero fuel weight is not known, so only FS Airlines' free payload limits the load."
             : plan != null
                 ? FormattableString.Invariant($"Your SimBrief plan carries {FsaWeight.Text(plan.CargoKg)} of cargo, so that is the most packages loaded.")
+                : seats == 0 ? "That keeps the freighter within its maximum zero fuel weight."
                 : "That leaves room for a full cabin under the maximum zero fuel weight.";
         double? mz = (fsaMzfw, w?.MzfwKg) switch { (double a, double b) => Math.Min(a, b), (double a, _) => a, (_, double b) => b, _ => null };
         return new(room, mz, null, note) { Source = w?.Source ?? "" };
     }
 
-    /// <summary>The seats an aircraft has now (its own page on the website; the kept airline log without it), or null.</summary>
-    public async Task<int?> AircraftSeatsAsync(int aircraftId, string icao)
+    /// <summary>Seats read from an aircraft's own page, kept a minute: one booking asks several times.</summary>
+    private readonly Dictionary<int, (int seats, DateTime at)> _seatsRead = new();
+
+    /// <summary>The seats an aircraft has now, 0 for a freighter: its own page on the website; without it, 0 when FS
+    /// Airlines lists its type with no seats ("737-800BCF"), else the kept airline log. Null when not known. The type
+    /// comes before the log because the log answers by ICAO code, and a freighter shares its code with the passenger
+    /// aircraft (B738): it would be given 184 seats.</summary>
+    public async Task<int?> AircraftSeatsAsync(int aircraftId, string icao, int typeId)
     {
         try
         {
+            if (_seatsRead.TryGetValue(aircraftId, out var kept) && (DateTime.UtcNow - kept.at).TotalSeconds < 60) return kept.seats;
             var login = await EnsureLoginAsync();
-            if (login.Ok && await Web.GetAircraftSeatsAsync(Credentials().Item1, Pilot!.PilotId, aircraftId, WebSignIn) is { } now) return now.Economy + now.Business + now.First;
+            if (login.Ok && await Web.GetAircraftSeatsAsync(Credentials().Item1, Pilot!.PilotId, aircraftId, WebSignIn) is { } now)
+            {
+                int seats = now.Economy + now.Business + now.First;
+                _seatsRead[aircraftId] = (seats, DateTime.UtcNow);
+                return seats;
+            }
+            if (typeId > 0 && (await TypesAsync())?.TryGetValue(typeId, out var type) == true && type.Passengers == 0) return 0;
             return (await EarningsModelAsync(mayAsk: false))?.SeatCount(aircraftId, icao);
         }
         catch (Exception ex) { Log.Info("packages", $"seats: {ex.Message}"); return null; }
@@ -2850,7 +2858,7 @@ public sealed partial class FsAirlinesService : IDisposable
         try
         {
             return FsaPayloadRoom.ScheduledOverWords(w, await TypeSpecKgAsync(typeId, "Max Zero Fuel Weight"), await TypeSpecKgAsync(typeId, "Dry Operating Weight"),
-                await TypeSpecKgAsync(typeId, "Cargo Space"), await AircraftSeatsAsync(aircraftId, icao));
+                await TypeSpecKgAsync(typeId, "Cargo Space"), await AircraftSeatsAsync(aircraftId, icao, typeId));
         }
         catch (Exception ex) { Log.Info("packages", $"scheduled over warning: {ex.Message}"); return null; }
     }

@@ -17,6 +17,7 @@ public sealed record FsaAirlineFlight(int Id, int PilotId, string Pilot, string 
     // the rest of the same getFlightReports row (measured 2026-11-29, BVI0948 EIDW-EKCH): block times as HHMM UTC
     // ("deptime" 1707, "arrtime" 1910), the aircraft, and the report's money and fuel figures. Optional, so the
     // records built elsewhere (and in tests) stay as they are.
+    public string PlannedArr { get; init; } = "";
     public int DepTime { get; init; } = -1;
     public int ArrTime { get; init; } = -1;
     public int AircraftId { get; init; }

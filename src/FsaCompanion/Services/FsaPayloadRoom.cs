@@ -26,7 +26,7 @@ public static class FsaPayloadRoom
         if (w == null || w.MzfwKg <= 0) return null;
         double zfw;
         if (bookingZfwKg is double z && z > 0) zfw = z;
-        else if (w.OewKg > 0 && w.PaxKg > 0) zfw = w.OewKg + Math.Max(0, passengers) * w.PaxKg + Math.Max(0, cargoKg);
+        else if (w.OewKg > 0 && (w.PaxKg > 0 || passengers <= 0)) zfw = w.OewKg + Math.Max(0, passengers) * w.PaxKg + Math.Max(0, cargoKg);
         else return null;
         return Math.Floor(w.MzfwKg - zfw - MarginKg);
     }
@@ -108,7 +108,8 @@ public static class FsaPayloadRoom
     /// </summary>
     public static double? AirframeCargoRoom(FsaAirframeWeights? w, int passengers)
     {
-        if (w == null || w.MzfwKg <= 0 || w.OewKg <= 0 || w.PaxKg <= 0) return null;
+        // a freighter's airframe may give no passenger weight, and none is needed for it
+        if (w == null || w.MzfwKg <= 0 || w.OewKg <= 0 || (w.PaxKg <= 0 && passengers > 0)) return null;
         return Math.Floor(w.MzfwKg - w.OewKg - Math.Max(0, passengers) * w.PaxKg - MarginKg);
     }
 
@@ -126,7 +127,7 @@ public static class FsaPayloadRoom
         if (fsaCargoSpaceKg is double space && space > 0) fsaCargo = Math.Min(fsaCargo, space);
         double over = Math.Max(0, fsaCargo) - (room - CrewKg(n));
         if (over < 100) return null;
-        return FormattableString.Invariant($"With a full cabin, FS Airlines can load about {FsaWeight.Text(over)} more than {w!.Source} can carry (its maximum zero fuel weight is {FsaWeight.Text(w.MzfwKg)}). A scheduled flight's load cannot be limited: Plan in SimBrief will leave off what does not fit, and you load the aircraft to the plan. ");
+        return FormattableString.Invariant($"{(n > 0 ? "With a full cabin, FS Airlines" : "FS Airlines")} can load about {FsaWeight.Text(over)} more than {w!.Source} can carry (its maximum zero fuel weight is {FsaWeight.Text(w.MzfwKg)}). A scheduled flight's load cannot be limited: Plan in SimBrief will leave off what does not fit, and you load the aircraft to the plan. ");
     }
 
     /// <summary>The cabin crew FS Airlines adds for this many seats, kg. Its SimBrief link carries them in the

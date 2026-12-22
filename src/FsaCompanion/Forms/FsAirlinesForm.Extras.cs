@@ -335,6 +335,25 @@ public sealed partial class FsAirlinesForm
         dlg.ShowDialog(this);
     }
 
+    /// <summary>The All flights window: the same whole record as the passport's, by year and month.</summary>
+    private async Task ShowAllFlightsAsync()
+    {
+        _reportStatus.Text = "Reading all your flights...";
+        var history = await _svc.HistoryOrEmptyAsync();
+        if (IsDisposed) return;
+        _reportStatus.Text = history == null ? "Your flights could not be read. Try again in a moment."
+            : history.Count == 0 ? "No flight reports yet." : "";
+        if (history is not { Count: > 0 }) { SayResult(_reportStatus.Text); return; }
+        using var dlg = new FsaAllFlightsDialog(history, AirportLabel, async id =>
+        {
+            var r = await _svc.Api.GetReportDetailAsync(id);
+            if (r.Ok && r.Data is { } d) return ReportLines(d);
+            SayResult(r.Explain());
+            return null;
+        });
+        dlg.ShowDialog(this);
+    }
+
     // =====================================================================
     // the ready-to-fly check (before the client's Fly!)
     // =====================================================================

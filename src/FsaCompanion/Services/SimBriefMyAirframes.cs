@@ -55,6 +55,12 @@ public static class SimBriefAirframeGuess
         return best < 0 ? 0 : best;
     }
 
+    /// <summary>For an aircraft with no seats: the airframe kept for it, unless that is a passenger one and SimBrief
+    /// lists a freighter for the type. Until 1.46.0 the choice hid the freighters, so a passenger airframe was all a
+    /// pilot could pick (737-800BCF, 2026-12-21): it is asked again instead of used without a word.</summary>
+    public static string? KeptForFreighter(IReadOnlyList<SimBriefAirframeChoice> choices, string? keptId) =>
+        keptId != null && choices.Any(c => c.Seats == 0) && choices.FirstOrDefault(c => c.Id == keptId) is { Seats: > 0 } ? null : keptId;
+
     private static readonly HashSet<string> Makers = new(StringComparer.OrdinalIgnoreCase) { "Airbus", "Boeing", "Embraer", "Bombardier", "McDonnell", "Douglas", "ATR", "Cessna", "De", "Havilland", "Canada" };
 
     private static int IndexOf(IReadOnlyList<SimBriefAirframeChoice> choices, string id)

@@ -591,6 +591,7 @@ public sealed class FsaApiClient
             Unix(r, "ts"), S(r, "ac_type"), D(r, "hours"), D(r, "distance"), I(r, "pax"), D(r, "cargo_kg"), D(r, "packages_kg"),
             D(r, "salary"), D(r, "income"), D(r, "rating"), I(r, "vs"))
         {
+            PlannedArr = S(r, "pln_arr"),
             DepTime = Has(r, "deptime") ? I(r, "deptime") : -1, ArrTime = Has(r, "arrtime") ? I(r, "arrtime") : -1,
             AircraftId = I(r, "ac_id"), RouteId = I(r, "route_id"),
             PaxEconomy = I(r, "pax_economy"), PaxBusiness = I(r, "pax_business"), PaxFirst = I(r, "pax_first"),

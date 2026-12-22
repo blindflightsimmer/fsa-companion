@@ -1148,8 +1148,10 @@ public sealed partial class FsAirlinesForm : Form
     /// (<see cref="SimBriefAirframeGuess"/>). The choice names the airframe in the SimBrief link and gives the
     /// maximum zero fuel weight the load is kept under. Only for pilots with a SimBrief username; skipped when
     /// SimBrief lists nothing to choose between. Cancel keeps what was kept before. Returns the weights now kept.
+    /// <paramref name="freight"/>: no passengers on this booking, so freighter airframes are listed too;
+    /// <paramref name="freighter"/>: the aircraft itself has no seats, so the choice starts on one.
     /// </summary>
-    private async Task<FsaAirframeWeights?> ChooseSimBriefAirframeAsync(int aircraftId, int typeId, string icao, string typeName, bool freight, bool ask = false)
+    private async Task<FsaAirframeWeights?> ChooseSimBriefAirframeAsync(int aircraftId, int typeId, string icao, string typeName, bool freight, bool ask = false, bool freighter = false)
     {
         var mine = SimBriefMyAirframes.Kept;
         _airframeKeptNote = "";
@@ -1163,6 +1165,7 @@ public sealed partial class FsAirlinesForm : Form
             // an airframe of the pilot's own (from a plan read) is not in SimBrief's public list: offered first
             if (kept != null && choices.All(c => c.Id != kept))
                 choices.Insert(0, new SimBriefAirframeChoice(kept, icao.ToUpperInvariant(), "Your own airframe, from your last plan with this type", -1, mine.WeightsFor(icao, freight)));
+            if (freighter) { last = SimBriefAirframeGuess.KeptForFreighter(choices, last); kept = SimBriefAirframeGuess.KeptForFreighter(choices, kept); }
             // the airframe this very aircraft was last flown with is used without asking (2026-12-08): the booking
             // says which, and it is changed from the charter's summary or with SimBrief airframe on the Flight tab
             if (!ask && last != null && choices.FirstOrDefault(c => c.Id == last) is { } same)
@@ -1171,7 +1174,7 @@ public sealed partial class FsAirlinesForm : Form
                 _airframeKeptNote = $"SimBrief airframe: {same.Label}, as last time with this aircraft.";
                 return mine.WeightsFor(icao, freight);
             }
-            int start = SimBriefAirframeGuess.Index(choices, last, kept, typeName, await _svc.TypeMzfwAsync(typeId), last == null && kept == null ? await _svc.AircraftSeatsAsync(aircraftId, icao) : null, freight);
+            int start = SimBriefAirframeGuess.Index(choices, last, kept, typeName, await _svc.TypeMzfwAsync(typeId), last == null && kept == null ? await _svc.AircraftSeatsAsync(aircraftId, icao, typeId) : null, freight);
             if (IsDisposed) return mine.WeightsFor(icao, freight);
             string Line(SimBriefAirframeChoice c) =>
                 c.Label + (c.Name.Length > 0 && !c.Label.Contains(c.Name, StringComparison.OrdinalIgnoreCase) ? ", " + c.Name : "") +
@@ -1200,9 +1203,9 @@ public sealed partial class FsAirlinesForm : Form
         if (_svc.Booked?.Aircraft is not { } ac || ac.Icao.Length == 0) { SayResult("Load your booked flight first."); return; }
         if (string.IsNullOrWhiteSpace(Settings.SimBriefUsername)) { SayResult("Enter your SimBrief username in Settings first."); return; }
         var full = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Registration == ac.Registration);
-        bool freight = full != null && await _svc.AircraftSeatsAsync(full.Id, ac.Icao) == 0;
+        bool freight = full != null && await _svc.AircraftSeatsAsync(full.Id, ac.Icao, full.TypeId) == 0;
         string before = SimBriefMyAirframes.Pick(ac.Icao, SimBriefMyAirframes.Kept, Array.Empty<SimBriefAirframeRef>(), freight) ?? "";
-        var w = await ChooseSimBriefAirframeAsync(full?.Id ?? 0, full?.TypeId ?? 0, ac.Icao, full != null ? _svc.TypeName(full) : AircraftTypes.Name(ac.Icao), freight, ask: true);
+        var w = await ChooseSimBriefAirframeAsync(full?.Id ?? 0, full?.TypeId ?? 0, ac.Icao, full != null ? _svc.TypeName(full) : AircraftTypes.Name(ac.Icao), freight, ask: true, freighter: freight);
         string after = SimBriefMyAirframes.Pick(ac.Icao, SimBriefMyAirframes.Kept, Array.Empty<SimBriefAirframeRef>(), freight) ?? "";
         SayResult(after == before ? "The SimBrief airframe is unchanged."
             : "SimBrief airframe changed" + (w != null ? FormattableString.Invariant($": maximum zero fuel weight {FsaWeight.Text(w.MzfwKg)}") : "") + ". Plan in SimBrief uses it; a plan already made is not changed.");
@@ -2179,7 +2182,8 @@ public sealed partial class FsAirlinesForm : Form
             preferAircraftId = arrived.Id;
         }
         // packages first: once booked, FS Airlines' own cargo has taken the room (not for training flights)
-        var airframe = await ChooseSimBriefAirframeAsync(ac.Id, ac.TypeId, ac.Icao, _svc.TypeName(ac), freight: false);
+        bool freighter = await _svc.AircraftSeatsAsync(ac.Id, ac.Icao, ac.TypeId) == 0;
+        var airframe = await ChooseSimBriefAirframeAsync(ac.Id, ac.TypeId, ac.Icao, _svc.TypeName(ac), freight: freighter, freighter: freighter);
         // a scheduled flight's load cannot be limited: the pilot is told when it will be more than the airframe carries
         if (_airframeKeptNote.Length > 0) lead += _airframeKeptNote + " ";
         if (!trainingAircraftOnly && await _svc.ScheduledOverWordsAsync(airframe, ac.Id, ac.TypeId, ac.Icao) is { } overWords) lead += overWords;
@@ -2396,13 +2400,15 @@ public sealed partial class FsAirlinesForm : Form
         // simulator aircraft can be loaded to and the SimBrief plan can carry in full
         var fullAc = (await _svc.FleetListAsync())?.FirstOrDefault(a => a.Id == ac.Id);
         int? askedPax = pax, askedCargo = cargo;
+        int? seats = await _svc.AircraftSeatsAsync(ac.Id, ac.Icao, fullAc?.TypeId ?? 0);
+        bool freighter = seats == 0;
         bool askAirframe = false;
         while (true)
         {
         pax = askedPax; cargo = askedCargo;
         string capWords = "";
-        if (await ChooseSimBriefAirframeAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, acType, freight: pax == 0, ask: askAirframe) is { } airframeWeights
-            && (pax ?? await _svc.AircraftSeatsAsync(ac.Id, ac.Icao)) is int seated
+        if (await ChooseSimBriefAirframeAsync(ac.Id, fullAc?.TypeId ?? 0, ac.Icao, acType, freight: pax == 0 || freighter, ask: askAirframe, freighter: freighter) is { } airframeWeights
+            && (freighter ? 0 : pax ?? seats) is int seated
             && FsaPayloadRoom.AirframeCargoRoom(airframeWeights, seated) is double cargoRoom)
         {
             // the passengers alone over the airframe: they are limited too (never raised above the pilot's own limit)
@@ -2416,11 +2422,11 @@ public sealed partial class FsAirlinesForm : Form
             if (cargo is not int asked || asked > cap)
             {
                 cargo = cap;
-                capWords += FormattableString.Invariant($" The cargo limit is set from {airframeWeights.Source}: its maximum zero fuel weight of {FsaWeight.Text(airframeWeights.MzfwKg)} leaves {FsaWeight.Text(cap)} for cargo beside {seated} passengers.");
+                capWords += FormattableString.Invariant($" The cargo limit is set from {airframeWeights.Source}: its maximum zero fuel weight of {FsaWeight.Text(airframeWeights.MzfwKg)} leaves {FsaWeight.Text(cap)} for cargo{(seated > 0 ? $" beside {seated} passengers" : "")}.");
             }
         }
         string summary = $"Book a charter with {ac.Registration}, {acType}, to {dest}" + (_charterDestName.Text.Length > 0 && !_charterDestName.Text.StartsWith("Not found") ? $" ({_charterDestName.Text})" : "")
-                         + $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}, cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?" + capWords;
+                         + (freighter ? ", a freighter with no passengers" : $", passengers {(pax is int p ? $"limited to {p}" : "not limited")}") + $", cargo {(cargo is int c ? $"limited to {c} kg" : "not limited")}?" + capWords;
         if (_airframeKeptNote.Length == 0)
         {
             if (MessageBox.Show(this, summary, Step("Book the charter?", "FS Airlines charter"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -3154,6 +3160,9 @@ public sealed partial class FsAirlinesForm : Form
         refresh.Click += async (_, _) => { using var fresh = FsaCallGate.Fresh(); await LoadCareerAsync(); await LoadReportsAsync(); };
         var record = Row();
         record.Controls.Add(refresh);
+        var all = new Button { Text = "All f&lights", AutoSize = true };
+        all.Click += async (_, _) => await OnceAsync("all-flights", false, async () => { await ShowAllFlightsAsync(); return true; });
+        record.Controls.Add(all);
         var passport = new Button { Text = "&Passport", AutoSize = true };
         passport.Click += async (_, _) => await ShowRecordAsync("Passport", "Countries you have flown to",
             h => FsaPassport.PassportLines(h, FsaChallenges.CountryForCount, AirportLabel));

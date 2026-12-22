@@ -50,6 +50,26 @@ public class SimBriefAirframeChoiceTests
     }
 
     [Fact]
+    public void A_freighter_is_asked_again_when_a_passenger_airframe_was_kept_for_it()
+    {
+        var c = Choices("B737");
+        Assert.Null(SimBriefAirframeGuess.KeptForFreighter(c, "5_1"));          // a passenger airframe, and a freighter is listed
+        Assert.Equal("5_2", SimBriefAirframeGuess.KeptForFreighter(c, "5_2"));  // the freighter stays
+        Assert.Equal("7_7", SimBriefAirframeGuess.KeptForFreighter(c, "7_7"));  // the pilot's own, not in the list
+        Assert.Equal("80_2", SimBriefAirframeGuess.KeptForFreighter(Choices("A320"), "80_2"));   // no freighter listed
+        Assert.Null(SimBriefAirframeGuess.KeptForFreighter(c, null));
+    }
+
+    [Fact]
+    public void A_freighters_cargo_room_needs_no_passenger_weight_and_its_words_name_no_cabin()
+    {
+        var w = Choices("B737")[2].Weights! with { PaxKg = 0 };
+        Assert.Equal(55202 - 36000 - 50, FsaPayloadRoom.AirframeCargoRoom(w, 0));
+        Assert.Null(FsaPayloadRoom.AirframeCargoRoom(w, 100));
+        Assert.StartsWith("FS Airlines can load about", FsaPayloadRoom.ScheduledOverWords(w, 60000, 36000, 24000, 0));
+    }
+
+    [Fact]
     public void A_passenger_booking_never_starts_on_a_freighter()
         => Assert.NotEqual(2, SimBriefAirframeGuess.Index(Choices("B737"), null, null, "Boeing 737-700BDSF", 55202, null, false));
 

@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.46.0 - 22 December 2026
+- New, Logbook tab: All flights (Alt+L). It lists every flight you have flown with the airline, not just the last 20. Choose a year and a month, each with its number of flights, and press Enter on a flight to read its report.
+- Fixed: booking a freighter now offers SimBrief's freighter airframes, such as PMDG's 737-800BCF. They were left out unless you limited a charter to 0 passengers, and never offered for a scheduled flight. If a passenger airframe was kept for a freighter because of that, you are asked again. Thanks to Andreas for reporting it.
+- Fixed: for a freighter, the room for packages and the cargo limit are worked out from the freighter airframe's weights with no passengers. Before, packages used the type's passenger airframe, and when the aircraft's page could not be read, the seats of a passenger aircraft of the same type.
+
 ## 1.45.2 - 19 December 2026
 - Fixed: a SimBrief plan for later today was treated as a plan for the wrong date when its departure was more than 12 hours away. A plan for 23:00 made in the morning got "generate a new SimBrief plan for when you are flying" in the Ready list, and Plan in SimBrief moved its departure to 30 minutes from now. A plan departing up to a day ahead now counts as it is, and Plan in SimBrief keeps its time and date. A departure more than 12 hours ago still asks for a new plan.
 - Briefing room: Leaving now has every hour up to 24 hours, not just 3, 4, 6, 12 and 24. When your latest SimBrief plan for the flight departs later than now, its exact time is in the list and the box starts on it. Thanks to Andreas for reporting it.
