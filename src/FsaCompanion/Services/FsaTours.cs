@@ -478,6 +478,10 @@ public static class FsaTours
         // FNV-1a: the same on every computer and every version of .NET (string.GetHashCode is not)
         uint h = 2166136261;
         foreach (char c in id + "#" + seed.ToString(CultureInfo.InvariantCulture)) { h ^= c; h *= 16777619; }
+        // The month is at the end of the text, where FNV-1a alone hardly changes the order: the same tours came back
+        // month after month. These last steps (MurmurHash3's) spread it. December 2026 keeps the set it began with.
+        if (seed <= 2026 * 12 + 12) return h;
+        h ^= h >> 16; h *= 0x85ebca6b; h ^= h >> 13; h *= 0xc2b2ae35; h ^= h >> 16;
         return h;
     }
 

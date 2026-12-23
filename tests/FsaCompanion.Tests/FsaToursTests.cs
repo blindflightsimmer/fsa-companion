@@ -368,6 +368,19 @@ public class FsaToursTests
     }
 
     [Fact]
+    public void The_featured_tours_really_change_from_month_to_month()
+    {
+        var tours = FsAirlinesService.BuiltInTours();
+        var months = Enumerable.Range(0, 25).Select(m => FsaTours.Featured(tours, new DateTime(2026, 12, 1).AddMonths(m)).Select(t => t.Id).ToList()).ToList();
+        var shared = months.Zip(months.Skip(1), (a, b) => a.Intersect(b).Count()).ToList();
+        Assert.True(shared.Max() <= 3 && shared.Average() < 1.5, string.Join(" ", shared));
+        Assert.True(months.SelectMany(x => x).Distinct().Count() >= 60);
+        // the set December 2026 began with stays until its end
+        Assert.Equal(new[] { "Caribbean Island Hop", "Ski Season", "Norway in Depth", "Overland to Kathmandu", "City Breaks", "Express Night Shift" },
+            FsaTours.Featured(tours, new DateTime(2026, 12, 31)).Select(t => t.Name));
+    }
+
+    [Fact]
     public void The_a350_tours_are_in_the_spotlight_until_the_end_of_january_quickest_first()
     {
         var tours = FsAirlinesService.BuiltInTours();
