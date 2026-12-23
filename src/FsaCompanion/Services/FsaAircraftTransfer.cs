@@ -38,9 +38,10 @@ public sealed partial class FsaWebsite
             {
                 ["ap_select"] = "", ["airport"] = icao.ToUpperInvariant(), ["transfer"] = "transfer",
             }).ConfigureAwait(false);
-            return FsaAircraftTransferParser.Quote(html) is { } q
-                ? (q, null)
-                : (null, FsaAircraftTransferParser.Problem(html) ?? "FS Airlines did not quote the transfer");
+            if (FsaAircraftTransferParser.Quote(html) is { } q) return (q, null);
+            string words = FsaAircraftTransferParser.MainText(html);
+            Log.Info("fsairlines", $"aircraft transfer {aircraftId} to {icao}: no quote: {words[..Math.Min(1200, words.Length)]}");
+            return (null, FsaAircraftTransferParser.Problem(html) ?? "FS Airlines did not quote the transfer");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -85,7 +86,10 @@ public static class FsaAircraftTransferParser
 
     public static FsaAircraftTransferQuote? Quote(string html)
     {
-        if (!html.Contains("instant_transfer", StringComparison.Ordinal)) return null;
+        // with no instant transfer on offer the page has no "Transfer type" box at all, only the standard cost and the
+        // button (9V-SMS at KSFO, 2026-12-23, hours after its last flight): still a quote, for a standard transfer
+        bool typeBox = html.Contains("instant_transfer", StringComparison.Ordinal);
+        if (!typeBox && !Regex.IsMatch(html, @"name=['""]confirm['""]", RegexOptions.IgnoreCase)) return null;
         string? Cell(string label)
         {
             var m = Regex.Match(html, $@"<td>\s*{Regex.Escape(label)}\s*</td>\s*<td>(.*?)</(?:td|tr)>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
@@ -101,7 +105,7 @@ public static class FsaAircraftTransferParser
         // quote stands while at least one is left, so no instant transfer today does not stop a standard one
         var box = Regex.Match(html, @"<select[^>]*name=['""]instant_transfer['""][^>]*>(.*?)</select>", RegexOptions.IgnoreCase | RegexOptions.Singleline).Groups[1].Value;
         bool Offers(string value) => box.Length == 0 || Regex.IsMatch(box, $@"value=['""]{value}['""]", RegexOptions.IgnoreCase);
-        bool standardOk = standard > 0 && Offers("0"), instantOk = instant > 0 && Offers("2");
+        bool standardOk = standard > 0 && Offers("0"), instantOk = typeBox && instant > 0 && Offers("2");
         if (!standardOk && !instantOk) return null;
         return new FsaAircraftTransferQuote(icao, Cell("City") ?? "", nm, hours, standard, instant)
         { StandardOffered = standardOk, InstantOffered = instantOk };

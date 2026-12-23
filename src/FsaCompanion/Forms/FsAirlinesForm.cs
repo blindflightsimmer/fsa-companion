@@ -686,6 +686,12 @@ public sealed partial class FsAirlinesForm : Form
                       (_svc.PolicyExit.Active ? "FSA Companion is exiting the FS Airlines client." : "Press Exit in the client and answer OK."));
             return;
         }
+        // the report is on its way and the client frozen until it is answered: a press would only wait in its queue
+        if (pc.Control.Id is 9 or 10 && _svc.ReportSending)
+        {
+            SayResult("The report is already being sent. Wait for FS Airlines report uploaded.");
+            return;
+        }
         // after a never-submit exit the saved flight is deleted, never carried on
         if (_svc.Hold.Active && (pc.Control.Id == 31 || pc.Name.Trim().Equals("Continue Flight", StringComparison.OrdinalIgnoreCase)))
         {

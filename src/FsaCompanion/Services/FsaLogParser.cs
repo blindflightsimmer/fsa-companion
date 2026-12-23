@@ -11,6 +11,10 @@ public enum FsaLogEventKind
     Phase,
     Touchdown,
     ReportUploaded,
+    /// <summary>End flight was pressed ("Button clicked: End flight (ID=9)"): opens the report's page, then sends it from there.</summary>
+    EndFlightPressed,
+    /// <summary>The client is working out the report to send it ("FlightTimer.dArriveSeconds = 5068"), whichever button did it.</summary>
+    ReportSending,
     ReportUploadFailed,
     Penalty,
     FlightAborted,
@@ -107,6 +111,8 @@ public static class FsaLogParser
         if (body.Contains("Position uploads deactivated", StringComparison.Ordinal) || body.Contains("Failed to upload tracker data", StringComparison.Ordinal))
             return new(FsaLogEventKind.ServerProblem);
 
+        if (body.Contains("Button clicked: End flight", StringComparison.OrdinalIgnoreCase)) return new(FsaLogEventKind.EndFlightPressed);
+        if (body.Contains("FlightTimer.dArriveSeconds", StringComparison.Ordinal)) return new(FsaLogEventKind.ReportSending);
         if (body.Contains("Button clicked: High Speed Approved", StringComparison.Ordinal)) return new(FsaLogEventKind.HighSpeedApproved);
         if (body.Contains("Button clicked: Continue Flight", StringComparison.OrdinalIgnoreCase)) return new(FsaLogEventKind.FlightContinued);
         if (body.Contains("Button clicked: Delete Flight", StringComparison.OrdinalIgnoreCase)) return new(FsaLogEventKind.FlightDeleted);

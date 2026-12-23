@@ -132,6 +132,7 @@ While the FSAirlines client runs, FSA Companion says *"FS Airlines client connec
 - your touchdown rate as FS Airlines measured it, for example *"FS Airlines touchdown rate 497 feet per minute."*, with *"That counts as a hard landing."* above 600;
 - any penalty the client shows, for example *"FS Airlines penalty: Hard landing."*;
 - *"End flight is available in the FS Airlines client."* once you can end the flight;
+- each step of ending it, because End flight does not send the report by itself: *"The report is not sent yet. Add a comment if you like, then press End flight again to send it."* (it names the button the client shows), one reminder after 30 seconds, *"Sending the report. The client may stop responding for a moment."*, and after 15 seconds *"Still sending. FS Airlines is slow to answer."* Wait for *"FS Airlines report uploaded."* before you close the client. After 2 minutes with no answer you are told that it may not have gone through. If you press nothing on the report's page, the client sends it by itself about 5 minutes after End flight;
 - *"FS Airlines report uploaded."*, then the report itself: the rating and every penalty or event;
 - another pilot's report as their flight comes in, and, when it completed a challenge, for example *"Gus Pacleb has completed the Christmas Run challenge."* (see [Challenges](#challenges));
 - a question the client asks, such as *"FS Airlines client asks: Abort flight?"*, which you answer on the Flight tab;

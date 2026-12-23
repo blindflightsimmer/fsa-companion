@@ -123,6 +123,11 @@ public class VatsimActivityTests(ITestOutputHelper output)
             "<input type='hidden' name='airport' value='FACT'><p><input type='submit' name='confirm' value='transfer'></p></form>";
         Assert.Equal(new FsaAircraftTransferQuote("FACT", "Cape Town", 2217, 9.8, 18816, 75264), FsaAircraftTransferParser.Quote(page));
         Assert.Null(FsaAircraftTransferParser.Quote("<p>Please choose destination airport</p>"));
+        // no instant transfer on offer: no "Transfer type" box and no instant price at all (9V-SMS, live 2026-12-23)
+        var bare = FsaAircraftTransferParser.Quote("<table class='table_filled_sm'><tr><td>ICAO</td><td>CYYZ</td></tr><tr><td>City</td><td>Toronto</td></tr>"
+            + "<tr><td>Distance</td><td>1961 nm</td></tr><tr><td>Transfer time</td><td>8.1 Hours</td></tr><tr><td>Standard Cost</td><td>35.775v$</tr></table>"
+            + "<input type='hidden' name='airport' value='CYYZ'><p><input type='submit' name='confirm' value='transfer'></p></form>")!;
+        Assert.Equal((35775L, true, false), (bare.StandardCost, bare.StandardOffered, bare.InstantOffered));
         // a price that cannot be read is never offered as free: that kind is left out, the other still offered
         var noInstantPrice = FsaAircraftTransferParser.Quote(page.Replace("75.264v$", ""))!;
         Assert.False(noInstantPrice.InstantOffered);

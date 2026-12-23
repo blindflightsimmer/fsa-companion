@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.48.0 - 23 December 2026
+- New: FSA Companion talks you through ending a flight. End flight only opens the report's page, and the client said nothing about it, or about being frozen while the report goes. You are now told that the report is not sent yet and which button sends it, when it is being sent, when FS Airlines is slow to answer, and if there is no answer after 2 minutes. *"FS Airlines report uploaded"* still means it is done.
+- Pressing End flight or Next in FSA Companion while the report is being sent now says so, instead of adding another press for the client to deal with later.
+- Fixed: an aircraft FS Airlines offers only a standard transfer for could not be moved. FSA Companion said FS Airlines did not quote the transfer. It now offers the standard transfer, with its cost and arrival time, and says that no instant transfer is on offer.
+- Fixed: waiting on the report's page for 3 minutes said the client had gone silent and might be sending the report. It was only waiting for you.
+
 ## 1.47.2 - 23 December 2026
 - Real-world routes no longer disappear because of one thin day. Each airport is read about once a week, and a reading used to replace the one before it. Routes seen in the last four weeks are now kept, each with the day it was seen. This fills in over the next few weeks.
 - Real-world routes also include a route that was only seen flown the other way. The line says so, for example "Flown the other way 3 times on 16 December in the real world".

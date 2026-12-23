@@ -58,6 +58,10 @@ public sealed partial class FsAirlinesService : IDisposable
     private bool _readingPage;
     private int _tick;
     private readonly FsaHangWatch _hangWatch = new();
+    private readonly FsaEndFlight _endFlight = new();
+
+    /// <summary>The client is sending the report now: pressing its buttons again does nothing but queue up.</summary>
+    public bool ReportSending => _endFlight.Sending;
     private readonly FsaCapturePolicy _capture = new();
 
     /// <summary>In flight the client's window is captured only with a reason (see <see cref="FsaCapturePolicy"/>).</summary>
@@ -469,7 +473,10 @@ public sealed partial class FsAirlinesService : IDisposable
     /// </summary>
     private async void Tick()
     {
-        if (!Enabled || _tickBusy) return;
+        if (!Enabled) return;
+        // before the busy check: while the client is frozen sending the report, the look at its window below is slow
+        SayEndFlight();
+        if (_tickBusy) return;
         _tickBusy = true;
         try
         {
@@ -488,13 +495,16 @@ public sealed partial class FsAirlinesService : IDisposable
                 // the client writes its last lines ("Aborting flight in progress!") as it closes: read them once more,
                 // or the abort is never seen and the flight stays "under way" here
                 if (w == IntPtr.Zero)
-                    return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, known != IntPtr.Zero ? _log.ReadNewLines() : null, (int?)null);
+                    return (w, (HashSet<int>?)null, (FsaClientWindow.FsaDialog?)null, known != IntPtr.Zero ? _log.ReadNewLines() : null, (int?)null, "");
                 var controls = FsaClientWindow.Controls(w);
                 var ids = controls.Select(c => c.Id).ToHashSet();
                 int? exitId = controls.FirstOrDefault(c => c.Kind == FsaControlKind.Button && c.Text.Trim().Equals("Exit", StringComparison.OrdinalIgnoreCase))?.Id;
                 var dlg = FsaClientWindow.FindDialog(w);
                 var lines = w == known ? _log.ReadNewLines() : null;
-                return (w, ids, dlg, lines, exitId);
+                // what sends the report from its comment page: End flight again when it shows, else Next
+                string send = controls.Where(c => c.Kind == FsaControlKind.Button && c.Enabled && c.Id is 9 or 10 && c.Text.Trim().Length > 0)
+                    .OrderBy(c => c.Id).FirstOrDefault()?.Text.Trim() ?? "";
+                return (w, ids, dlg, lines, exitId, send);
             });
             if (!Enabled) return;
             if (snap.w == IntPtr.Zero)
@@ -523,6 +533,8 @@ public sealed partial class FsAirlinesService : IDisposable
                 () => _sim.IsConnected && _lastFrameUtc != default ? (DateTime.UtcNow - _lastFrameUtc).TotalSeconds : null);
             SayClientFreeze();
             WatchControls(snap.Item2!);
+            _endFlight.OnPage(snap.Item2!.Contains(FsaClientCommentId), snap.Item6, DateTime.UtcNow);
+            SayEndFlight();
             WatchLoginWhileHidden(snap.Item2!);
             KeepHidden();
             WatchDialog(snap.Item3);
@@ -645,6 +657,8 @@ public sealed partial class FsAirlinesService : IDisposable
     private void Detach(bool silent)
     {
         if (_client == IntPtr.Zero && !_guardRunning) return;
+        if (_endFlight.Sending && Guard.FlightActive) Say("The FS Airlines client closed before it confirmed the report. Check that the flight is in the Logbook.");
+        _endFlight.Reset();
         _client = IntPtr.Zero;
         FsaClientWindow.KeepTrackingContinuously(IntPtr.Zero);
         _hangWatch.Reset();
@@ -674,6 +688,16 @@ public sealed partial class FsAirlinesService : IDisposable
         if (!_guardRunning) return;
         _guardRunning = false;
         _sim.StopFsaGuardMonitoring();
+    }
+
+    /// <summary>Speaks the step the client is at between End flight and the uploaded report (<see cref="FsaEndFlight"/>).
+    /// Not while the airline's policy says this flight must not be submitted: that says what to do instead.</summary>
+    private void SayEndFlight()
+    {
+        if (!Guard.FlightActive || SubmissionBlocked) { _endFlight.Reset(); return; }
+        if (_endFlight.Due(DateTime.UtcNow, out bool important) is not { } line) return;
+        Log.Info("fsairlines", $"end flight: {line}");
+        if (important || S.FsAirlinesSpeakEvents) Say(line);
     }
 
     /// <summary>Speaks the buttons that appear by themselves and mean "act now".</summary>
@@ -804,6 +828,8 @@ public sealed partial class FsAirlinesService : IDisposable
         if (e.Kind == FsaLogEventKind.None) return;
         Log.Info("fsairlines", $"event {e.Kind} {e.Text} {e.Value}");
         bool speak = S.FsAirlinesSpeakEvents;
+        // before the switch: it ends the flight, and a press queued up while the client was frozen comes after that
+        if (Guard.FlightActive) _endFlight.OnLog(e.Kind, DateTime.UtcNow);
         switch (e.Kind)
         {
             case FsaLogEventKind.FuelSet:
@@ -1612,6 +1638,7 @@ public sealed partial class FsAirlinesService : IDisposable
         _freezeSaidFor = since;
         if (!airborne && LandedAndOnGround)
         {
+            if (_endFlight.Active) return;   // on the report's page or sending it: SayEndFlight has said so
             Say("The FS Airlines client has been silent for 3 minutes. If you pressed End flight, it may still be sending the report. "
                 + "If nothing happens, press Upload Report in its window.");
             Log.Warn("fsairlines", "client silence after landing told to the pilot");

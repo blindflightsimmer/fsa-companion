@@ -58,6 +58,8 @@ public sealed class FsaCapturePolicy
     public static bool IsReason(FsaLogEvent e, string line, string? knownPhase)
     {
         if (e.Kind == FsaLogEventKind.Phase) return !string.Equals(e.Text, knownPhase, StringComparison.Ordinal);
+        // the report is being sent: a picture asked for now waits on a frozen window (the page change is a reason itself)
+        if (e.Kind is FsaLogEventKind.EndFlightPressed or FsaLogEventKind.ReportSending) return false;
         if (e.Kind != FsaLogEventKind.None) return true;
         int i = line.IndexOf("Event logged:", StringComparison.Ordinal);
         if (i < 0) return false;
