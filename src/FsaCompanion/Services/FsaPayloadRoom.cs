@@ -165,12 +165,18 @@ public static class FsaPayloadRoom
 /// <summary>
 /// SimBrief's public aircraft list (<c>simbrief.com/api/inputs.airframes.json</c>, about 1 MB, no sign-in): each type's
 /// default airframe carries its empty weight, maximum zero fuel weight and passenger and bag weights. Kept on disk for
-/// a week; a stale copy is used when SimBrief cannot be reached, and nothing at all is better than a guess.
+/// a day; a stale copy is used while a new one downloads and when SimBrief cannot be reached, and nothing at all is better than a guess.
 /// </summary>
 public static class SimBriefAirframes
 {
     public const string Url = "https://www.simbrief.com/api/inputs.airframes.json";
-    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(7);
+    /// <summary>Older than this, the copy is replaced in the background (a new add-on airframe was missing for up to a week, 2026-12-23).</summary>
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(1);
+    /// <summary>A copy this new is not downloaded again, even when the pilot asks for the list.</summary>
+    private static readonly TimeSpan JustRead = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(10);
+    /// <summary>The longest the SimBrief airframe button waits for a new list before it uses the copy.</summary>
+    private static readonly TimeSpan FreshWait = TimeSpan.FromSeconds(3);
     private static readonly HttpClient Http = MakeHttp();
     private static Dictionary<string, FsaAirframeWeights>? _types;
     private static DateTime _typesFileUtc;
@@ -193,14 +199,15 @@ public static class SimBriefAirframes
         return types != null && types.TryGetValue(icao.Trim(), out var w) ? w : null;
     }
 
-    /// <summary>Every airframe SimBrief lists for a type, the default first, then by name; empty when the list cannot be read.</summary>
-    public static async Task<List<SimBriefAirframeChoice>> ChoicesAsync(string icao)
+    /// <summary>Every airframe SimBrief lists for a type, the default first, then by name; empty when the list cannot be read.
+    /// <paramref name="fresh"/>: the pilot asked for the list, so a new one is waited for, a few seconds at most.</summary>
+    public static async Task<List<SimBriefAirframeChoice>> ChoicesAsync(string icao, bool fresh = false)
     {
-        if (string.IsNullOrWhiteSpace(icao) || await TypesAsync() == null) return new();
+        if (string.IsNullOrWhiteSpace(icao) || await TypesAsync(fresh) == null) return new();
         try
         {
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(CacheFile));
-            return ParseChoices(doc.RootElement, icao);
+            if (await ReadCopyAsync() is not { } text) return new();
+            return await Task.Run(() => { using var doc = JsonDocument.Parse(text); return ParseChoices(doc.RootElement, icao); });
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -244,8 +251,8 @@ public static class SimBriefAirframes
         if (await TypesAsync() == null) return new();
         try
         {
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(CacheFile));
-            return SimBriefMyAirframes.ParseListed(doc.RootElement, accounts);
+            if (await ReadCopyAsync() is not { } text) return new();
+            return await Task.Run(() => { using var doc = JsonDocument.Parse(text); return SimBriefMyAirframes.ParseListed(doc.RootElement, accounts); });
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -254,52 +261,101 @@ public static class SimBriefAirframes
         }
     }
 
-    private static async Task<Dictionary<string, FsaAirframeWeights>?> TypesAsync()
+    /// <summary>What reading the list has to do first.</summary>
+    internal enum ListRead { UseCopy, UseCopyAndRefresh, WaitThenCopy, WaitForList }
+
+    /// <summary>A copy at hand is never waited on: past a day it is used as it is while a new one downloads behind it.
+    /// Only the pilot asking for the list (<paramref name="fresh"/>) waits, briefly; with no copy there is nothing else to do. Pure.</summary>
+    internal static ListRead HowToRead(bool have, TimeSpan age, bool fresh) =>
+        !have ? ListRead.WaitForList
+        : fresh ? (age > JustRead ? ListRead.WaitThenCopy : ListRead.UseCopy)
+        : age > KeepFor ? ListRead.UseCopyAndRefresh : ListRead.UseCopy;
+
+    /// <summary>At start-up: downloads the list in the background when the copy is over a day old.</summary>
+    public static void RefreshInBackground()
     {
-        await Gate.WaitAsync();
+        var (have, age) = Copy();
+        if (HowToRead(have, age, false) != ListRead.UseCopy) StartDownload(asked: false);
+    }
+
+    private static (bool Have, TimeSpan Age) Copy()
+    {
+        bool have = File.Exists(CacheFile);
+        return (have, have ? DateTime.UtcNow - File.GetLastWriteTimeUtc(CacheFile) : TimeSpan.MaxValue);
+    }
+
+    private static readonly object DownloadLock = new();
+    private static Task? _download;
+    private static DateTime _triedUtc;
+
+    /// <summary>One download at a time, off the UI thread; after a failure the background ones wait <see cref="RetryAfter"/>.</summary>
+    private static Task StartDownload(bool asked)
+    {
+        lock (DownloadLock)
+        {
+            if (_download is { IsCompleted: false }) return _download;
+            if (!asked && DateTime.UtcNow - _triedUtc < RetryAfter) return Task.CompletedTask;
+            _triedUtc = DateTime.UtcNow;
+            return _download = Task.Run(DownloadAsync);
+        }
+    }
+
+    private static async Task DownloadAsync()
+    {
         try
         {
-            var file = CacheFile;
-            bool have = File.Exists(file);
-            DateTime stamp = have ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
-            if (!have || DateTime.UtcNow - stamp > KeepFor)
+            string body = await Http.GetStringAsync(Url);
+            using (var doc = JsonDocument.Parse(body))
+                if (Parse(doc.RootElement).Count == 0) return;
+            await Gate.WaitAsync();   // only for the write: nobody waits on the download itself
+            try
             {
-                try
-                {
-                    string body = await Http.GetStringAsync(Url);
-                    using (var doc = JsonDocument.Parse(body))
-                        if (Parse(doc.RootElement).Count > 0)
-                        {
-                            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                            await File.WriteAllTextAsync(file, body);
-                            have = true;
-                            stamp = File.GetLastWriteTimeUtc(file);
-                            _types = null;
-                        }
-                }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or UnauthorizedAccessException)
-                {
-                    Log.Info("packages", $"SimBrief aircraft list: {ex.Message}" + (have ? "; using the copy from " + stamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ""));
-                }
+                Directory.CreateDirectory(Path.GetDirectoryName(CacheFile)!);
+                await File.WriteAllTextAsync(CacheFile + ".new", body);
+                File.Move(CacheFile + ".new", CacheFile, overwrite: true);
             }
-            if (!have) return null;
-            if (_types == null || _typesFileUtc != stamp)
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(file));
-                    _types = Parse(doc.RootElement);
-                    _typesFileUtc = stamp;
-                }
-                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-                {
-                    Log.Info("packages", $"SimBrief aircraft list copy unreadable: {ex.Message}");
-                    return null;
-                }
-            }
-            return _types;
+            finally { Gate.Release(); }
+            Log.Info("simbrief", "SimBrief aircraft list downloaded");
         }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            Log.Info("simbrief", $"SimBrief aircraft list: {ex.Message}");
+        }
+    }
+
+    /// <summary>The list's text, or null when there is no copy and it cannot be downloaded.</summary>
+    private static async Task<string?> ReadCopyAsync()
+    {
+        await Gate.WaitAsync();
+        try { return File.Exists(CacheFile) ? await File.ReadAllTextAsync(CacheFile) : null; }
         finally { Gate.Release(); }
+    }
+
+    private static async Task<Dictionary<string, FsaAirframeWeights>?> TypesAsync(bool fresh = false)
+    {
+        var (have, age) = Copy();
+        switch (HowToRead(have, age, fresh))
+        {
+            case ListRead.WaitForList: await StartDownload(asked: true); break;
+            case ListRead.WaitThenCopy: await Task.WhenAny(StartDownload(asked: true), Task.Delay(FreshWait)); break;
+            case ListRead.UseCopyAndRefresh: _ = StartDownload(asked: false); break;
+        }
+        try
+        {
+            if (!File.Exists(CacheFile)) return null;
+            DateTime stamp = File.GetLastWriteTimeUtc(CacheFile);
+            if (_types is { } kept && _typesFileUtc == stamp) return kept;
+            if (await ReadCopyAsync() is not { } text) return null;
+            var types = await Task.Run(() => { using var doc = JsonDocument.Parse(text); return Parse(doc.RootElement); });
+            _types = types;
+            _typesFileUtc = stamp;
+            return types;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Log.Info("packages", $"SimBrief aircraft list copy unreadable: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>

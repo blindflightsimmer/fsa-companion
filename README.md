@@ -607,6 +607,8 @@ FS Airlines works out your zero fuel weight as the aircraft's empty weight (DOW)
 
 The choice is asked at each booking, because one type can be flown with different add-ons; it starts on your last choice for that aircraft. SimBrief's own default airframe is in the list too, but SimBrief does not keep the booked load with it.
 
+The list comes from SimBrief and is checked for new airframes once a day. If an airframe SimBrief has just added is missing, press **SimBrief airframe** on the Flight tab: that asks SimBrief for its latest list.
+
 The order you do things in matters:
 
 - **Book first, then press Plan in SimBrief** (the best way). SimBrief opens with the booking's passengers and cargo filled in, packages included. Load packages before you press it; if you load more afterwards, plan again.

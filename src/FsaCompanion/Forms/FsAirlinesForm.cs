@@ -1158,7 +1158,7 @@ public sealed partial class FsAirlinesForm : Form
         try
         {
             if (string.IsNullOrWhiteSpace(Settings.SimBriefUsername) || icao.Length == 0) return mine.WeightsFor(icao, freight);
-            var choices = (await SimBriefAirframes.ChoicesAsync(icao)).Where(c => freight || c.Seats != 0).ToList();
+            var choices = (await SimBriefAirframes.ChoicesAsync(icao, fresh: ask)).Where(c => freight || c.Seats != 0).ToList();
             if (IsDisposed || choices.Count < 2) return mine.WeightsFor(icao, freight);
             mine.ByAircraft.TryGetValue(aircraftId.ToString(System.Globalization.CultureInfo.InvariantCulture), out var last);
             string? kept = SimBriefMyAirframes.Pick(icao, mine, Array.Empty<SimBriefAirframeRef>(), freight);

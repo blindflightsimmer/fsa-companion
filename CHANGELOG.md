@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.46.1 - 23 December 2026
+- Fixed: an airframe SimBrief had just added, such as iniBuilds' A350 V2, could be missing from the SimBrief airframe list for a week or more. The list is now checked every day in the background when FSA Companion starts, and again when you press SimBrief airframe on the Flight tab or Change SimBrief airframe in a charter's summary.
+
 ## 1.46.0 - 22 December 2026
 - New, Logbook tab: All flights (Alt+L). It lists every flight you have flown with the airline, not just the last 20. Choose a year and a month, each with its number of flights, and press Enter on a flight to read its report.
 - Fixed: booking a freighter now offers SimBrief's freighter airframes, such as PMDG's 737-800BCF. They were left out unless you limited a charter to 0 passengers, and never offered for a scheduled flight. If a passenger airframe was kept for a freighter because of that, you are asked again. Thanks to Andreas for reporting it.

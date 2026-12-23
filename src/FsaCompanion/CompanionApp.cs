@@ -64,6 +64,7 @@ internal sealed class CompanionApp
         _service.Start();
         _sim.Start();
         ApplyHotkeys(announceProblems: true);
+        if (!string.IsNullOrWhiteSpace(SettingsManager.Current.SimBriefUsername)) SimBriefAirframes.RefreshInBackground();
 
         if (SettingsManager.Current.CheckForUpdates) _ = AnnounceUpdateAsync();
         if (SettingsManager.Current.SpeakWelcome && _service.HasLogin) _ = AnnounceWelcomeAsync();
