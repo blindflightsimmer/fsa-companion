@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace FsaCompanion.Services;
 
 /// <summary>A route flown in the real world: departures seen on <see cref="Day"/>, and the aircraft types that flew it.</summary>
-public sealed record FsaRealWorldRoute(string Dep, string Arr, int Flights, IReadOnlyDictionary<string, int> Types, string Day);
+/// <param name="WayBack">Only flights the other way were seen (Arr to Dep), and the figures are theirs.</param>
+public sealed record FsaRealWorldRoute(string Dep, string Arr, int Flights, IReadOnlyDictionary<string, int> Types, string Day, bool WayBack = false);
 
 /// <summary>
 /// Pure: the real-world routes file. A nightly job on FSA Companion's GitHub repository (tools/realworld) reads the
@@ -23,8 +24,10 @@ public static class FsaRealWorldRoutes
         foreach (var ap in airports.EnumerateObject())
         {
             string day = ap.Value.TryGetProperty("day", out var d) ? d.GetString() ?? "" : "";
-            if (!ap.Value.TryGetProperty("routes", out var routes) || routes.ValueKind != JsonValueKind.Array) continue;
-            foreach (var r in routes.EnumerateArray())
+            // "routes": the airport's latest reading. "more": routes an earlier reading saw, or seen only the other way,
+            // each with its own day (one day is a thin sample where OpenSky has few receivers)
+            foreach (string list in new[] { "routes", "more" })
+            foreach (var r in ap.Value.TryGetProperty(list, out var routes) && routes.ValueKind == JsonValueKind.Array ? routes.EnumerateArray().ToList() : new())
             {
                 string to = r.TryGetProperty("to", out var t) ? t.GetString() ?? "" : "";
                 int n = r.TryGetProperty("n", out var c) && c.TryGetInt32(out int v) ? v : 0;
@@ -32,7 +35,9 @@ public static class FsaRealWorldRoutes
                 var types = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 if (r.TryGetProperty("types", out var ty) && ty.ValueKind == JsonValueKind.Object)
                     foreach (var p in ty.EnumerateObject()) if (p.Value.TryGetInt32(out int k)) types[p.Name] = k;
-                result[ap.Name.ToUpperInvariant() + ">" + to.ToUpperInvariant()] = new(ap.Name.ToUpperInvariant(), to.ToUpperInvariant(), n, types, day);
+                string seen = r.TryGetProperty("day", out var rd) ? rd.GetString() ?? day : day;
+                bool back = r.TryGetProperty("back", out var b) && b.TryGetInt32(out int bv) && bv == 1;
+                result.TryAdd(ap.Name.ToUpperInvariant() + ">" + to.ToUpperInvariant(), new(ap.Name.ToUpperInvariant(), to.ToUpperInvariant(), n, types, seen, back));
             }
         }
         return result;
@@ -159,6 +164,6 @@ public static class FsaRealWorldRoutes
             ? " on " + d.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) : "";
         string times = r.Flights switch { 1 => "once", 2 => "twice", _ => $"{r.Flights} times" };
         string types = TypesText(r);
-        return $"Flown {times}{when} in the real world{(types.Length > 0 ? ", " + types : "")}.";
+        return $"Flown {(r.WayBack ? "the other way " : "")}{times}{when} in the real world{(types.Length > 0 ? ", " + types : "")}.";
     }
 }

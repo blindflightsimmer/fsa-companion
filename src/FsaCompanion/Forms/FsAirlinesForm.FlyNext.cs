@@ -126,7 +126,7 @@ public sealed partial class FsAirlinesForm
                 atc == null ? null : icao => atc.At(icao)?.Words);
             if (RealWorldMode)
             {
-                await ShowRealWorldListAsync(input, real != null, trainee == true, here);
+                await ShowRealWorldListAsync(input, real, trainee == true, here);
                 return;
             }
             // the weather at the destinations (the public service, none of FS Airlines' allowance): its own list
@@ -199,7 +199,7 @@ public sealed partial class FsAirlinesForm
 
     /// <summary>Show: Real-world routes. Every scheduled flight from here that real airlines fly, busiest first, each
     /// with the closest-type aircraft here or a note that one can be moved (FsaFlyNext.RealWorldList).</summary>
-    private async Task ShowRealWorldListAsync(FlyNextInput input, bool haveFile, bool trainee, string here)
+    private async Task ShowRealWorldListAsync(FlyNextInput input, Dictionary<string, FsaRealWorldRoute>? file, bool trainee, string here)
     {
         var db = _svc.Airports;
         _flyNext = new();
@@ -212,7 +212,7 @@ public sealed partial class FsAirlinesForm
             _flyNextStatus.Text = "In training: training flights first.";
             return;
         }
-        if (!haveFile)
+        if (file == null)
         {
             _realWorldShown = new();
             _flyNextListIsRealWorld = true;
@@ -228,7 +228,8 @@ public sealed partial class FsAirlinesForm
         if (IsDisposed) return;
         _realWorldShown = options;
         _flyNextListIsRealWorld = true;
-        if (lines.Count == 0) lines.Add($"No real-world routes from {FsAirlinesService.AirportName(db, here)}{LengthWords()} yet. The figures are refreshed every day; an airport may not have been read yet, or OpenSky may see few flights there.");
+        if (lines.Count == 0) lines.Add(FsaFlyNext.RealWorldEmptyReason(input, FsAirlinesService.AirportName(db, here),
+            file.Values.Count(w => w.Dep.Equals(here.Trim(), StringComparison.OrdinalIgnoreCase))));
         _flyNextList.SetLines(lines);
         _flyNextList.AccessibleName = $"Real-world routes, {options.Count}";
         if (options.Count > 0) _flyNextList.SelectedIndex = 0;

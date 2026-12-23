@@ -6,6 +6,12 @@ next day; never-read airports first, then the longest unread), it reads the prev
 airline callsign: three letters then a digit), counts them per destination with their aircraft types, and writes
 one JSON file. Callsigns are dropped: no airline is ever named. Airports not read tonight keep their last data.
 
+A single day is a thin sample where OpenSky has few receivers (GCLP on 16 December 2026: 5 flights to 2 islands), so
+each airport also has "more", routes its latest reading did not see:
+  - seen by an earlier reading in the last KEEP_DAYS days, with that reading's figures and "day";
+  - seen flown the other way, into this airport, with "back": 1 and that flight's own figures and "day".
+They are apart from "routes" because FSA Companion before 1.47.2 reads only "routes" and would give them the wrong day.
+
 Environment:
   OPENSKY_CLIENT_ID, OPENSKY_CLIENT_SECRET  an OpenSky API client (account page, API client). Missing: exit quietly.
   FSA_API_KEY                               BVI's FS Airlines key, for the schedule's departure airports (one call).
@@ -42,6 +48,7 @@ VA_ID = 47011
 PER_RUN = 160                   # tried a run; the daily allowance (4,000 credits, ~30 an airport) stops it at ~130
 EXTRA_AIRPORTS = 300            # the busiest real-world destinations the airline does not serve yet, read with what is left
 FRESH_DAYS = 7                  # a schedule airport read within this many days waits behind the extra airports
+KEEP_DAYS = 28                  # a route an earlier reading saw is kept this long: about four readings of each airport
 MAX_WAIT_S = 3 * 3600           # OpenSky asks to wait (credits come back 24 h after use): wait this long, at most, then stop
 AIRLINE_CALLSIGN = re.compile(r"^[A-Z]{3}\d")
 UA = {"User-Agent": "FSACompanion-realworld"}
@@ -176,6 +183,39 @@ def routes_from(airport, flights, types):
     return sorted(counts.values(), key=lambda r: (-r["n"], r["to"]))
 
 
+def earlier_routes(previous, latest, oldest):
+    """The routes this airport's readings before the latest saw and the latest did not, each with the day it was seen.
+
+    previous is the airport's record before tonight, latest its new routes, oldest the first day still kept."""
+    seen = {r["to"] for r in latest}
+    found = []
+    # its latest reading first, then what that one had kept from before: the newest sighting of a route wins
+    before = [dict(r, day=previous.get("day", "")) for r in previous.get("routes", [])]
+    before += [r for r in previous.get("more", []) if not r.get("back")]
+    for r in before:
+        if r["to"] not in seen and r.get("day", "") >= oldest:
+            seen.add(r["to"])
+            found.append(r)
+    return found
+
+
+def add_way_back(airports):
+    """Adds to each airport the routes only seen flown into it: an airline that flies there flies back too.
+
+    Worked out afresh from real sightings every run, never from another way back."""
+    into = {}
+    for dep, v in airports.items():
+        for r in v["routes"] + v.get("more", []):
+            if r["to"] in airports:
+                into.setdefault(r["to"], []).append({"to": dep, "n": r["n"], "types": r["types"], "day": r.get("day", v["day"]), "back": 1})
+    for ap, v in airports.items():
+        seen = {r["to"] for r in v["routes"] + v.get("more", [])}
+        more = v.get("more", []) + [r for r in into.get(ap, []) if r["to"] not in seen]
+        v.pop("more", None)
+        if more:
+            v["more"] = sorted(more, key=lambda r: (-r["n"], r["to"]))
+
+
 def main():
     cid, secret = os.environ.get("OPENSKY_CLIENT_ID", ""), os.environ.get("OPENSKY_CLIENT_SECRET", "")
     fixture_path = os.environ.get("FLIGHTS_FIXTURE")
@@ -223,6 +263,10 @@ def main():
     types = all_types() if fixture is None else {}
 
     kept = {k: v for k, v in previous.get("airports", {}).items() if k in sched or k in set(extras)}
+    oldest = (day - datetime.timedelta(days=KEEP_DAYS)).isoformat()
+    # way-back routes are worked out afresh below, and earlier sightings age out whether the airport is read tonight or not
+    for v in kept.values():
+        v["more"] = [r for r in v.get("more", []) if not r.get("back") and r.get("day", "") >= oldest]
     done = 0
     waited = 0
     stopped = False
@@ -241,10 +285,12 @@ def main():
             log("stopping for today: the allowance is used")
             stopped = True
             break
-        kept[ap] = {"day": day.isoformat(), "routes": routes_from(ap, flights, types)}
+        latest = routes_from(ap, flights, types)
+        kept[ap] = {"day": day.isoformat(), "routes": latest, "more": earlier_routes(kept.get(ap, {}), latest, oldest)}
         done += 1
         if fixture is None:
             time.sleep(1)
+    add_way_back(kept)
     result = {
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": "OpenSky Network (opensky-network.org), departures seen by its receivers",
@@ -255,6 +301,9 @@ def main():
         json.dump(result, f, separators=(",", ":"))
     log(f"read {done} of {len(tonight)} airports{' (allowance used)' if stopped else ''}; {len(kept)} airports in the file "
         f"({sum(1 for k in kept if k in sched)} of {len(airports)} schedule airports, {sum(1 for k in kept if k not in sched)} more)")
+    more = [r for v in kept.values() for r in v.get("more", [])]
+    log(f"{sum(len(v['routes']) for v in kept.values())} routes in the latest readings, {sum(1 for r in more if not r.get('back'))} kept "
+        f"from earlier ones, {sum(1 for r in more if r.get('back'))} seen only the other way")
     if done == 0 and fixture is None:
         return 2   # nothing new: keep the published file as it is
     return 0

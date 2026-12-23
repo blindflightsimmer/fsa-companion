@@ -2,6 +2,11 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.47.2 - 23 December 2026
+- Real-world routes no longer disappear because of one thin day. Each airport is read about once a week, and a reading used to replace the one before it. Routes seen in the last four weeks are now kept, each with the day it was seen. This fills in over the next few weeks.
+- Real-world routes also include a route that was only seen flown the other way. The line says so, for example "Flown the other way 3 times on 16 December in the real world".
+- Fixed: with Show set to Real-world routes, an empty list said the airport may not have been read yet, even when it had been. It now gives the real reason: nothing is recorded from there, the recorded routes are not in the airline's schedule, or none of those flights can be offered now.
+
 ## 1.47.1 - 23 December 2026
 - Fixed: the featured tours on the Tours tab hardly changed from one month to the next; January would have had five of December's six. From January each month gets a properly different set. December's stays as it is.
 

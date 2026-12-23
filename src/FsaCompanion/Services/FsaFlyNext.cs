@@ -163,6 +163,25 @@ public static class FsaFlyNext
         return list.OrderByDescending(o => o.Real.Flights).ThenBy(o => o.Route.Number, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>
+    /// Why the Real-world routes list is empty: nothing recorded from here, routes recorded but none in the airline's
+    /// schedule, or scheduled ones that cannot be flown now. GCLP had two recorded routes, to islands the airline does
+    /// not fly to, and was told it "may not have been read yet".
+    /// </summary>
+    /// <param name="recorded">Real-world routes in the file from here.</param>
+    public static string RealWorldEmptyReason(FlyNextInput x, string airport, int recorded)
+    {
+        string here = x.PilotLocation.Trim();
+        const string thin = " The figures come from volunteers' receivers, which miss many flights at some airports.";
+        const string instead = " Regular suggestions, in the Show box, do not need these figures.";
+        if (recorded == 0) return $"No real-world routes are recorded from {airport}.{thin}{instead}";
+        string some = recorded == 1 ? $"1 real-world route is recorded from {airport}" : $"{recorded} real-world routes are recorded from {airport}";
+        int scheduled = x.Routes.Count(r => r.Dep.Equals(here, StringComparison.OrdinalIgnoreCase) && x.RealWorld?.Invoke(r.Dep, r.Arr) != null);
+        if (scheduled == 0) return $"{some}, but {(recorded == 1 ? "it is not" : "none is")} in the airline's schedule.{thin}{instead}";
+        bool length = x.MinMinutes > 0 || x.MaxMinutes > 0;
+        return $"{some}, but none of the airline's flights on {(recorded == 1 ? "it" : "them")} can be offered now: they do not operate today, are booked{(length ? ", or are not the length you chose" : "")}.{instead}";
+    }
+
     /// <summary>"BVI0949 to Heathrow, about 1 hour 35 minutes. Flown 10 times on 30 November in the real world, mostly
     /// A320 family. Aircraft here: G-ABCD, A320neo, one of the types that flies it."</summary>
     public static string DescribeRealWorld(RealWorldOption o, Func<string, string> airportName)

@@ -99,6 +99,36 @@ public class FsaRealWorldRoutesTests
         Assert.Contains("Fly this one offers to move one here", FsaFlyNext.DescribeRealWorld(empty[0], i => i));
     }
 
+    [Fact]
+    public void Kept_and_way_back_routes_read_with_their_own_day_and_never_over_the_latest_reading()
+    {
+        var all = FsaRealWorldRoutes.Parse("""
+        {"airports":{"GCLP":{"day":"2026-12-24","routes":[{"to":"GCLA","n":3,"types":{}}],"more":[
+            {"to":"LEMD","n":5,"types":{"A320":5},"day":"2026-12-16"},
+            {"to":"EDDP","n":1,"types":{"B752":1},"day":"2026-12-19","back":1},
+            {"to":"GCLA","n":9,"types":{},"day":"2026-12-16"}]}}}
+        """);
+        Assert.Equal(3, all.Count);
+        Assert.Equal((3, "2026-12-24"), (all["GCLP>GCLA"].Flights, all["GCLP>GCLA"].Day));
+        Assert.Equal("Flown 5 times on 16 December in the real world, mostly A320 family.", FsaRealWorldRoutes.Describe(all["GCLP>LEMD"]));
+        Assert.Equal("Flown the other way once on 19 December in the real world, mostly 757.", FsaRealWorldRoutes.Describe(all["GCLP>EDDP"]));
+    }
+
+    [Fact]
+    public void An_empty_real_world_list_says_the_real_reason()
+    {
+        var real = FsaRealWorldRoutes.Parse("""{"airports":{"GCLP":{"day":"2026-12-16","routes":[{"to":"GCLA","n":3,"types":{}},{"to":"GCXO","n":2,"types":{}}]}}}""");
+        FsaRoute Route(string arr, string days) => new(1, "BVI0001", "GCLP", "", arr, "", 900, 1200, 16, days, 0, 0, 0, "");
+        var input = new FlyNextInput("GCLP", new List<FsaRoute> { Route("LEMD", "1234567") }, new List<FsaAircraft>(), new List<FsaAirlineFlight>(), new List<FsaAirlineFlight>(),
+            new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc), _ => null,   // a Wednesday
+            RealWorld: (d, a) => real.TryGetValue(d + ">" + a, out var w) ? w : null);
+        Assert.StartsWith("No real-world routes are recorded from Gran Canaria.", FsaFlyNext.RealWorldEmptyReason(input, "Gran Canaria", 0));
+        Assert.StartsWith("2 real-world routes are recorded from Gran Canaria, but none is in the airline's schedule.", FsaFlyNext.RealWorldEmptyReason(input, "Gran Canaria", 2));
+        var mondays = input with { Routes = new List<FsaRoute> { Route("GCLA", "1") } };
+        Assert.Empty(FsaFlyNext.RealWorldList(mondays));
+        Assert.Contains("none of the airline's flights on them can be offered now", FsaFlyNext.RealWorldEmptyReason(mondays, "Gran Canaria", 2));
+    }
+
     private static FsaAirlineFlight MyFlight() => new(1, 5, "Me", "BVI0001", "EGKK", "EGLL", new DateTime(2026, 11, 29, 0, 0, 0, DateTimeKind.Utc),
         "A20N", 1, 200, 100, 0, 0, 0, 1000, 95, 200);
 }
