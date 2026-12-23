@@ -2,6 +2,12 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.47.0 - 23 December 2026
+- New, Tours tab: a spotlight. Until 31 January it is on the A350: all five A350 tours are at the top of Featured this month, the quickest to fly first, above the six tours picked for the month.
+- Three new A350 tours. A350 Short Hops is five short flights around Europe, for getting to know the aircraft. Born in Toulouse goes from Airbus's home to Paris, Helsinki, Doha and Singapore. Heathrow A350-1000 is out and back from London to Madrid, Dubai and Toronto, and counts only in the A350-1000.
+- Tours now say roughly how long they take to fly, and how long the longest flight is, in the list and for each flight of the tour.
+- Changed: the Length box on the Tours tab goes by flying time, not by the number of flights. Short is up to 10 hours, medium 10 to 30, long over 30. A350 Long Haul was called short because it has four flights, which take about 50 hours. In some months this changes which tours are featured; December stays as it was.
+
 ## 1.46.1 - 23 December 2026
 - Fixed: an airframe SimBrief had just added, such as iniBuilds' A350 V2, could be missing from the SimBrief airframe list for a week or more. The list is now checked every day in the background when FSA Companion starts, and again when you press SimBrief airframe on the Flight tab or Change SimBrief airframe in a charter's summary.
 

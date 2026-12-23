@@ -28,6 +28,7 @@ public sealed partial class FsAirlinesForm
     private List<FsaTour> _toursAll = new();
     private List<FsaTour> _toursShown = new();
     private List<FsaTour> _toursFeatured = new();
+    private List<FsaTour> _toursSpotlight = new();
     private List<FsaTourPilot> _tourBoard = new();
     private List<FsaRoute>? _tourRoutes;
     private IReadOnlyDictionary<string, (double lat, double lon)>? _tourPositions;
@@ -74,7 +75,7 @@ public sealed partial class FsAirlinesForm
         _tourFilling = true;
         _tourShow.Items.AddRange(new object[] { "Featured this month", "My tours", "All tours", "Completed by me", "Flown by other pilots" });
         _tourShow.SelectedIndex = TourShowFeatured;
-        _tourLength.Items.AddRange(new object[] { "Any length", "Short, up to 6 flights", "Medium, 7 to 14 flights", "Long, 15 flights or more" });
+        _tourLength.Items.AddRange(new object[] { "Any length", "Short, up to 10 hours", "Medium, 10 to 30 hours", "Long, over 30 hours" });
         _tourLength.SelectedIndex = 0;
         _tourAircraft.Items.AddRange(new object[] { "Any aircraft", "Regional aircraft", "Narrow-body", "Wide-body", "A380", "One aircraft type", "Cargo" });
         _tourAircraft.SelectedIndex = 0;
@@ -128,6 +129,7 @@ public sealed partial class FsAirlinesForm
         _toursAll = await _svc.ToursAsync();
         if (IsDisposed) return;
         _toursFeatured = FsaTours.Featured(_toursAll, DateTime.UtcNow);
+        _toursSpotlight = FsaTours.Spotlight(_toursAll, DateTime.UtcNow);
         // each of these is an extra: the tours still list when one cannot be read
         var late = new List<string>();
         try
@@ -194,7 +196,7 @@ public sealed partial class FsAirlinesForm
         var catalogue = _toursAll.Concat(state.Tours.Where(e => _toursAll.All(t => !t.Id.Equals(e.TourId, StringComparison.OrdinalIgnoreCase))).Select(e => e.Tour)).ToList();
         IEnumerable<FsaTour> source = _tourShow.SelectedIndex switch
         {
-            TourShowFeatured => _toursFeatured,
+            TourShowFeatured => _toursSpotlight.Concat(_toursFeatured.Where(f => _toursSpotlight.All(s => s.Id != f.Id))),
             TourShowMine => catalogue.Where(t => state.Find(t.Id) is { Active: true })
                 .OrderByDescending(t => state.Find(t.Id)!.JoinedUtc),
             TourShowCompleted => catalogue.Where(t => state.Find(t.Id) is { Completions.Count: > 0 })
@@ -245,6 +247,7 @@ public sealed partial class FsAirlinesForm
         int mine = state.Tours.Count(e => e.Active);
         string status = $"{_toursShown.Count} tour{(_toursShown.Count == 1 ? "" : "s")} shown of {_toursAll.Count}." +
                         (mine > 0 ? $" You are on {mine}." : "") +
+                        (_toursSpotlight.Count > 0 ? " " + FsaTours.SpotlightWords(_toursSpotlight) : "") +
                         (_toursFeatured.Count > 0 ? $" Tour of the month: {_toursFeatured[0].Name}." : "");
         if (_tourStatus.Text != status) _tourStatus.Text = status;
         UpdateTourButtons();
@@ -264,9 +267,10 @@ public sealed partial class FsAirlinesForm
         int flying = _tourBoard.Count(b => b.Tour.Id == t.Id && FsaTours.StillFlying(b, now));
         string others = flying == 0 ? "" : flying == 1 ? ", 1 other pilot flying it" : $", {flying} other pilots flying it";
         string month = _toursFeatured.Count > 0 && _toursFeatured[0].Id == t.Id ? ", tour of the month" : _toursFeatured.Any(f => f.Id == t.Id) && _tourShow.SelectedIndex != TourShowFeatured ? ", featured" : "";
+        if (_toursSpotlight.Any(s => s.Id == t.Id)) month = ", spotlight" + month;
         var shown = e is { Active: true } ? WithHardApproaches(e.Tour) : t;
         string hard = shown.HasHardApproach ? ", with hard approaches" : "";
-        return FormattableString.Invariant($"{shown.Name}{month}, {shown.Kind}, {shown.Region}, {FsaTours.FlightsWords(shown.Legs)}, {shown.Nm:N0} nautical miles, {shown.AircraftWords()}{hard}{mine}{others}");
+        return FormattableString.Invariant($"{shown.Name}{month}, {shown.Kind}, {shown.Region}, {FsaTours.FlightsWords(shown.Legs)}, {shown.TimeWords()}, {shown.Nm:N0} nautical miles, {shown.AircraftWords()}{hard}{mine}{others}");
     }
 
     private void UpdateTourButtons()
@@ -302,7 +306,7 @@ public sealed partial class FsAirlinesForm
         var lines = new List<string> { t.Blurb.Length > 0 ? t.Blurb : t.Name };
         string typed = t.Types is { Length: > 0 } ? $" Only flights in the {FsaTours.TypeWords(t.Types)} count." : "";
         string cargo = t.Cargo ? " A cargo tour: load packages where there are any." : "";
-        lines.Add(FormattableString.Invariant($"{FsaTours.FlightsWords(t.Legs)}, {t.Nm:N0} nautical miles in all, {t.AircraftWords()}.{typed}{cargo} {(t.HasHardApproach ? "Every airport has an ILS, but this is a skill tour: " + FsaTours.HardWords(t.Hard!.Select(a => names[a]).ToList()) : "Every airport has an ILS.")}"));
+        lines.Add(FormattableString.Invariant($"{FsaTours.FlightsWords(t.Legs)}, {t.TimeWords()}, {t.Nm:N0} nautical miles in all, {t.AircraftWords()}.{typed}{cargo} {(t.HasHardApproach ? "Every airport has an ILS, but this is a skill tour: " + FsaTours.HardWords(t.Hard!.Select(a => names[a]).ToList()) : "Every airport has an ILS.")}"));
         int done = entry?.LegsDone ?? 0;
         if (entry is { Active: true })
         {
@@ -315,7 +319,7 @@ public sealed partial class FsAirlinesForm
         for (int i = 0; i < t.Legs; i++)
         {
             var (dep, arr) = t.Leg(i);
-            string nm = TourLegNm(dep, arr) is { } d ? FormattableString.Invariant($", {d:N0} nautical miles") : "";
+            string nm = TourLegNm(dep, arr) is { } d ? FormattableString.Invariant($", {d:N0} nautical miles, {t.LegTimeWords(d)}") : "";
             var scheduled = _tourRoutes?.Where(r => Same(r.Dep, dep) && Same(r.Arr, arr)).Select(r => r.Number).Distinct().Take(3).ToList();
             string how = scheduled == null ? "" : scheduled.Count > 0 ? $", scheduled as {string.Join(", ", scheduled)}" : ", no scheduled flight: a charter, or add it to the schedule";
             string state = entry is { Active: true } ? (i < done ? ", flown" : i == done ? ", your next flight" : "") : "";

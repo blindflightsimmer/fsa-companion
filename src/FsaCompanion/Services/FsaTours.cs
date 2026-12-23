@@ -22,6 +22,11 @@ public sealed class FsaTour
     public string Blurb { get; set; } = "";
     public string[] Airports { get; set; } = Array.Empty<string>();
     public int Nm { get; set; }
+    /// <summary>The longest flight in nautical miles; 0 in a tour joined before it was kept.</summary>
+    public int Longest { get; set; }
+    /// <summary>First and last day ("2027-01-31", UTC) the tour is listed above the featured ones. Null: never.</summary>
+    public string? SpotlightFrom { get; set; }
+    public string? SpotlightTo { get; set; }
     /// <summary>ICAO type codes or their beginnings ("B77" is any 777): a flight counts only in one of them. Null: any.</summary>
     public string[]? Types { get; set; }
     public bool Cargo { get; set; }
@@ -34,8 +39,26 @@ public sealed class FsaTour
 
     [JsonIgnore] public int Legs => Math.Max(0, Airports.Length - 1);
     [JsonIgnore] public bool Usable => Id.Length > 0 && Name.Length > 0 && Legs >= 2 && Airports.All(a => a.Length == 4);
-    /// <summary>0 short (up to 6 flights), 1 medium (7 to 14), 2 long.</summary>
-    [JsonIgnore] public int LengthBand => Legs <= 6 ? 0 : Legs <= 14 ? 1 : 2;
+    /// <summary>Roughly how long the whole tour takes to fly: the time a flight of the distance needs elsewhere in the
+    /// app (<see cref="FsaFlyNext.MinutesFor"/>: 440 knots and 25 minutes a flight), slower for regional aircraft.</summary>
+    [JsonIgnore] public double Hours => FlyingHours(Nm, Legs);
+    /// <summary>0 short (up to 10 hours' flying), 1 medium (up to 30), 2 long. By time, not flights: four flights can be 50 hours.</summary>
+    [JsonIgnore] public int LengthBand => Hours <= 10 ? 0 : Hours <= 30 ? 1 : 2;
+
+    private double FlyingHours(int nm, int flights) => nm / (Class == "regional" ? 330.0 : 440.0) + flights * 25 / 60.0;
+
+    /// <summary>"about 50 hours of flying, longest flight about 19 hours"; without the longest when it is not known.</summary>
+    public string TimeWords() => $"about {FsaTours.HoursWords(Hours)} of flying" + (Longest > 0 ? $", longest flight about {FsaTours.HoursWords(FlyingHours(Longest, 1))}" : "");
+
+    /// <summary>"about 3 hours", for one flight of the tour.</summary>
+    public string LegTimeWords(double nm) => "about " + FsaTours.HoursWords(FlyingHours((int)nm, 1));
+
+    public bool InSpotlight(DateTime utc)
+    {
+        string day = utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return SpotlightFrom is { Length: 10 } from && SpotlightTo is { Length: 10 } to &&
+               string.CompareOrdinal(from, day) <= 0 && string.CompareOrdinal(day, to) <= 0;
+    }
 
     public (string dep, string arr) Leg(int index) => (Airports[index], Airports[index + 1]);
 
@@ -225,7 +248,7 @@ public static class FsaTours
     public static FsaTour Copy(FsaTour t) => new()
     {
         Id = t.Id, Name = t.Name, Kind = t.Kind, Region = t.Region, Class = t.Class, Blurb = t.Blurb,
-        Airports = t.Airports.ToArray(), Nm = t.Nm, Types = t.Types?.ToArray(), Cargo = t.Cargo, Months = t.Months?.ToArray(),
+        Airports = t.Airports.ToArray(), Nm = t.Nm, Longest = t.Longest, Types = t.Types?.ToArray(), Cargo = t.Cargo, Months = t.Months?.ToArray(),
         Hard = t.Hard?.ToArray(),
     };
 
@@ -234,7 +257,7 @@ public static class FsaTours
     {
         string One(string t) => t.ToUpperInvariant() switch
         {
-            "A35" => "A350", "A38" => "A380", "A33" => "A330", "A34" => "A340", "B77" => "777", "B74" => "747", "B78" => "787",
+            "A35" => "A350", "A35K" => "A350-1000", "A359" => "A350-900", "A38" => "A380", "A33" => "A330", "A34" => "A340", "B77" => "777", "B74" => "747", "B78" => "787",
             "B75" => "757", "MD11" => "MD-11", "BCS" => "A220", "AT7" => "ATR 72", "DH8" => "Dash 8", "CRJ" => "CRJ",
             var x => x,
         };
@@ -423,6 +446,31 @@ public static class FsaTours
         Take(allYear, count, false);
         Take(order, count, false);
         return picked;
+    }
+
+    /// <summary>The tours in the spotlight today (a new aircraft, an event), the quickest to fly first.</summary>
+    public static List<FsaTour> Spotlight(IEnumerable<FsaTour> tours, DateTime utc) =>
+        tours.Where(t => t.InSpotlight(utc)).OrderBy(t => t.Hours).ThenBy(t => t.Id, StringComparer.Ordinal).ToList();
+
+    /// <summary>"Spotlight until 31 January: A350 tours." when they all start with one aircraft, else the first one's name; "" for none.</summary>
+    public static string SpotlightWords(IReadOnlyList<FsaTour> spotlight)
+    {
+        if (spotlight.Count == 0) return "";
+        string until = DateTime.TryParseExact(spotlight.Min(t => t.SpotlightTo), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? " until " + d.ToString("d MMMM", CultureInfo.InvariantCulture) : "";
+        var types = spotlight.Select(t => t.Types is { Length: > 0 } ty ? TypeWords(ty).Split('-')[0] : "").Distinct().ToList();
+        string what = spotlight.Count == 1 ? spotlight[0].Name
+            : types.Count == 1 && types[0].Length > 0 ? $"{spotlight.Count} {types[0]} tours"
+            : $"{spotlight.Count} tours, first {spotlight[0].Name}";
+        return $"Spotlight{until}: {what}.";
+    }
+
+    /// <summary>"1 hour", "2 and a half hours", "19 hours": to half an hour up to 5 hours, whole hours beyond.</summary>
+    public static string HoursWords(double hours)
+    {
+        double h = hours < 5 ? Math.Max(0.5, Math.Round(hours * 2, MidpointRounding.AwayFromZero) / 2) : Math.Round(hours, MidpointRounding.AwayFromZero);
+        int whole = (int)h;
+        return h == 0.5 ? "half an hour" : h > whole ? $"{whole} and a half hours" : whole == 1 ? "1 hour" : $"{whole} hours";
     }
 
     private static uint Hash(string id, int seed)

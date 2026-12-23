@@ -3,7 +3,8 @@
 # class: regional, narrow, wide, a380, any.   types: ICAO type codes or their beginnings ("B77" is any 777) the tour
 #   counts in; empty = any aircraft.
 # flags (space separated): loop (ends where it starts), ordered (keep this order; otherwise the shortest path from
-#   the first airport is worked out), cargo, months=12,1,2 (the months it is in season, for the featured list).
+#   the first airport is worked out), cargo, months=12,1,2 (the months it is in season, for the featured list),
+#   spotlight=2026-12-23..2027-01-31 (listed above the featured tours from the first day to the last).
 # build_tours.py checks every airport (in the navigation database, an ordinary ILS, a runway long enough for the class;
 #   a steep or offset approach such as LOWI, EGLC or LFLB is kept only in a tour of kind Skill, and said) and
 # every leg (not longer than the class flies); what fails is reported and left out. Never edit data/tours.json by hand.
@@ -76,8 +77,11 @@ southern-lap | Southern Hemisphere Lap | World | World | wide | | loop ordered |
 seven-continents | Six Continents | World | World | wide | | ordered | One city on every continent an airliner can land on. | EGLL HECA VIDP YSSY SCEL KMIA
 
 # ---------------- Aircraft ----------------
-a350-long-haul | A350 Long Haul | Aircraft | World | wide | A35 | loop ordered | The ultra-long routes the A350 was built for. | WSSS KEWR EGLL YPPH WSSS
-a350-pacific | A350 Pacific Rim | Aircraft | World | wide | A35 | loop ordered | Around the Pacific in the A350. | VHHH RJTT KSFO KLAX NZAA YSSY WSSS VHHH
+a350-long-haul | A350 Long Haul | Aircraft | World | wide | A35 | loop ordered spotlight=2026-12-23..2027-01-31 | The ultra-long routes the A350 was built for. | WSSS KEWR EGLL YPPH WSSS
+a350-pacific | A350 Pacific Rim | Aircraft | World | wide | A35 | loop ordered spotlight=2026-12-23..2027-01-31 | Around the Pacific in the A350. | VHHH RJTT KSFO KLAX NZAA YSSY WSSS VHHH
+a350-short-hops | A350 Short Hops | Aircraft | Europe | wide | A35 | loop ordered spotlight=2026-12-23..2027-01-31 | Short flights around Europe, for getting to know the A350. | EGLL LEMD LFPG EDDM EFHK EGLL
+a350-toulouse | Born in Toulouse | Aircraft | World | wide | A35 | ordered spotlight=2026-12-23..2027-01-31 | From Airbus's home at Toulouse to four cities whose airlines fly the A350. | LFBO LFPG EFHK OTHH WSSS
+a350-heathrow | Heathrow A350-1000 | Aircraft | World | wide | A35K | loop ordered spotlight=2026-12-23..2027-01-31 | Out and back from Heathrow in the larger A350: Madrid, Dubai and Toronto. | EGLL LEMD EGLL OMDB EGLL CYYZ EGLL
 a380-hubs | A380 Hubs of the World | Aircraft | World | a380 | A38 | loop ordered | The great hubs the A380 calls home. | OMDB EGLL LFPG EDDF KJFK KLAX YSSY WSSS VHHH OMDB
 a380-kangaroo | A380 Kangaroo Run | Aircraft | World | a380 | A38 | ordered | London to Sydney the modern way. | EGLL OMDB WSSS YSSY YMML
 b777-cargo | 777 Cargo Bonanza | Aircraft | World | wide | B77 | loop ordered cargo | The world's freight hubs in the triple seven. Load packages where you can. | KMEM PANC VHHH OMDW EDDP EBLG KSDF KMEM

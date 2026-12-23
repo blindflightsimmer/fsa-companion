@@ -706,7 +706,7 @@ Every airport on every tour has an ILS and a runway long enough for the tour's a
 ### Finding a tour
 
 - **Show** picks the list:
-  - **Featured this month** (the default): six tours picked for the month, the same six for every pilot, a new set each month. The first is the **tour of the month**. Tours in season come first, for example ski airports in winter.
+  - **Featured this month** (the default): six tours picked for the month, the same six for every pilot, a new set each month. The first is the **tour of the month**. Tours in season come first, for example ski airports in winter. When there is a **spotlight**, for example on a new aircraft, its tours are listed above the six and say *spotlight*, and the status box says how long it lasts.
   - **My tours**: the tours you have joined and not finished, the newest first.
   - **All tours**: the whole list, by kind.
   - **Completed by me**: the tours you have finished.
@@ -722,19 +722,19 @@ Every airport on every tour has an ILS and a runway long enough for the tour's a
   - *Fun*: football cities, the Grand Prix calendar and the like.
   - *Airline*: built from the airline's own schedule, one country in depth or a hub and its spokes.
 - **Region** filters by part of the world.
-- **Length** filters by short (up to 6 flights), medium (7 to 14) or long (15 or more).
+- **Length** filters by flying time: short (up to 10 hours), medium (10 to 30 hours) or long (over 30 hours).
 - **Aircraft** filters by regional aircraft, narrow-body, wide-body, A380, tours flown in one aircraft type, or cargo tours.
 - **Search** finds a word in the name or description, an airport code such as EKCH, or an aircraft such as A350.
 
-Each line of the **Tours** list gives the tour's name, kind, region, number of flights, total distance and aircraft, then your own progress (*"you: 2 of 5 flown"*) and how many other pilots are flying it.
+Each line of the **Tours** list gives the tour's name, kind, region, number of flights, roughly how long the whole tour and its longest flight take, total distance and aircraft, then your own progress (*"you: 2 of 5 flown"*) and how many other pilots are flying it.
 
 ### One tour
 
 Choose a tour and the list below it shows:
 
-- what the tour is, its length and its aircraft;
+- what the tour is, roughly how long it takes to fly, its length and its aircraft;
 - your own place in it: when you joined, how many flights are flown and which is next;
-- every flight, **Leg 1**, **Leg 2** and so on: the two airports, the distance, and whether the airline has a scheduled flight for it (*"scheduled as BVI0123"*) or not (*"no scheduled flight: a charter, or add it to the schedule"*). Flown legs say *flown*, and the next says *your next flight*;
+- every flight, **Leg 1**, **Leg 2** and so on: the two airports, the distance, roughly how long it takes, and whether the airline has a scheduled flight for it (*"scheduled as BVI0123"*) or not (*"no scheduled flight: a charter, or add it to the schedule"*). Flown legs say *flown*, and the next says *your next flight*;
 - the other pilots on the tour and how far each has got, and those who have completed it.
 
 Enter on a tour moves to this list.

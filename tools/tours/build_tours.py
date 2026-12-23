@@ -188,7 +188,10 @@ def build(defs, ap, report):
         if dropped:
             report.append(f"{d['id']}: left out {', '.join(dropped)}")
         t = {"id": d["id"], "name": d["name"], "kind": d["kind"], "region": d["region"], "class": d["class"],
-             "blurb": d["blurb"], "airports": path, "nm": round(sum(n for _, _, n in legs))}
+             "blurb": d["blurb"], "airports": path, "nm": round(sum(n for _, _, n in legs)),
+             "longest": round(max(n for _, _, n in legs))}
+        if d.get("spot"):
+            t["spotlightFrom"], t["spotlightTo"] = d["spot"]
         if d["types"]:
             t["types"] = d["types"]
         if d["cargo"]:
@@ -212,11 +215,12 @@ def parse_src(path):
         if len(p) != 9:
             sys.exit(f"{path}:{n}: expected 9 fields, got {len(p)}")
         flags = p[6].split()
+        spot = next((f[10:].split("..") for f in flags if f.startswith("spotlight=")), None)
         months = next(([int(m) for m in f[7:].split(",")] for f in flags if f.startswith("months=")), [])
         if p[4] not in CLASSES or p[2] not in KINDS:
             sys.exit(f"{path}:{n}: unknown class or kind")
         defs.append({"id": p[0], "name": p[1], "kind": p[2], "region": p[3], "class": p[4], "types": p[5].split(),
-                     "loop": "loop" in flags, "ordered": "ordered" in flags, "cargo": "cargo" in flags, "months": months,
+                     "loop": "loop" in flags, "ordered": "ordered" in flags, "cargo": "cargo" in flags, "months": months, "spot": spot,
                      "blurb": p[7], "airports": p[8].upper().split()})
     return defs
 

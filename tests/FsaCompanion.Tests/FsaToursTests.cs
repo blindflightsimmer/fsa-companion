@@ -287,7 +287,7 @@ public class FsaToursTests
     {
         var a350 = Tour("A350 Long Haul", "WSSS", "KEWR", "EGLL", "WSSS"); a350.Types = new[] { "A35" }; a350.Class = "wide"; a350.Kind = "Aircraft"; a350.Region = "World";
         var cargo = Tour("777 Cargo", "KMEM", "PANC", "VHHH", "KMEM"); cargo.Cargo = true; cargo.Class = "wide"; cargo.Types = new[] { "B77" };
-        var longOne = Tour("World", Enumerable.Range(0, 20).Select(i => "E" + i.ToString("000")).ToArray());
+        var longOne = Tour("World", Enumerable.Range(0, 20).Select(i => "E" + i.ToString("000")).ToArray()); longOne.Nm = 15000;
         var all = new[] { Nordic, a350, cargo, longOne };
         Assert.Equal(4, FsaTours.Filter(all, null, null, null, null, null).Count);
         Assert.Equal(new[] { a350 }, FsaTours.Filter(all, "aircraft", null, null, null, ""));
@@ -366,6 +366,44 @@ public class FsaToursTests
         Assert.Contains(tours, t => t.LengthBand == 0);
         Assert.Contains(tours, t => t.LengthBand == 2);
     }
+
+    [Fact]
+    public void The_a350_tours_are_in_the_spotlight_until_the_end_of_january_quickest_first()
+    {
+        var tours = FsAirlinesService.BuiltInTours();
+        var spot = FsaTours.Spotlight(tours, new DateTime(2027, 1, 31, 23, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(new[] { "a350-short-hops", "a350-toulouse", "a350-heathrow", "a350-pacific", "a350-long-haul" }, spot.Select(t => t.Id));
+        Assert.Equal("Spotlight until 31 January: 5 A350 tours.", FsaTours.SpotlightWords(spot));
+        Assert.Empty(FsaTours.Spotlight(tours, new DateTime(2026, 12, 22)));
+        Assert.Empty(FsaTours.Spotlight(tours, new DateTime(2027, 2, 1)));
+        Assert.Equal("", FsaTours.SpotlightWords(FsaTours.Spotlight(tours, new DateTime(2027, 2, 1))));
+        var heathrow = tours.Single(t => t.Id == "a350-heathrow");
+        Assert.True(heathrow.TypeFits("A35K") && !heathrow.TypeFits("A359"));
+        Assert.Equal("A350-1000 only", heathrow.AircraftWords());
+    }
+
+    [Fact]
+    public void Length_goes_by_flying_time_and_every_tour_says_it()
+    {
+        var tours = FsAirlinesService.BuiltInTours();
+        var haul = tours.Single(t => t.Id == "a350-long-haul");
+        Assert.Equal(4, haul.Legs);
+        Assert.Equal(2, haul.LengthBand);   // four flights, but about 50 hours
+        Assert.Equal("about 50 hours of flying, longest flight about 19 hours", haul.TimeWords());
+        Assert.Equal(0, tours.Single(t => t.Id == "a350-short-hops").LengthBand);
+        Assert.All(tours, t => Assert.InRange(t.Longest, 1, t.Nm));
+        // a tour joined before the longest flight was kept says the total alone
+        var old = FsaTours.Copy(haul); old.Longest = 0;
+        Assert.Equal("about 50 hours of flying", old.TimeWords());
+    }
+
+    [Theory]
+    [InlineData(0.1, "half an hour")]
+    [InlineData(1.1, "1 hour")]
+    [InlineData(2.4, "2 and a half hours")]
+    [InlineData(4.9, "5 hours")]
+    [InlineData(18.7, "19 hours")]
+    public void Hours_in_words(double hours, string words) => Assert.Equal(words, FsaTours.HoursWords(hours));
 
     [Fact]
     public void A_hub_and_spoke_tour_needs_more_than_a_return_trip()

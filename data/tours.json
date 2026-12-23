@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated": "2026-12-05",
+ "generated": "2026-12-23",
  "tours": [
   {
    "id": "nordic-capitals",
@@ -17,7 +17,8 @@
     "BIKF",
     "EKCH"
    ],
-   "nm": 3024
+   "nm": 3024,
+   "longest": 1158
   },
   {
    "id": "baltic-ring",
@@ -35,7 +36,8 @@
     "ESSA",
     "EKCH"
    ],
-   "nm": 1254
+   "nm": 1254,
+   "longest": 295
   },
   {
    "id": "med-capitals",
@@ -56,7 +58,8 @@
     "GMMN",
     "LEMD"
    ],
-   "nm": 4707
+   "nm": 4707,
+   "longest": 1132
   },
   {
    "id": "western-capitals",
@@ -76,7 +79,8 @@
     "EIDW",
     "EGLL"
    ],
-   "nm": 2000
+   "nm": 2000,
+   "longest": 670
   },
   {
    "id": "central-europe",
@@ -96,7 +100,8 @@
     "LDZA",
     "LOWW"
    ],
-   "nm": 1443
+   "nm": 1443,
+   "longest": 291
   },
   {
    "id": "balkan-run",
@@ -117,7 +122,8 @@
     "LQSA",
     "LJLJ"
    ],
-   "nm": 1227
+   "nm": 1227,
+   "longest": 247
   },
   {
    "id": "iberia",
@@ -139,7 +145,8 @@
     "LPPR",
     "LPPT"
    ],
-   "nm": 1489
+   "nm": 1489,
+   "longest": 252
   },
   {
    "id": "british-isles",
@@ -159,7 +166,8 @@
     "EGFF",
     "EGLL"
    ],
-   "nm": 935
+   "nm": 935,
+   "longest": 194
   },
   {
    "id": "alpine-arc",
@@ -178,6 +186,7 @@
     "LFLL"
    ],
    "nm": 1042,
+   "longest": 233,
    "months": [
     12,
     1,
@@ -205,7 +214,8 @@
     "LIEO",
     "LIMC"
    ],
-   "nm": 1506
+   "nm": 1506,
+   "longest": 286
   },
   {
    "id": "france",
@@ -226,7 +236,8 @@
     "LFRS",
     "LFPG"
    ],
-   "nm": 1365
+   "nm": 1365,
+   "longest": 250
   },
   {
    "id": "germany",
@@ -246,7 +257,8 @@
     "EDDS",
     "EDDF"
    ],
-   "nm": 878
+   "nm": 878,
+   "longest": 196
   },
   {
    "id": "scandinavia-north",
@@ -268,6 +280,7 @@
     "ENGM"
    ],
    "nm": 1855,
+   "longest": 372,
    "months": [
     11,
     12,
@@ -293,7 +306,8 @@
     "LGTS",
     "LGAV"
    ],
-   "nm": 1225
+   "nm": 1225,
+   "longest": 265
   },
   {
    "id": "eastern-europe",
@@ -313,7 +327,8 @@
     "EYVI",
     "EPWA"
    ],
-   "nm": 1816
+   "nm": 1816,
+   "longest": 483
   },
   {
    "id": "us-coast-to-coast",
@@ -332,7 +347,8 @@
     "KLAS",
     "KLAX"
    ],
-   "nm": 2327
+   "nm": 2327,
+   "longest": 462
   },
   {
    "id": "us-east-coast",
@@ -352,7 +368,8 @@
     "KMCO",
     "KMIA"
    ],
-   "nm": 1193
+   "nm": 1193,
+   "longest": 197
   },
   {
    "id": "us-west-coast",
@@ -368,7 +385,8 @@
     "KLAX",
     "KSAN"
    ],
-   "nm": 979
+   "nm": 979,
+   "longest": 479
   },
   {
    "id": "us-sunbelt",
@@ -388,6 +406,7 @@
     "KSAN"
    ],
    "nm": 2103,
+   "longest": 493,
    "months": [
     11,
     12,
@@ -413,7 +432,8 @@
     "KJAC",
     "KDEN"
    ],
-   "nm": 1726
+   "nm": 1726,
+   "longest": 429
   },
   {
    "id": "us-great-lakes",
@@ -430,7 +450,8 @@
     "KMSP",
     "KORD"
    ],
-   "nm": 1332
+   "nm": 1332,
+   "longest": 588
   },
   {
    "id": "canada-across",
@@ -451,7 +472,8 @@
     "CYYC",
     "CYVR"
    ],
-   "nm": 3056
+   "nm": 3056,
+   "longest": 812
   },
   {
    "id": "alaska",
@@ -467,7 +489,8 @@
     "PANC",
     "KSEA"
    ],
-   "nm": 2814
+   "nm": 2814,
+   "longest": 1256
   },
   {
    "id": "mexico",
@@ -484,7 +507,8 @@
     "MMMD",
     "MMMX"
    ],
-   "nm": 2086
+   "nm": 2086,
+   "longest": 782
   },
   {
    "id": "central-america",
@@ -502,7 +526,8 @@
     "MROC",
     "MPTO"
    ],
-   "nm": 1506
+   "nm": 1506,
+   "longest": 570
   },
   {
    "id": "caribbean",
@@ -520,6 +545,7 @@
     "TBPB"
    ],
    "nm": 1717,
+   "longest": 616,
    "months": [
     11,
     12,
@@ -544,6 +570,7 @@
     "TBPB"
    ],
    "nm": 524,
+   "longest": 234,
    "months": [
     11,
     12,
@@ -569,7 +596,8 @@
     "SAME",
     "SAEZ"
    ],
-   "nm": 3342
+   "nm": 3342,
+   "longest": 1023
   },
   {
    "id": "south-america-loop",
@@ -592,7 +620,8 @@
     "SBPA",
     "SBGR"
    ],
-   "nm": 6711
+   "nm": 6711,
+   "longest": 1329
   },
   {
    "id": "brazil",
@@ -615,7 +644,8 @@
     "SBGL",
     "SBGR"
    ],
-   "nm": 5463
+   "nm": 5463,
+   "longest": 1695
   },
   {
    "id": "patagonia",
@@ -633,6 +663,7 @@
     "SCCI"
    ],
    "nm": 1804,
+   "longest": 707,
    "months": [
     11,
     12,
@@ -657,7 +688,8 @@
     "HECA",
     "HEGN"
    ],
-   "nm": 2535
+   "nm": 2535,
+   "longest": 947
   },
   {
    "id": "east-africa",
@@ -676,7 +708,8 @@
     "HAAB",
     "HKJK"
    ],
-   "nm": 2542
+   "nm": 2542,
+   "longest": 657
   },
   {
    "id": "southern-africa",
@@ -696,7 +729,8 @@
     "FALE",
     "FAOR"
    ],
-   "nm": 3309
+   "nm": 3309,
+   "longest": 757
   },
   {
    "id": "west-africa",
@@ -714,7 +748,8 @@
     "DXXX",
     "DNMM"
    ],
-   "nm": 1477
+   "nm": 1477,
+   "longest": 389
   },
   {
    "id": "cape-to-cairo",
@@ -734,7 +769,8 @@
     "HSSK",
     "HECA"
    ],
-   "nm": 4636
+   "nm": 4636,
+   "longest": 874
   },
   {
    "id": "gulf",
@@ -753,7 +789,8 @@
     "OOMS",
     "OMDB"
    ],
-   "nm": 1598
+   "nm": 1598,
+   "longest": 461
   },
   {
    "id": "middle-east",
@@ -772,7 +809,8 @@
     "OMDB",
     "OOMS"
    ],
-   "nm": 2709
+   "nm": 2709,
+   "longest": 656
   },
   {
    "id": "india",
@@ -794,7 +832,8 @@
     "VILK",
     "VIDP"
    ],
-   "nm": 2919
+   "nm": 2919,
+   "longest": 652
   },
   {
    "id": "southeast-asia",
@@ -817,7 +856,8 @@
     "VDPP",
     "VTBS"
    ],
-   "nm": 5028
+   "nm": 5028,
+   "longest": 957
   },
   {
    "id": "japan",
@@ -837,7 +877,8 @@
     "RJFK",
     "ROAH"
    ],
-   "nm": 1408
+   "nm": 1408,
+   "longest": 374
   },
   {
    "id": "china",
@@ -856,7 +897,8 @@
     "ZSPD",
     "ZBAA"
    ],
-   "nm": 2847
+   "nm": 2847,
+   "longest": 661
   },
   {
    "id": "korea-japan",
@@ -874,7 +916,8 @@
     "RJCC",
     "RKSI"
    ],
-   "nm": 1992
+   "nm": 1992,
+   "longest": 768
   },
   {
    "id": "indonesia",
@@ -891,7 +934,8 @@
     "WAAA",
     "WAMM"
    ],
-   "nm": 2139
+   "nm": 2139,
+   "longest": 749
   },
   {
    "id": "australia",
@@ -912,7 +956,8 @@
     "YSCB",
     "YSSY"
    ],
-   "nm": 5903
+   "nm": 5903,
+   "longest": 1432
   },
   {
    "id": "australia-east",
@@ -930,7 +975,8 @@
     "YMML",
     "YMHB"
    ],
-   "nm": 1875
+   "nm": 1875,
+   "longest": 601
   },
   {
    "id": "new-zealand",
@@ -945,7 +991,8 @@
     "NZCH",
     "NZDN"
    ],
-   "nm": 601
+   "nm": 601,
+   "longest": 259
   },
   {
    "id": "pacific-islands",
@@ -961,7 +1008,8 @@
     "NCRG",
     "NTAA"
    ],
-   "nm": 3261
+   "nm": 3261,
+   "longest": 1164
   },
   {
    "id": "central-asia",
@@ -977,7 +1025,8 @@
     "UAAA",
     "UACC"
    ],
-   "nm": 1835
+   "nm": 1835,
+   "longest": 541
   },
   {
    "id": "canaries",
@@ -994,6 +1043,7 @@
     "GCLP"
    ],
    "nm": 348,
+   "longest": 166,
    "months": [
     11,
     12,
@@ -1016,7 +1066,8 @@
     "PHLI",
     "PHNL"
    ],
-   "nm": 477
+   "nm": 477,
+   "longest": 228
   },
   {
    "id": "scottish-islands",
@@ -1033,7 +1084,8 @@
     "EGPE",
     "EGPF"
    ],
-   "nm": 422
+   "nm": 422,
+   "longest": 108
   },
   {
    "id": "norway-coast",
@@ -1053,7 +1105,8 @@
     "ENAT",
     "ENKR"
    ],
-   "nm": 930
+   "nm": 930,
+   "longest": 244
   },
   {
    "id": "balearics",
@@ -1071,6 +1124,7 @@
     "LEBL"
    ],
    "nm": 530,
+   "longest": 160,
    "months": [
     5,
     6,
@@ -1094,7 +1148,8 @@
     "LPLA",
     "LPPT"
    ],
-   "nm": 2456
+   "nm": 2456,
+   "longest": 839
   },
   {
    "id": "world-40",
@@ -1146,7 +1201,8 @@
     "EIDW",
     "EGLL"
    ],
-   "nm": 27227
+   "nm": 27227,
+   "longest": 2385
   },
   {
    "id": "world-wide",
@@ -1167,7 +1223,8 @@
     "KJFK",
     "EGLL"
    ],
-   "nm": 22141
+   "nm": 22141,
+   "longest": 3828
   },
   {
    "id": "world-west",
@@ -1189,7 +1246,8 @@
     "EGLL",
     "KJFK"
    ],
-   "nm": 18928
+   "nm": 18928,
+   "longest": 3343
   },
   {
    "id": "equator",
@@ -1210,7 +1268,8 @@
     "NTAA",
     "SEQM"
    ],
-   "nm": 21778
+   "nm": 21778,
+   "longest": 4330
   },
   {
    "id": "northern-lap",
@@ -1235,6 +1294,7 @@
     "ENGM"
    ],
    "nm": 14456,
+   "longest": 2610,
    "months": [
     5,
     6,
@@ -1259,7 +1319,8 @@
     "SBGR",
     "FAOR"
    ],
-   "nm": 18196
+   "nm": 18196,
+   "longest": 5212
   },
   {
    "id": "seven-continents",
@@ -1276,7 +1337,8 @@
     "SCEL",
     "KMIA"
    ],
-   "nm": 19638
+   "nm": 19638,
+   "longest": 6123
   },
   {
    "id": "a350-long-haul",
@@ -1293,6 +1355,9 @@
     "WSSS"
    ],
    "nm": 21230,
+   "longest": 8280,
+   "spotlightFrom": "2026-12-23",
+   "spotlightTo": "2027-01-31",
    "types": [
     "A35"
    ]
@@ -1315,8 +1380,80 @@
     "VHHH"
    ],
    "nm": 17947,
+   "longest": 5662,
+   "spotlightFrom": "2026-12-23",
+   "spotlightTo": "2027-01-31",
    "types": [
     "A35"
+   ]
+  },
+  {
+   "id": "a350-short-hops",
+   "name": "A350 Short Hops",
+   "kind": "Aircraft",
+   "region": "Europe",
+   "class": "wide",
+   "blurb": "Short flights around Europe, for getting to know the A350.",
+   "airports": [
+    "EGLL",
+    "LEMD",
+    "LFPG",
+    "EDDM",
+    "EFHK",
+    "EGLL"
+   ],
+   "nm": 3463,
+   "longest": 998,
+   "spotlightFrom": "2026-12-23",
+   "spotlightTo": "2027-01-31",
+   "types": [
+    "A35"
+   ]
+  },
+  {
+   "id": "a350-toulouse",
+   "name": "Born in Toulouse",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "From Airbus's home at Toulouse to four cities whose airlines fly the A350.",
+   "airports": [
+    "LFBO",
+    "LFPG",
+    "EFHK",
+    "OTHH",
+    "WSSS"
+   ],
+   "nm": 7075,
+   "longest": 3351,
+   "spotlightFrom": "2026-12-23",
+   "spotlightTo": "2027-01-31",
+   "types": [
+    "A35"
+   ]
+  },
+  {
+   "id": "a350-heathrow",
+   "name": "Heathrow A350-1000",
+   "kind": "Aircraft",
+   "region": "World",
+   "class": "wide",
+   "blurb": "Out and back from Heathrow in the larger A350: Madrid, Dubai and Toronto.",
+   "airports": [
+    "EGLL",
+    "LEMD",
+    "EGLL",
+    "OMDB",
+    "EGLL",
+    "CYYZ",
+    "EGLL"
+   ],
+   "nm": 13447,
+   "longest": 3081,
+   "spotlightFrom": "2026-12-23",
+   "spotlightTo": "2027-01-31",
+   "types": [
+    "A35K"
    ]
   },
   {
@@ -1339,6 +1476,7 @@
     "OMDB"
    ],
    "nm": 23380,
+   "longest": 6512,
    "types": [
     "A38"
    ]
@@ -1358,6 +1496,7 @@
     "YMML"
    ],
    "nm": 9905,
+   "longest": 3399,
    "types": [
     "A38"
    ]
@@ -1380,6 +1519,7 @@
     "KMEM"
    ],
    "nm": 17142,
+   "longest": 4408,
    "types": [
     "B77"
    ],
@@ -1403,6 +1543,7 @@
     "EGLL"
    ],
    "nm": 17522,
+   "longest": 4942,
    "types": [
     "B74"
    ]
@@ -1426,6 +1567,7 @@
     "PANC"
    ],
    "nm": 16860,
+   "longest": 3701,
    "types": [
     "B74"
    ],
@@ -1446,6 +1588,7 @@
     "EGLL"
    ],
    "nm": 20910,
+   "longest": 7834,
    "types": [
     "B78"
    ]
@@ -1468,6 +1611,7 @@
     "KEWR"
    ],
    "nm": 11499,
+   "longest": 2832,
    "types": [
     "B75"
    ]
@@ -1488,6 +1632,7 @@
     "KMEM"
    ],
    "nm": 11886,
+   "longest": 5682,
    "types": [
     "MD11"
    ],
@@ -1508,6 +1653,7 @@
     "EKCH"
    ],
    "nm": 1741,
+   "longest": 529,
    "types": [
     "A31",
     "A32",
@@ -1531,6 +1677,7 @@
     "KDAL"
    ],
    "nm": 1566,
+   "longest": 540,
    "types": [
     "B73",
     "B37",
@@ -1555,6 +1702,7 @@
     "EIDW"
    ],
    "nm": 17122,
+   "longest": 2991,
    "types": [
     "A33"
    ]
@@ -1574,6 +1722,7 @@
     "LSZH"
    ],
    "nm": 1512,
+   "longest": 467,
    "types": [
     "BCS"
    ]
@@ -1594,6 +1743,7 @@
     "KDCA"
    ],
    "nm": 999,
+   "longest": 243,
    "types": [
     "E17",
     "E19",
@@ -1617,6 +1767,7 @@
     "LSZH"
    ],
    "nm": 573,
+   "longest": 196,
    "types": [
     "AT7",
     "DH8"
@@ -1640,7 +1791,8 @@
     "OBBI",
     "WSSS"
    ],
-   "nm": 17692
+   "nm": 17692,
+   "longest": 3832
   },
   {
    "id": "a340-long",
@@ -1657,6 +1809,7 @@
     "EDDF"
    ],
    "nm": 16189,
+   "longest": 4692,
    "types": [
     "A34"
    ]
@@ -1678,7 +1831,8 @@
     "YPDN",
     "YSSY"
    ],
-   "nm": 10113
+   "nm": 10113,
+   "longest": 1921
   },
   {
    "id": "imperial-east",
@@ -1709,7 +1863,8 @@
     "YPDN",
     "YBBN"
    ],
-   "nm": 10595
+   "nm": 10595,
+   "longest": 1539
   },
   {
    "id": "pan-am-clipper",
@@ -1725,7 +1880,8 @@
     "RPLL",
     "VHHH"
    ],
-   "nm": 7386
+   "nm": 7386,
+   "longest": 3299
   },
   {
    "id": "pan-am-001",
@@ -1748,7 +1904,8 @@
     "EGLL",
     "KJFK"
    ],
-   "nm": 16694
+   "nm": 16694,
+   "longest": 3343
   },
   {
    "id": "eighty-days",
@@ -1770,7 +1927,8 @@
     "KJFK",
     "EGLL"
    ],
-   "nm": 17872
+   "nm": 17872,
+   "longest": 4474
   },
   {
    "id": "silk-road",
@@ -1788,7 +1946,8 @@
     "UAAA",
     "ZLXY"
    ],
-   "nm": 3872
+   "nm": 3872,
+   "longest": 1564
   },
   {
    "id": "orient-express",
@@ -1806,7 +1965,8 @@
     "LBSF",
     "LTFM"
    ],
-   "nm": 1423
+   "nm": 1423,
+   "longest": 368
   },
   {
    "id": "route-66",
@@ -1825,7 +1985,8 @@
     "KFLG",
     "KLAX"
    ],
-   "nm": 1657
+   "nm": 1657,
+   "longest": 341
   },
   {
    "id": "trans-siberian",
@@ -1843,7 +2004,8 @@
     "UHHH",
     "UHWW"
    ],
-   "nm": 3857
+   "nm": 3857,
+   "longest": 1190
   },
   {
    "id": "hippie-trail",
@@ -1860,7 +2022,8 @@
     "OPLA",
     "VIDP"
    ],
-   "nm": 3878
+   "nm": 3878,
+   "longest": 1343
   },
   {
    "id": "alaska-milk-run",
@@ -1876,7 +2039,8 @@
     "PACV",
     "PANC"
    ],
-   "nm": 1270
+   "nm": 1270,
+   "longest": 590
   },
   {
    "id": "transatlantic-classic",
@@ -1891,7 +2055,8 @@
     "CYQX",
     "KJFK"
    ],
-   "nm": 2991
+   "nm": 2991,
+   "longest": 1716
   },
   {
    "id": "polar-route",
@@ -1907,7 +2072,8 @@
     "RKSI",
     "ZBAA"
    ],
-   "nm": 7892
+   "nm": 7892,
+   "longest": 3747
   },
   {
    "id": "hajj",
@@ -1927,6 +2093,7 @@
     "OEJN"
    ],
    "nm": 14523,
+   "longest": 4305,
    "months": [
     5,
     6
@@ -1952,6 +2119,7 @@
     "KMEM"
    ],
    "nm": 18359,
+   "longest": 4007,
    "cargo": true
   },
   {
@@ -1970,6 +2138,7 @@
     "EDDP"
    ],
    "nm": 2348,
+   "longest": 621,
    "cargo": true
   },
   {
@@ -1985,7 +2154,8 @@
     "CYFB",
     "CYUL"
    ],
-   "nm": 3041
+   "nm": 3041,
+   "longest": 1189
   },
   {
    "id": "london-airports",
@@ -2005,7 +2175,8 @@
     "LFPG",
     "EGLL"
    ],
-   "nm": 1995
+   "nm": 1995,
+   "longest": 355
   },
   {
    "id": "new-york-airports",
@@ -2023,7 +2194,8 @@
     "KORD",
     "KJFK"
    ],
-   "nm": 1946
+   "nm": 1946,
+   "longest": 642
   },
   {
    "id": "oneworld-hubs",
@@ -2043,7 +2215,8 @@
     "OTHH",
     "EGLL"
    ],
-   "nm": 25099
+   "nm": 25099,
+   "longest": 6682
   },
   {
    "id": "busiest-pairs",
@@ -2065,7 +2238,8 @@
     "WSSS",
     "WIII"
    ],
-   "nm": 6234
+   "nm": 6234,
+   "longest": 1105
   },
   {
    "id": "high-airports",
@@ -2081,7 +2255,8 @@
     "SLLP",
     "SLCB"
    ],
-   "nm": 3371
+   "nm": 3371,
+   "longest": 1706
   },
   {
    "id": "short-runways-eu",
@@ -2099,6 +2274,7 @@
     "EGLC"
    ],
    "nm": 1821,
+   "longest": 640,
    "hard": [
     "EGLC",
     "LSZA"
@@ -2123,6 +2299,7 @@
     "EIDW"
    ],
    "nm": 1656,
+   "longest": 301,
    "months": [
     10,
     11,
@@ -2148,6 +2325,7 @@
     "KDEN"
    ],
    "nm": 1577,
+   "longest": 474,
    "hard": [
     "KEGE"
    ]
@@ -2169,6 +2347,7 @@
     "EFHK"
    ],
    "nm": 1244,
+   "longest": 376,
    "months": [
     12,
     1,
@@ -2191,6 +2370,7 @@
     "OMDB"
    ],
    "nm": 2406,
+   "longest": 658,
    "months": [
     6,
     7,
@@ -2214,6 +2394,7 @@
     "EGLL"
    ],
    "nm": 1814,
+   "longest": 529,
    "months": [
     10,
     11,
@@ -2237,6 +2418,7 @@
     "GMAD"
    ],
    "nm": 2303,
+   "longest": 911,
    "months": [
     11,
     12,
@@ -2260,6 +2442,7 @@
     "EGKK"
    ],
    "nm": 1482,
+   "longest": 387,
    "months": [
     12,
     1,
@@ -2284,6 +2467,7 @@
     "LCLK"
    ],
    "nm": 1846,
+   "longest": 660,
    "months": [
     6,
     7,
@@ -2309,6 +2493,7 @@
     "EDDK"
    ],
    "nm": 1189,
+   "longest": 321,
    "months": [
     11,
     12
@@ -2331,6 +2516,7 @@
     "BIKF"
    ],
    "nm": 2801,
+   "longest": 1055,
    "months": [
     10,
     11,
@@ -2358,6 +2544,7 @@
     "RJCC"
    ],
    "nm": 1034,
+   "longest": 281,
    "months": [
     3,
     4
@@ -2380,6 +2567,7 @@
     "KBOS"
    ],
    "nm": 686,
+   "longest": 160,
    "months": [
     9,
     10
@@ -2402,7 +2590,8 @@
     "EHAM",
     "LPPT"
    ],
-   "nm": 3211
+   "nm": 3211,
+   "longest": 997
   },
   {
    "id": "formula-one",
@@ -2437,7 +2626,8 @@
     "OTHH",
     "OMAA"
    ],
-   "nm": 65336
+   "nm": 65336,
+   "longest": 7161
   },
   {
    "id": "wine-tour",
@@ -2455,7 +2645,8 @@
     "LEVC",
     "LPPR"
    ],
-   "nm": 1738
+   "nm": 1738,
+   "longest": 595
   },
   {
    "id": "beer-tour",
@@ -2473,7 +2664,8 @@
     "EKCH",
     "EIDW"
    ],
-   "nm": 1909
+   "nm": 1909,
+   "longest": 670
   },
   {
    "id": "wonders",
@@ -2493,7 +2685,8 @@
     "SPJC",
     "SBGL"
    ],
-   "nm": 16969
+   "nm": 16969,
+   "longest": 5419
   },
   {
    "id": "music-cities",
@@ -2511,7 +2704,8 @@
     "KAUS",
     "KSEA"
    ],
-   "nm": 2959
+   "nm": 2959,
+   "longest": 1537
   },
   {
    "id": "weekend-breaks",
@@ -2529,7 +2723,8 @@
     "EHAM",
     "EIDW"
    ],
-   "nm": 3055
+   "nm": 3055,
+   "longest": 802
   },
   {
    "id": "theme-parks",
@@ -2546,7 +2741,8 @@
     "ZSPD",
     "LFPG"
    ],
-   "nm": 13930
+   "nm": 13930,
+   "longest": 5003
   },
   {
    "id": "bond",
@@ -2566,7 +2762,8 @@
     "KMIA",
     "SBGL"
    ],
-   "nm": 18288
+   "nm": 18288,
+   "longest": 6600
   },
   {
    "id": "tiny-countries",
@@ -2581,7 +2778,8 @@
     "LCLK",
     "EGNS"
    ],
-   "nm": 3807
+   "nm": 3807,
+   "longest": 1966
   },
   {
    "id": "world-tour-grand",
@@ -2634,7 +2832,8 @@
     "LFPG",
     "EGLL"
    ],
-   "nm": 32116
+   "nm": 32116,
+   "longest": 2268
   },
   {
    "id": "cargolux-round-the-world",
@@ -2654,6 +2853,7 @@
     "ELLX"
    ],
    "nm": 16421,
+   "longest": 4408,
    "types": [
     "B74"
    ],
@@ -2680,6 +2880,7 @@
     "KMEM"
    ],
    "nm": 17294,
+   "longest": 3674,
    "types": [
     "B77"
    ],
@@ -2700,7 +2901,8 @@
     "KJFK",
     "EGLL"
    ],
-   "nm": 11784
+   "nm": 11784,
+   "longest": 2991
   },
   {
    "id": "wallaby-route",
@@ -2716,7 +2918,8 @@
     "FIMP",
     "FAOR"
    ],
-   "nm": 6673
+   "nm": 6673,
+   "longest": 3178
   },
   {
    "id": "imperial-airways-london-to-cape-town-1932",
@@ -2743,7 +2946,8 @@
     "FAOR",
     "FACT"
    ],
-   "nm": 6495
+   "nm": 6495,
+   "longest": 934
   },
   {
    "id": "klm-amsterdam-to-batavia",
@@ -2770,7 +2974,8 @@
     "WIPP",
     "WIII"
    ],
-   "nm": 7468
+   "nm": 7468,
+   "longest": 906
   },
   {
    "id": "first-jet-service-1952",
@@ -2787,7 +2992,8 @@
     "HUEN",
     "FAOR"
    ],
-   "nm": 5607
+   "nm": 5607,
+   "longest": 1590
   },
   {
    "id": "amy-johnson-england-to-australia-1930",
@@ -2814,7 +3020,8 @@
     "WARR",
     "YPDN"
    ],
-   "nm": 8496
+   "nm": 8496,
+   "longest": 1111
   },
   {
    "id": "macrobertson-air-race-1934",
@@ -2832,7 +3039,8 @@
     "YBBN",
     "YMML"
    ],
-   "nm": 10246
+   "nm": 10246,
+   "longest": 2198
   },
   {
    "id": "aeropostale-line",
@@ -2858,7 +3066,8 @@
     "SAME",
     "SCEL"
    ],
-   "nm": 6542
+   "nm": 6542,
+   "longest": 1733
   },
   {
    "id": "simplon-orient-express",
@@ -2878,7 +3087,8 @@
     "LBSF",
     "LTFM"
    ],
-   "nm": 1458
+   "nm": 1458,
+   "longest": 252
   },
   {
    "id": "lufthansa-a380-cities",
@@ -2904,6 +3114,7 @@
     "EDDM"
    ],
    "nm": 20916,
+   "longest": 4727,
    "types": [
     "A38"
    ]
@@ -2930,6 +3141,7 @@
     "OMDB"
    ],
    "nm": 29303,
+   "longest": 5662,
    "types": [
     "A38"
    ]
@@ -2952,7 +3164,8 @@
     "KDFW",
     "YSSY"
    ],
-   "nm": 56532
+   "nm": 56532,
+   "longest": 8283
   },
   {
    "id": "aleutian-chain",
@@ -2967,7 +3180,8 @@
     "PACD",
     "PADK"
    ],
-   "nm": 1072
+   "nm": 1072,
+   "longest": 534
   },
   {
    "id": "aerolineas-patagonia",
@@ -2987,7 +3201,8 @@
     "SAZN",
     "SAME"
    ],
-   "nm": 2737
+   "nm": 2737,
+   "longest": 549
   },
   {
    "id": "trans-canada-air-lines",
@@ -3010,7 +3225,8 @@
     "CYHZ",
     "CYYT"
    ],
-   "nm": 3204
+   "nm": 3204,
+   "longest": 743
   },
   {
    "id": "canadian-arctic",
@@ -3028,7 +3244,8 @@
     "CYXY",
     "CYVR"
    ],
-   "nm": 4670
+   "nm": 4670,
+   "longest": 1133
   },
   {
    "id": "transcontinental-air-mail-1920",
@@ -3050,7 +3267,8 @@
     "KRNO",
     "KSFO"
    ],
-   "nm": 2272
+   "nm": 2272,
+   "longest": 369
   },
   {
    "id": "okinawa-island-chain",
@@ -3066,7 +3284,8 @@
     "ROMY",
     "ROIG"
    ],
-   "nm": 1093
+   "nm": 1093,
+   "longest": 505
   },
   {
    "id": "north-atlantic-stepping-stones",
@@ -3085,7 +3304,8 @@
     "KBOS",
     "KJFK"
    ],
-   "nm": 3909
+   "nm": 3909,
+   "longest": 1189
   },
   {
    "id": "bvi-argentina",
@@ -3102,7 +3322,8 @@
     "SAWH",
     "SAEZ"
    ],
-   "nm": 3138
+   "nm": 3138,
+   "longest": 1269
   },
   {
    "id": "bvi-australia",
@@ -3122,7 +3343,8 @@
     "YMML",
     "YSSY"
    ],
-   "nm": 5705
+   "nm": 5705,
+   "longest": 1142
   },
   {
    "id": "bvi-brazil",
@@ -3142,7 +3364,8 @@
     "SBRF",
     "SBGL"
    ],
-   "nm": 4499
+   "nm": 4499,
+   "longest": 1052
   },
   {
    "id": "bvi-canada",
@@ -3162,7 +3385,8 @@
     "CYWG",
     "CYYZ"
    ],
-   "nm": 4964
+   "nm": 4964,
+   "longest": 1988
   },
   {
    "id": "bvi-china",
@@ -3181,7 +3405,8 @@
     "ZSPD",
     "ZBAA"
    ],
-   "nm": 4207
+   "nm": 4207,
+   "longest": 1254
   },
   {
    "id": "bvi-france",
@@ -3201,7 +3426,8 @@
     "LFBD",
     "LFPG"
    ],
-   "nm": 1265
+   "nm": 1265,
+   "longest": 284
   },
   {
    "id": "bvi-germany",
@@ -3221,7 +3447,8 @@
     "EDDS",
     "EDDF"
    ],
-   "nm": 881
+   "nm": 881,
+   "longest": 195
   },
   {
    "id": "bvi-india",
@@ -3242,7 +3469,8 @@
     "VECC",
     "VIDP"
    ],
-   "nm": 3168
+   "nm": 3168,
+   "longest": 748
   },
   {
    "id": "bvi-italy",
@@ -3260,7 +3488,8 @@
     "LIRF",
     "LIMC"
    ],
-   "nm": 1113
+   "nm": 1113,
+   "longest": 276
   },
   {
    "id": "bvi-mexico",
@@ -3278,7 +3507,8 @@
     "MMMD",
     "MMMX"
    ],
-   "nm": 2307
+   "nm": 2307,
+   "longest": 782
   },
   {
    "id": "bvi-norway",
@@ -3295,7 +3525,8 @@
     "ENTC",
     "ENGM"
    ],
-   "nm": 1531
+   "nm": 1531,
+   "longest": 602
   },
   {
    "id": "bvi-poland",
@@ -3311,7 +3542,8 @@
     "EPGD",
     "EPWA"
    ],
-   "nm": 625
+   "nm": 625,
+   "longest": 205
   },
   {
    "id": "bvi-portugal",
@@ -3328,7 +3560,8 @@
     "LPPR",
     "LPPT"
    ],
-   "nm": 2062
+   "nm": 2062,
+   "longest": 858
   },
   {
    "id": "bvi-spain",
@@ -3349,7 +3582,8 @@
     "LEZL",
     "LEMD"
    ],
-   "nm": 2609
+   "nm": 2609,
+   "longest": 778
   },
   {
    "id": "bvi-thailand",
@@ -3364,7 +3598,8 @@
     "VTSG",
     "VTBS"
    ],
-   "nm": 1314
+   "nm": 1314,
+   "longest": 641
   },
   {
    "id": "bvi-turkey",
@@ -3381,7 +3616,8 @@
     "LTAC",
     "LTFM"
    ],
-   "nm": 1196
+   "nm": 1196,
+   "longest": 321
   },
   {
    "id": "bvi-united-kingdom",
@@ -3397,7 +3633,8 @@
     "EGNX",
     "EGLL"
    ],
-   "nm": 669
+   "nm": 669,
+   "longest": 273
   },
   {
    "id": "bvi-united-states",
@@ -3418,7 +3655,8 @@
     "KDEN",
     "KBOS"
    ],
-   "nm": 6186
+   "nm": 6186,
+   "longest": 1520
   },
   {
    "id": "bvi-spokes-eddf",
@@ -3438,7 +3676,8 @@
     "LPPT",
     "EDDF"
    ],
-   "nm": 4479
+   "nm": 4479,
+   "longest": 1012
   },
   {
    "id": "bvi-spokes-kbos",
@@ -3458,7 +3697,8 @@
     "KMEM",
     "KBOS"
    ],
-   "nm": 5756
+   "nm": 5756,
+   "longest": 989
   },
   {
    "id": "bvi-spokes-egll",
@@ -3478,7 +3718,8 @@
     "EIDW",
     "EGLL"
    ],
-   "nm": 5730
+   "nm": 5730,
+   "longest": 1476
   },
   {
    "id": "bvi-spokes-eidw",
@@ -3498,7 +3739,8 @@
     "LPPT",
     "EIDW"
    ],
-   "nm": 5050
+   "nm": 5050,
+   "longest": 887
   },
   {
    "id": "bvi-spokes-egss",
@@ -3518,7 +3760,8 @@
     "EGNX",
     "EGSS"
    ],
-   "nm": 4420
+   "nm": 4420,
+   "longest": 1116
   },
   {
    "id": "bvi-spokes-ksfo",
@@ -3538,7 +3781,8 @@
     "KPDX",
     "KSFO"
    ],
-   "nm": 3997
+   "nm": 3997,
+   "longest": 838
   },
   {
    "id": "bvi-spokes-cyyz",
@@ -3558,7 +3802,8 @@
     "KMIA",
     "CYYZ"
    ],
-   "nm": 4705
+   "nm": 4705,
+   "longest": 1074
   },
   {
    "id": "bvi-spokes-katl",
@@ -3578,7 +3823,8 @@
     "KMIA",
     "KATL"
    ],
-   "nm": 4522
+   "nm": 4522,
+   "longest": 822
   },
   {
    "id": "bvi-spokes-lppt",
@@ -3598,7 +3844,8 @@
     "EGKK",
     "LPPT"
    ],
-   "nm": 7523
+   "nm": 7523,
+   "longest": 1071
   },
   {
    "id": "bvi-spokes-kjfk",
@@ -3618,7 +3865,8 @@
     "KIND",
     "KJFK"
    ],
-   "nm": 6326
+   "nm": 6326,
+   "longest": 1320
   },
   {
    "id": "bvi-spokes-lemd",
@@ -3638,7 +3886,8 @@
     "EGKK",
     "LEMD"
    ],
-   "nm": 4403
+   "nm": 4403,
+   "longest": 768
   },
   {
    "id": "bvi-spokes-lebl",
@@ -3658,7 +3907,8 @@
     "EGSS",
     "LEBL"
    ],
-   "nm": 6401
+   "nm": 6401,
+   "longest": 1212
   }
  ]
 }
