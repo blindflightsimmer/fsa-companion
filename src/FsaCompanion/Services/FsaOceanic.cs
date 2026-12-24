@@ -7,7 +7,14 @@ namespace FsaCompanion.Services;
 /// the reporting points between them (entry and exit included), the North Atlantic track letter (null on a random
 /// route), and the planned level and Mach at entry.</summary>
 public sealed record FsaOceanicLeg(string Unit, string Fir, FsaNavFix Entry, FsaNavFix Exit, List<FsaNavFix> Points, string? Track,
-    int LevelFt, double Mach, bool NeedsRcl);
+    int LevelFt, double Mach, bool NeedsRcl)
+{
+    /// <summary>Every oceanic unit on the leg, in order: Shanwick, then Reykjavik.</summary>
+    public IReadOnlyList<string> UnitsInOrder { get; init; } = Array.Empty<string>();
+    /// <summary>The unit each of <see cref="Points"/> is reported to.</summary>
+    public IReadOnlyList<string> PointUnits { get; init; } = Array.Empty<string>();
+    public string UnitAt(int point) => point >= 0 && point < PointUnits.Count ? PointUnits[point] : Unit;
+}
 
 /// <summary>
 /// Pure: the oceanic crossing, as VATSIM's oceanic units (Gander and Shanwick) run it since 4 December 2024. There is
@@ -57,10 +64,35 @@ public static class FsaOceanic
         var routeTrack = Regex.Match(route.ToUpperInvariant(), @"\bNAT([A-Z])\b");
         string? track = viaTrack?.Groups[1].Value ?? (routeTrack.Success ? routeTrack.Groups[1].Value : null);
         var at = navlog[first];
-        string fir = firs[0];
-        return new FsaOceanicLeg(Units[fir], fir.ToUpperInvariant(), navlog[entry], navlog[exit], points, track, at.AltitudeFt,
-            at.Mach > 0 ? at.Mach : navlog[entry].Mach, RclUnits.Contains(fir));
+        // the area entered first: the leg out to the first oceanic waypoint can cross a whole one before that waypoint's own
+        // (GOMUP to 62 north 20 west: Shanwick to 61 north, then Reykjavik; SimBrief puts GOMUP itself in Scottish airspace)
+        string fir = (entry < first ? at.FirsEntered.Select(x => x.Fir).FirstOrDefault(Units.ContainsKey) : null) ?? firs[0];
+        var order = new List<string> { UnitOf(fir, navlog[entry].Lat) };
+        void Meet(string f, double lat)
+        {
+            if (Units.ContainsKey(f) && UnitOf(f, lat) is var u && !order[^1].Equals(u, StringComparison.Ordinal)) order.Add(u);
+        }
+        var pointUnits = new List<string>();
+        for (int i = entry; i <= exit; i++)
+        {
+            if (i > entry)
+            {
+                foreach (var x in navlog[i].FirsEntered) Meet(x.Fir, x.Lat);
+                Meet(navlog[i].Fir, navlog[i].Lat);
+            }
+            // a waypoint on the boundary is reported to the unit being entered
+            if (i > entry && i + 1 < navlog.Count)
+                foreach (var x in navlog[i + 1].FirsEntered.Where(x => FsaFuelCheck.Nm(x.Lat, x.Lon, navlog[i].Lat, navlog[i].Lon) < 5)) Meet(x.Fir, x.Lat);
+            if (navlog[i].Ident is not ("TOC" or "TOD")) pointUnits.Add(order[^1]);
+        }
+        return new FsaOceanicLeg(order[0], fir.ToUpperInvariant(), navlog[entry], navlog[exit], points, track, at.AltitudeFt,
+            at.Mach > 0 ? at.Mach : navlog[entry].Mach, RclUnits.Contains(fir)) { UnitsInOrder = order, PointUnits = pointUnits };
     }
+
+    /// <summary>The unit that works a region at oceanic levels. Over Greenland (BGGL) Sondrestrom has only the lower
+    /// airspace: Reykjavik has the upper north of 63 and a half north, Gander the upper south of it.</summary>
+    private static string UnitOf(string fir, double lat) =>
+        fir.Equals("BGGL", StringComparison.OrdinalIgnoreCase) ? (lat >= 63.5 ? "Reykjavik" : "Gander") : Units[fir];
 
     /// <summary>A waypoint given as coordinates (5420N, 54N020W, N54W020…) rather than by name.</summary>
     public static bool IsCoordinate(FsaNavFix f) => Regex.IsMatch(f.Ident, @"\d{2}") && Regex.IsMatch(f.Ident, @"[NS]") && !Regex.IsMatch(f.Ident, @"^[A-Z]{3,5}$");
@@ -93,7 +125,7 @@ public static class FsaOceanic
     {
         var l = new List<string>
         {
-            $"This flight crosses the ocean: {leg.Unit} oceanic, by {Route(leg)}.",
+            $"This flight crosses the ocean: {(leg.UnitsInOrder.Count > 1 ? string.Join(", then ", leg.UnitsInOrder) : leg.Unit)} oceanic, by {Route(leg)}.",
             $"Oceanic entry at {Name(leg.Entry)}" + (entryUtc is { } e ? $", planned {Clock(e)}" : "") + $"; exit at {Name(leg.Exit)}.",
             "Oceanic waypoints: " + string.Join(", ", leg.Points.Select(Name)) + ".",
         };
@@ -151,6 +183,7 @@ public static class FsaOceanic
     public static List<string> EntryLines(FsaOceanicLeg leg, string? network)
     {
         var l = new List<string> { $"Entering {leg.Unit} oceanic at {Name(leg.Entry)} in about {EntryRemindMinutes} minutes." };
+        if (leg.UnitsInOrder.Count > 1) l.Add($"Later on the crossing you pass to {string.Join(", then ", leg.UnitsInOrder.Skip(1))}: change when your controller tells you.");
         if (network == FsaAtcNetwork.Vatsim)
         {
             l.Add($"On entry, call {leg.Unit} Radio, or the oceanic controller online, for a SELCAL check and your next frequency. Datalink log-on codes: CZQX for Gander, EGGX for Shanwick, NATX for the combined position.");
@@ -161,7 +194,7 @@ public static class FsaOceanic
             l.Add("Report your position at each oceanic waypoint as SayIntentions asks. FSA Companion sends each report ready to read as you pass the waypoint.");
         string mach = Mach(leg.Mach);
         l.Add($"Keep {(mach.Length > 0 ? mach : "your Mach")} and your level: a change needs a clearance.");
-        l.Add("You may fly 1 or 2 miles right of the track centreline (the strategic lateral offset), never left, from now until the exit.");
+        l.Add("You may fly 1 or 2 miles right of the track centreline (the strategic lateral offset), never left, once past the entry point and until the exit.");
         l.Add("If you must leave your level or route without a clearance: turn at least 30 degrees off track and fly 5 miles offset, squawk 7700, and broadcast on 121.5.");
         return l;
     }

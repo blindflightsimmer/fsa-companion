@@ -93,6 +93,9 @@ public sealed record FsaNavFix(string Ident, double Lat, double Lon, int Altitud
     /// information region it is in ("EGGX"); empty when not given.</summary>
     public string Via { get; init; } = "";
     public string Fir { get; init; } = "";
+    /// <summary>The regions the route enters on the way TO this waypoint from the one before, in order, each with where
+    /// it does. A leg can cross a whole region with no waypoint in it.</summary>
+    public IReadOnlyList<FsaFirEntry> FirsEntered { get; init; } = Array.Empty<FsaFirEntry>();
     /// <summary>The planned Mach number here (0.81), 0 when not given.</summary>
     public double Mach { get; init; }
     /// <summary>The forecast wind here at every height the plan gives, lowest first; empty when it gives none.</summary>
@@ -100,6 +103,9 @@ public sealed record FsaNavFix(string Ident, double Lat, double Lon, int Altitud
     /// <summary>Part of the departure or arrival procedure, not the route between them.</summary>
     public bool Procedure { get; init; }
 }
+
+/// <summary>A flight information region the route enters, and where.</summary>
+public sealed record FsaFirEntry(string Fir, double Lat, double Lon);
 
 /// <summary>One NOTAM from the plan: the airport, its Q-code with SimBrief's words for the subject and status, the
 /// text, when it is in force (null when not given) and its daily times, if any.</summary>
@@ -278,10 +284,19 @@ public static class SimBriefPlans
                 WindDir = (int)Num(fix, "wind_dir"), WindKts = (int)Num(fix, "wind_spd"), TrackTrue = (int)Num(fix, "track_true"),
                 GroundSpeedKts = (int)Num(fix, "groundspeed"), FuelFlowKgH = Math.Round(Num(fix, "fuel_flow") * k),
                 Via = Str(fix, "via_airway").ToUpperInvariant(), Fir = Str(fix, "fir").ToUpperInvariant(), Mach = Num(fix, "mach"),
-                Winds = LevelWinds(fix), Procedure = Str(fix, "is_sid_star") == "1",
+                Winds = LevelWinds(fix), Procedure = Str(fix, "is_sid_star") == "1", FirsEntered = Entered(fix),
             });
         }
         return list;
+    }
+
+    /// <summary>A waypoint's "fir_crossing": {} for none, "fir" one region or a list of them.</summary>
+    private static IReadOnlyList<FsaFirEntry> Entered(JsonElement fix)
+    {
+        if (!fix.TryGetProperty("fir_crossing", out var c) || c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("fir", out var f)) return Array.Empty<FsaFirEntry>();
+        var all = f.ValueKind == JsonValueKind.Array ? f.EnumerateArray().ToList() : new List<JsonElement> { f };
+        return all.Where(x => x.ValueKind == JsonValueKind.Object && Str(x, "fir_icao").Length > 0)
+            .Select(x => new FsaFirEntry(Str(x, "fir_icao").ToUpperInvariant(), Num(x, "pos_lat_entry"), Num(x, "pos_long_entry"))).ToList();
     }
 
     private static List<FsaLevelWind> LevelWinds(JsonElement fix)

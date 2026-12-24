@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.48.1 - 24 December 2026
+- Fixed: an ocean crossing could name the wrong oceanic centre. A flight entering at GOMUP for Reykjavik was told Reykjavik all the way, but Shanwick has the first part of it, up to 61 north. FSA Companion now names every centre on the crossing in order, and each position report is addressed to the one that has that waypoint.
+- The oceanic entry message now says that the 1 or 2 mile offset to the right starts once you are past the entry point, not when the message arrives.
+
 ## 1.48.0 - 23 December 2026
 - New: FSA Companion talks you through ending a flight. End flight only opens the report's page, and the client said nothing about it, or about being frozen while the report goes. You are now told that the report is not sent yet and which button sends it, when it is being sent, when FS Airlines is slow to answer, and if there is no answer after 2 minutes. *"FS Airlines report uploaded"* still means it is done.
 - Pressing End flight or Next in FSA Companion while the report is being sent now says so, instead of adding another press for the client to deal with later.

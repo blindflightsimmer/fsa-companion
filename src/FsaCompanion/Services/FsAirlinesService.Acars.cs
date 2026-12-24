@@ -512,7 +512,7 @@ public sealed partial class FsAirlinesService
         if (_acarsOceanic is { } k && ReferenceEquals(k.plan, plan)) return k.leg;
         var leg = FsaOceanic.Find(plan.Navlog, plan.Route);
         _acarsOceanic = (plan, leg);
-        if (leg != null) Log.Info("acars", $"oceanic: {leg.Unit}, {leg.Entry.Ident} to {leg.Exit.Ident}, {(leg.Track != null ? "track " + leg.Track : "random route")}, {leg.Points.Count} points");
+        if (leg != null) Log.Info("acars", $"oceanic: {string.Join(" then ", leg.UnitsInOrder)}, {leg.Entry.Ident} to {leg.Exit.Ident}, {(leg.Track != null ? "track " + leg.Track : "random route")}, {leg.Points.Count} points");
         return leg;
     }
 
@@ -571,7 +571,7 @@ public sealed partial class FsAirlinesService
                 DateTime? nextUtc = next != null ? now.AddMinutes(Minutes(next)) : null;
                 log.OceanicNextPoint = passed + 1;
                 if (Nm(at) <= 150)
-                    sends.Add((FsaAcars.Report("oceanic-pos", "Position report", FsaOceanic.PositionReport(leg.Unit, callsign, at, atUtc, f.PressureAltitudeFt, next, nextUtc, after), now),
+                    sends.Add((FsaAcars.Report("oceanic-pos", "Position report", FsaOceanic.PositionReport(leg.UnitAt(passed), callsign, at, atUtc, f.PressureAltitudeFt, next, nextUtc, after), now),
                         $"position report for {FsaOceanic.Name(at)}"));
             }
             if (entered && passed < pts.Count - 1 && !log.OceanicSent.Contains("exit") && Minutes(leg.Exit) <= FsaOceanic.ExitRemindMinutes)

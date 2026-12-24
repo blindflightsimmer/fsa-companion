@@ -237,6 +237,56 @@ public class FlightAdviceTests
         Assert.Null(FsaOceanic.Find(Atlantic("DCT"))!.Track);
     }
 
+    /// <summary>LFPG to CYVR, 24 December 2026, as SimBrief gave it: Shanwick is crossed between two waypoints and is
+    /// neither one's own region. It was called Reykjavik from GOMUP on.</summary>
+    [Fact]
+    public void An_area_crossed_between_two_waypoints_is_the_one_entered_first()
+    {
+        const string json = """
+            {"navlog":{"fix":[
+            {"ident":"MAGEE","pos_lat":"54.791536","pos_long":"-5.608339","fir":"EGPX","fir_crossing":{"fir":{"fir_icao":"EGPX","pos_lat_entry":"54.65776","pos_long_entry":"-5.5"}}},
+            {"ident":"GOMUP","pos_lat":"57.000000","pos_long":"-10.000000","fir":"EGPX","fir_crossing":{}},
+            {"ident":"6220N","pos_lat":"62.000000","pos_long":"-20.000000","fir":"BIRD","fir_crossing":{"fir":[{"fir_icao":"EGGX","pos_lat_entry":"56.99964","pos_long_entry":"-10"},{"fir_icao":"BIRD","pos_lat_entry":"61","pos_long_entry":"-17.60991"}]}},
+            {"ident":"6530N","pos_lat":"65.000000","pos_long":"-30.000000","fir":"BIRD","fir_crossing":{}},
+            {"ident":"6740N","pos_lat":"67.000000","pos_long":"-40.000000","fir":"BGGL","fir_crossing":{"fir":{"fir_icao":"BGGL","pos_lat_entry":"65.82656","pos_long_entry":"-33.57506"}}},
+            {"ident":"CANEL","pos_lat":"67.983856","pos_long":"-60.764025","fir":"BGGL","fir_crossing":{}},
+            {"ident":"6780N","pos_lat":"67.000000","pos_long":"-80.000000","fir":"CZEG","fir_crossing":{"fir":{"fir_icao":"CZEG","pos_lat_entry":"67.98911","pos_long_entry":"-62.70921"}}}
+            ]}}
+            """;
+        var leg = FsaOceanic.Find(SimBriefPlans.ParseNavlog(System.Text.Json.JsonDocument.Parse(json).RootElement, false))!;
+        Assert.Equal(("Shanwick", "EGGX", "GOMUP", "CANEL", true), (leg.Unit, leg.Fir, leg.Entry.Ident, leg.Exit.Ident, leg.NeedsRcl));
+        Assert.Equal(new[] { "Shanwick", "Reykjavik" }, leg.UnitsInOrder);
+        // GOMUP to Shanwick; the rest to Reykjavik, over Greenland too at these levels
+        Assert.Equal(new[] { "Shanwick", "Reykjavik", "Reykjavik", "Reykjavik", "Reykjavik" }, Enumerable.Range(0, leg.Points.Count).Select(leg.UnitAt));
+        Assert.StartsWith("This flight crosses the ocean: Shanwick, then Reykjavik oceanic, by a random route.", FsaOceanic.PlanLines(leg, "SayIntentions", null, "BVI2DW", Now)[0]);
+        var entry = FsaOceanic.EntryLines(leg, "SayIntentions");
+        Assert.Equal("Entering Shanwick oceanic at GOMUP in about 10 minutes.", entry[0]);
+        Assert.Equal("Later on the crossing you pass to Reykjavik: change when your controller tells you.", entry[1]);
+    }
+
+    [Fact]
+    public void Without_the_crossings_each_waypoint_still_goes_to_its_own_area()
+    {
+        var leg = FsaOceanic.Find(Atlantic())!;
+        Assert.Equal(new[] { "Shanwick", "Gander" }, leg.UnitsInOrder);
+        Assert.Equal(new[] { "Shanwick", "Shanwick", "Shanwick", "Gander", "Gander", "Gander" }, Enumerable.Range(0, 6).Select(leg.UnitAt));
+    }
+
+    [Fact]
+    public void A_waypoint_on_the_boundary_is_reported_to_the_unit_being_entered()
+    {
+        var a = Atlantic();
+        a[3] = a[3] with { FirsEntered = new[] { new FsaFirEntry("CZQX", 57, -30) } };
+        Assert.Equal("Gander", FsaOceanic.Find(a)!.UnitAt(2));   // 57 north 30 west
+    }
+
+    [Fact]
+    public void Over_southern_greenland_the_upper_airspace_is_Ganders()
+    {
+        var leg = FsaOceanic.Find(new[] { N("GOMUP", 57, -10, "EGPX"), N("61N030W", 61, -30, "BIRD"), N("61N045W", 61, -45, "BGGL"), N("60N050W", 60, -50, "CZQX"), N("PRAWN", 56.5, -57, "CZUL") })!;
+        Assert.Equal(new[] { "Reykjavik", "Gander" }, leg.UnitsInOrder);
+    }
+
     [Fact]
     public void The_track_letter_is_read_from_the_route_when_the_navlog_does_not_name_it()
     {
