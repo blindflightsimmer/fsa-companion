@@ -491,11 +491,16 @@ public static class FlightDebrief
         if (lift > 0 && last > lift)
         {
             var air = Enumerable.Range(lift, last - lift).ToList();
-            double top = air.Max(i => s[i].AltFt);
-            int toc = air.FirstOrDefault(i => s[i].AltFt >= top - 300, lift);
-            lines.Add($"Climbed to {Level(top)} in {Duration((int)(s[toc].Utc - s[lift].Utc).TotalSeconds)}.");
+            // the climb ends at the first cruise level, not the highest: LFPG-CYVR on 2026-12-24 went to flight level
+            // 340 and stepped to 360, 380 and 400, and read "climbed to flight level 400 in 8 hours 3 minutes"
+            var levels = CruiseLevels(s, lift, last);
+            double first = levels.Count > 0 ? levels[0].Ft : air.Max(i => s[i].AltFt);
+            double top = levels.Count > 0 ? levels[^1].Ft : first;   // the level the descent starts from
+            int toc = levels.Count > 0 ? levels[0].From : air.FirstOrDefault(i => s[i].AltFt >= top - 300, lift);
+            lines.Add($"Climbed to {Level(first)} in {Duration((int)(s[toc].Utc - s[lift].Utc).TotalSeconds)}.");
             int tod = air.LastOrDefault(i => s[i].AltFt >= top - 500, toc);
             if (tod > toc + 60) lines.Add($"Cruised for {Duration((int)(s[tod].Utc - s[toc].Utc).TotalSeconds)}.");
+            if (LevelChanges(levels, i => (int)(s[i].Utc - s[toc].Utc).TotalSeconds) is { } changes) lines.Add(changes);
             if (input.ArrivalAirport is { } ap && t > tod)
             {
                 double nm = Metres(s[tod].Lat, s[tod].Lon, ap.Latitude, ap.Longitude) / 1852;
@@ -524,6 +529,70 @@ public static class FlightDebrief
                 && !(t > 0 && i >= t && i <= t + 60)).Select(i => s[i].GsKts).DefaultIfEmpty(0).Max();
         if (taxi > 30) { lines.Add($"Taxied at up to {taxi:0} knots."); score -= 5; reasons.Add("taxi speed"); }
         return lines;
+    }
+
+    /// <summary>A level held in the cruise: its altitude, and the samples it was reached and left at.</summary>
+    internal readonly record struct CruiseLevel(double Ft, int From, int To);
+
+    /// <summary>
+    /// The levels held in the cruise, in order. A level is 8 minutes within a 500 foot band (FsaCruiseDetector's own
+    /// "level with no plan" time), above 10,000 feet or, on a flight that never climbs that high, above 3,000. The
+    /// same level left for a moment and held again is one level. A hold-down in the climb, or a level-off in the
+    /// descent, is not cruise: more than 4,000 feet below its neighbour and either under 20 minutes long or more
+    /// than 10,000 feet below. Empty when nothing was held that long (a short hop). Pure.
+    /// </summary>
+    internal static List<CruiseLevel> CruiseLevels(IReadOnlyList<FlightSample> s, int lift, int last)
+    {
+        var levels = new List<CruiseLevel>();
+        double max = 0;
+        for (int i = lift; i < last; i++) max = Math.Max(max, s[i].AltFt);
+        double floor = max >= 10_000 ? 10_000 : 3_000;
+        for (int i = lift; i < last; i++)
+        {
+            if (s[i].AltFt < floor) continue;
+            double lo = s[i].AltFt, hi = lo;
+            int j = i;
+            while (j + 1 < last)
+            {
+                double a = s[j + 1].AltFt;
+                if (Math.Max(hi, a) - Math.Min(lo, a) > 500) break;
+                lo = Math.Min(lo, a);
+                hi = Math.Max(hi, a);
+                j++;
+            }
+            if (s[j].Utc - s[i].Utc < FsaCruiseDetector.LevelElsewhere) continue;
+            var sorted = Enumerable.Range(i, j - i + 1).Select(k => s[k].AltFt).OrderBy(x => x).ToList();
+            double ft = sorted[sorted.Count / 2];
+            if (levels.Count > 0 && Math.Abs(levels[^1].Ft - ft) <= 500) levels[^1] = levels[^1] with { To = j };
+            else levels.Add(new CruiseLevel(ft, i, j));
+            i = j;
+        }
+        bool NotCruise(CruiseLevel l, double beside) => beside - l.Ft > 4000
+            && (beside - l.Ft > 10_000 || s[l.To].Utc - s[l.From].Utc < TimeSpan.FromMinutes(20));
+        while (levels.Count > 1 && NotCruise(levels[0], levels[1].Ft)) levels.RemoveAt(0);
+        while (levels.Count > 1 && NotCruise(levels[^1], levels[^2].Ft)) levels.RemoveAt(levels.Count - 1);
+        // a band catches the last few hundred feet of the climb: the level is reached within 300 feet of it
+        for (int n = 0; n < levels.Count; n++)
+        {
+            var l = levels[n];
+            int from = l.From;
+            while (from < l.To && Math.Abs(s[from].AltFt - l.Ft) > 300) from++;
+            levels[n] = l with { From = from };
+        }
+        return levels;
+    }
+
+    /// <summary>"Step climbs: to flight level 360 after 43 minutes of cruise, then 380 after ...", each time counted
+    /// from the first cruise level; "Level changes" when any of them went down. Null with one level. Pure.</summary>
+    private static string? LevelChanges(IReadOnlyList<CruiseLevel> levels, Func<int, int> secondsIntoCruise)
+    {
+        if (levels.Count < 2) return null;
+        bool allUp = Enumerable.Range(1, levels.Count - 1).All(n => levels[n].Ft > levels[n - 1].Ft);
+        var parts = Enumerable.Range(1, levels.Count - 1).Select(n =>
+            (allUp ? "to " : levels[n].Ft > levels[n - 1].Ft ? "up to " : "down to ")
+            + $"{Level(levels[n].Ft)} after {Duration(secondsIntoCruise(levels[n].From))}" + (n == 1 ? " of cruise" : "")).ToList();
+        string title = !allUp ? "Level changes" : parts.Count == 1 ? "Step climb" : "Step climbs";
+        return $"{title}: {string.Join(", ", parts)}.";
     }
 
     private static List<string> MoneyLines(FsaAirlineFlight r)

@@ -105,6 +105,61 @@ public class FlightDebriefTests
         Assert.Contains(flight, l => l.StartsWith("Started down", StringComparison.Ordinal));
     }
 
+    /// <summary>The Flight() above with its 40 minutes at 34,000 feet swapped for these levels (feet, minutes held),
+    /// climbing or descending between them at 1,000 feet a minute.</summary>
+    private static List<string> FlightAt(params (double ft, int minutes)[] levels)
+    {
+        var all = Flight();
+        var s = all.Take(1260).ToList();                       // on the ground, and the climb to about 33,700 feet
+        s.RemoveAll(x => x.AltFt > levels[0].ft);
+        var at = s[^1];
+        void Add(double alt) => s.Add(at = at with { Utc = at.Utc.AddSeconds(1), AltFt = alt, AglFt = alt, VsFpm = 0 });
+        foreach (var (ft, minutes) in levels)
+        {
+            while (Math.Abs(at.AltFt - ft) > 20) Add(at.AltFt + Math.Sign(ft - at.AltFt) * 1000 / 60.0);
+            for (int i = 0; i < minutes * 60; i++) Add(ft + (i % 7 - 3) * 10);   // never perfectly still
+        }
+        var rest = all.Skip(3660).Where(x => x.AltFt <= at.AltFt).ToList();
+        var shift = at.Utc.AddSeconds(1) - rest[0].Utc;
+        s.AddRange(rest.Select(x => x with { Utc = x.Utc + shift }));
+        return Section(Debrief(s), "The flight");
+    }
+
+    [Fact]
+    public void Step_climbs_are_cruise_not_climb()
+    {
+        var f = FlightAt((34000, 40), (36000, 200), (38000, 190), (40000, 60));
+        Assert.Contains(f, l => l.StartsWith("Climbed to flight level 340 in 2", StringComparison.Ordinal) && l.EndsWith("minutes.", StringComparison.Ordinal));
+        Assert.Contains(f, l => l.StartsWith("Cruised for 8 hours 16 minutes", StringComparison.Ordinal));
+        Assert.Contains("Step climbs: to flight level 360 after 42 minutes of cruise, to flight level 380 after 4 hours 4 minutes, to flight level 400 after 7 hours 16 minutes.", f);
+    }
+
+    [Fact]
+    public void A_step_down_is_not_the_descent()
+    {
+        var f = FlightAt((34000, 60), (38000, 60), (36000, 120));
+        Assert.Contains(f, l => l.StartsWith("Level changes: up to flight level 380 after 1 hour 4 minutes of cruise, down to flight level 360 after 2 hours 6 minutes", StringComparison.Ordinal));
+        Assert.Contains(f, l => l.StartsWith("Cruised for 4 hours 6 minutes", StringComparison.Ordinal));
+        Assert.DoesNotContain(f, l => l.StartsWith("Started down", StringComparison.Ordinal) && l.Contains("hours", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Held_down_in_the_climb_or_level_in_the_descent_is_not_a_cruise_level()
+    {
+        var f = FlightAt((24000, 12), (34000, 60), (15000, 25));
+        Assert.Contains(f, l => l.StartsWith("Climbed to flight level 340 in ", StringComparison.Ordinal));
+        Assert.Contains(f, l => l.StartsWith("Cruised for 1 hour", StringComparison.Ordinal));
+        Assert.DoesNotContain(f, l => l.StartsWith("Step climb", StringComparison.Ordinal) || l.StartsWith("Level changes", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_hop_too_short_to_hold_a_level_still_says_how_high_it_climbed()
+    {
+        var f = FlightAt((22000, 3));
+        Assert.Contains(f, l => l.StartsWith("Climbed to flight level 220 in ", StringComparison.Ordinal));
+        Assert.Contains("Cruised for 3 minutes.", f);
+    }
+
     [Fact]
     public void Gear_up_and_fast_at_500_feet_is_not_stable()
     {

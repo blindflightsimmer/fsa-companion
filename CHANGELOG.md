@@ -2,6 +2,10 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.48.3 - 24 December 2026
+- Fixed: after a flight with step climbs, the debrief counted everything up to your highest level as the climb, for example *"Climbed to flight level 400 in 8 hours 3 minutes"*. The climb now ends at your first cruise level, the cruise covers all your levels, and a new line lists each step climb and when you made it.
+- Fixed: after a step down in the cruise, the debrief could give your top of descent far too early.
+
 ## 1.48.2 - 24 December 2026
 - Fixed: with SayIntentions, your arrival stand was announced as soon as SayIntentions picked one, which can be before you have even left. It now comes on arrival, with the arrival package, the same as a VATSIM stand: from 200 miles out, or a little before the top of descent when that is further. If SayIntentions changes the stand after that, you are told straight away.
 
