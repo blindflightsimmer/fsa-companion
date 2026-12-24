@@ -27,7 +27,8 @@ namespace FsaCompanion.Services;
 /// </para>
 /// <para>
 /// SAYINTENTIONS: while SI is running (its flight.json fresh) with the same destination, the arrival stand is the
-/// gate SI assigned — said when SI assigns it, and again if SI changes it — and VATSIM is not asked.
+/// gate SI assigned, and VATSIM is not asked. SI publishes one before departure, so it is held until the same point
+/// as any other arrival stand (<see cref="ArrivalStandDue"/>); once said, a change by SI is said at once.
 /// </para>
 /// </summary>
 public sealed class StandAdvisor
@@ -41,6 +42,7 @@ public sealed class StandAdvisor
     private readonly Action<string> _say;
     private readonly Action<string, string> _arrMsg;
     private readonly Func<double> _arrivalPickNm;
+    private readonly Func<SayIntentionsArrival?> _readSi;
     private readonly Func<(SimConnectManager.FsaGuardData frame, bool fresh)> _frame;
     private readonly Action _changed;
     private readonly VatsimStandData _vatsim = new();
@@ -50,10 +52,13 @@ public sealed class StandAdvisor
     /// <param name="say">Speaks the departure stand.</param>
     /// <param name="arrivalMessage">Delivers an arrival stand event (title, text) as an ACARS message.</param>
     /// <param name="arrivalPickNm">How far out, nautical miles, the arrival stand is picked: before the top of descent.</param>
+    /// <param name="sayIntentions">Reads SayIntentions' arrival plan (null: its flight.json); the tests give their own.</param>
     public StandAdvisor(Func<IAirportDataProvider?> airports, SimConnectManager sim, Action<string> say,
         Func<(SimConnectManager.FsaGuardData frame, bool fresh)> frame, Action changed,
-        Action<string, string>? arrivalMessage = null, Func<double>? arrivalPickNm = null)
+        Action<string, string>? arrivalMessage = null, Func<double>? arrivalPickNm = null,
+        Func<SayIntentionsArrival?>? sayIntentions = null)
     {
+        _readSi = sayIntentions ?? SayIntentionsStand.ReadActive;
         _airports = airports;
         _sim = sim;
         _say = say;
@@ -251,10 +256,10 @@ public sealed class StandAdvisor
 
         // SayIntentions running with this destination: its assigned gate IS the stand, and VATSIM (a different
         // network) says nothing about who is parked where in it
-        if ((DateTime.UtcNow - _siReadUtc).TotalSeconds >= 30)
+        if (DateTime.UtcNow - _siReadUtc >= SiReadEvery)
         {
             _siReadUtc = DateTime.UtcNow;
-            var read = SayIntentionsStand.ReadActive();
+            var read = _readSi();
             if (read != null) { _si = read; _siMisses = 0; }
             // one failed read (the file caught half-written) must not drop the stand SI assigned: only several in a
             // row, or SI no longer running, does
@@ -262,7 +267,9 @@ public sealed class StandAdvisor
         }
         if (_si is { } si && si.Destination.Equals(dest, StringComparison.OrdinalIgnoreCase))
         {
-            SayIntentionsArrival(si, db, dest, onGround, nm);
+            // a stand not said yet waits for the arrival; one already said is followed, whatever the distance
+            bool held = string.IsNullOrEmpty(_siApplied) && !ArrivalStandDue(onGround, nm, f.GroundSpeedKts, _arrivalPickNm(), _arrAirborneSeen);
+            SayIntentionsArrival(held ? si with { Gate = "" } : si, db, dest);
             return;
         }
         if (_siApplied != null)
@@ -335,6 +342,19 @@ public sealed class StandAdvisor
         return (DateTime.UtcNow - _arrClearSince).TotalSeconds >= VacateHoldSeconds;
     }
 
+    /// <summary>
+    /// Whether SayIntentions' arrival stand may be said yet. In the air, within <paramref name="pickNm"/> of the
+    /// destination (the point the arrival package and a VATSIM stand come at: before the top of descent). On the
+    /// ground, only at the destination after flying, or taxiing there when the app was started after the landing.
+    /// SayIntentions names a gate while the aircraft is still at its departure stand (CYVR's Gate 53 was said at
+    /// Paris, 4,300 miles and nine hours early, 2026-12-24). Pure.
+    /// </summary>
+    internal static bool ArrivalStandDue(bool onGround, double nm, double groundSpeedKts, double pickNm, bool flown) =>
+        onGround ? nm <= StandPicker.AirportRadiusNm && (flown || groundSpeedKts > 3) : nm <= pickNm;
+
+    /// <summary>How often SI's flight.json is read (the tests read it at every frame).</summary>
+    internal TimeSpan SiReadEvery { get; init; } = TimeSpan.FromSeconds(30);
+
     private SayIntentionsArrival? _si;
     private DateTime _siReadUtc = DateTime.MinValue;
     /// <summary>Failed reads of SI's flight.json in a row (<see cref="SayIntentionsStand.StillAssigned"/>).</summary>
@@ -344,11 +364,11 @@ public sealed class StandAdvisor
     /// <summary>The stand last announced as SayIntentions' (kept while SI comes and goes), so it is never posted twice.</summary>
     private NavStand? _siAnnounced;
 
-    private void SayIntentionsArrival(SayIntentionsArrival si, IAirportDataProvider db, string dest, bool onGround, double nm)
+    private void SayIntentionsArrival(SayIntentionsArrival si, IAirportDataProvider db, string dest)
     {
         if (si.Gate.Length == 0)
         {
-            // nothing to say until SayIntentions actually assigns a stand: no line, no message
+            // nothing to say until SayIntentions has assigned a stand and the arrival has come: no line, no message
             if (_siApplied == null)
             {
                 bool hadLine = _arrLine != null;

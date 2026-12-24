@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.48.2 - 24 December 2026
+- Fixed: with SayIntentions, your arrival stand was announced as soon as SayIntentions picked one, which can be before you have even left. It now comes on arrival, with the arrival package, the same as a VATSIM stand: from 200 miles out, or a little before the top of descent when that is further. If SayIntentions changes the stand after that, you are told straight away.
+
 ## 1.48.1 - 24 December 2026
 - Fixed: an ocean crossing could name the wrong oceanic centre. A flight entering at GOMUP for Reykjavik was told Reykjavik all the way, but Shanwick has the first part of it, up to 61 north. FSA Companion now names every centre on the crossing in order, and each position report is addressed to the one that has that waypoint.
 - The oceanic entry message now says that the 1 or 2 mile offset to the right starts once you are past the entry point, not when the message arrives.
