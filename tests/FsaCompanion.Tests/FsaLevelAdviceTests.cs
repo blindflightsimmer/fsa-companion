@@ -117,6 +117,31 @@ public class FsaLevelAdviceTests
     }
 
     [Fact]
+    public void Weather_only_the_descent_goes_through_gets_no_cruise_level()
+    {
+        // the shape of CYVR-ZSPD on 25 December 2026: icing from 5,000 feet to flight level 200 round the destination,
+        // the cruise passing over its edge far above it. "Stay at flight level 380 until you are past it" was the advice.
+        var lines = Advice().AvoidLines(Canaries(5000, 20000, "ICE"), Lat, Lon, 31001, 800, withAtc: true);
+        Assert.StartsWith("Dispatch advises: anti-ice on before you descend into it.", lines[0]);
+        Assert.StartsWith("Your descent is in the area for about", lines[1]);
+        Assert.Equal(2, lines.Count);
+        Assert.StartsWith("Dispatch advises: seat belt signs on before you descend into it.", Advice().AvoidLines(Canaries(5000, 20000), Lat, Lon, 31001, 800, true)[0]);
+        // above everything the flight does
+        Assert.Empty(Advice().AvoidLines(Canaries(42000, 45000), Lat, Lon, 31001, 800, true));
+    }
+
+    [Fact]
+    public void A_level_above_the_weather_says_the_descent_still_goes_through_it()
+    {
+        // the plan's 31,000 feet is in it, 35,000 is over it, and the way down to Gran Canaria is through it
+        var lines = Advice().AvoidLines(Canaries(5000, 32000), Lat, Lon, 35000, 5000, withAtc: true);
+        Assert.StartsWith("Dispatch advises: stay at flight level 350 until your descent", lines[0]);
+        Assert.Contains("You still go through it on your descent, so seat belt signs on before that.", lines);
+        // under it, the descent is clear of it
+        Assert.DoesNotContain(Advice().AvoidLines(Canaries(32000, 40000), Lat, Lon, 29000, 800, true), x => x.Contains("descent"));
+    }
+
+    [Fact]
     public void Other_weather_and_areas_off_the_cruise_get_no_level()
     {
         Assert.Empty(Advice().AvoidLines(Canaries(27000, 40000, "TS"), Lat, Lon, 31001, 800, false));

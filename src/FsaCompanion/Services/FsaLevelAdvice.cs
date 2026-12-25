@@ -167,6 +167,14 @@ public sealed class FsaLevelAdvice
     private static double Headwind(IReadOnlyCollection<Leg> legs, Func<Leg, int> level) =>
         -legs.Sum(l => Wind(l, level(l)).along * l.Nm) / Math.Max(1, legs.Sum(l => l.Nm));
 
+    /// <summary>The planned descent still ahead: the points after the last cruise waypoint.</summary>
+    private List<FsaRoutePoint> Descent(double lat, double lon)
+    {
+        int last = _plan.Navlog.FindLastIndex(Cruise);
+        double toGo = FsaFuelCheck.Nm(lat, lon, _destLat, _destLon);
+        return FsaSigmets.Route(_plan.Navlog.Skip(last).ToList(), _destLat, _destLon).Skip(1).Where(p => p.ToGoNm < toGo).ToList();
+    }
+
     /// <summary>The cruise still ahead, in pieces of at most 15 miles.</summary>
     private List<Leg> Ahead(double lat, double lon)
     {
@@ -343,17 +351,29 @@ public sealed class FsaLevelAdvice
     /// <summary>
     /// Dispatch's advice for a turbulence or icing warning ahead: a level near enough that keeps clear of it, with what
     /// it costs for that stretch; one a long way off only if the ride gets bad; else the seat belt signs. Empty for
-    /// other weather (a thunderstorm is gone round, not under) and when the cruise does not go through it.
+    /// other weather (a thunderstorm is gone round, not under) and when neither the cruise nor the descent goes through
+    /// it. A cruise that only passes over or under the area is not in it: Shanghai's icing, 5,000 feet to flight level
+    /// 200, drew "stay at flight level 380 until you are past it" for a flight landing there (2026-12-25).
     /// </summary>
     public List<string> AvoidLines(FsaSigmet s, double lat, double lon, double altitudeFt, double spareKg, bool withAtc)
     {
         var l = new List<string>();
         bool ice = s.Hazard.Contains("ICE", StringComparison.OrdinalIgnoreCase);
         if (!ice && !s.Hazard.Contains("TURB", StringComparison.OrdinalIgnoreCase)) return l;
-        var inside = Ahead(lat, lon).Where(x => s.Area ? FsaSigmets.Inside(s.Coords, x.Lat, x.Lon) : FsaSigmets.NearLine(s.Coords, x.Lat, x.Lon, FsaSigmets.LineBufferNm)).ToList();
-        if (inside.Count == 0) return l;
+        bool Over(double la, double lo) => s.Area ? FsaSigmets.Inside(s.Coords, la, lo) : FsaSigmets.NearLine(s.Coords, la, lo, FsaSigmets.LineBufferNm);
         bool Clear(int ft) => ft < s.BaseFt - FsaSigmets.LevelMarginFt || ft > s.TopFt + FsaSigmets.LevelMarginFt;
         int now = Round(altitudeFt);
+        var inside = Ahead(lat, lon).Where(x => Over(x.Lat, x.Lon) && !(Clear(x.PlanFt) && Clear(now))).ToList();
+        var down = Descent(lat, lon).Where(p => Over(p.Lat, p.Lon) && !Clear(p.AltitudeFt)).ToList();
+        string ready = ice ? "anti-ice on" : "seat belt signs on";
+        if (inside.Count == 0)
+        {
+            if (down.Count == 0) return l;
+            l.Add($"Dispatch advises: {ready} before you descend into it. It is on your descent, not in your cruise, so there is no need to change level now.");
+            double lasts = down[^1].ElapsedMinutes - down[0].ElapsedMinutes;
+            if (lasts >= 2) l.Add($"Your descent is in the area for about {Span(lasts)}.");
+            return l;
+        }
         var found = new List<(int ft, double minutes, double kg)>();
         for (int step = -2000; step <= 2000; step += 4000)
             for (int ft = now; ft >= LowestFt && ft <= Math.Min(HighestFt, 41000); ft += step)
@@ -376,13 +396,15 @@ public sealed class FsaLevelAdvice
             var best = found.OrderBy(x => Math.Abs(x.ft - now)).ThenBy(x => x.kg).First();
             int change = best.ft - now;
             string level = FsaStepClimb.Level(best.ft);
-            if (change == 0) l.Add($"Dispatch advises: stay at {level} until you are past it, which keeps you clear of the {word}: {Costs(best)} compared with your plan.");
+            if (change == 0) l.Add($"Dispatch advises: stay at {level} until {(LaterDown(best.ft) ? "your descent" : "you are past it")}, which keeps you clear of the {word}: {Costs(best)} compared with your plan.");
             else if (Math.Abs(change) <= EasyChangeFt)
                 l.Add($"Dispatch advises: {(change > 0 ? "climb" : "descend")} to {level} before it, which keeps you clear of the {word}: {Costs(best)} for that stretch.");
             else
                 l.Add((ice ? "Dispatch advises: anti-ice on before it. " : "Dispatch advises: seat belt signs on before it, and stay level if the ride is fine. ") +
                       $"If it gets bad, {level} is clear of it: {Costs(best)} for that stretch.");
         }
+        if (found.Count > 0 && LaterDown(found.OrderBy(x => Math.Abs(x.ft - now)).ThenBy(x => x.kg).First().ft))
+            l.Add($"You still go through it on your descent, so {ready} before that.");
         bool asks = found.Count > 0 && found.All(x => x.ft != now);
         // a warning too deep to get clear of: the level inside it where the winds look kinder
         if (!ice && found.All(x => Math.Abs(x.ft - now) > EasyChangeFt) && Smoother(inside, now, x => Math.Abs(x.PlanFt - now) >= 1000 ? x.PlanFt : now, spareKg, null) is { } kinder)
@@ -394,6 +416,8 @@ public sealed class FsaLevelAdvice
         l.Add(there);
         return l;
 
+        // kept above it in the cruise, the descent still has to come down through it
+        bool LaterDown(int ft) => down.Count > 0 && ft > s.TopFt;
         string Capital(string s) => char.ToUpperInvariant(s[0]) + s[1..];
     }
 
