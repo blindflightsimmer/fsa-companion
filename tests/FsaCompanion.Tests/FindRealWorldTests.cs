@@ -303,7 +303,9 @@ public class FindRealWorldEmptyReasonTests
     [Fact]
     public void An_empty_list_says_why()
     {
-        Assert.StartsWith("ESSA has no real-world routes in the file yet.", FsaFindRealWorld.EmptyReason("ESSA", 0, 3, 3));
+        string none = FsaFindRealWorld.EmptyReason("ZSPD", 0, 3, 3);
+        Assert.StartsWith("No real-world routes are recorded from ZSPD. The figures come from volunteers' receivers", none);
+        Assert.DoesNotContain("yet", none);
         Assert.StartsWith("ESSA has 81 real-world routes, but none of the airline's aircraft is free there", FsaFindRealWorld.EmptyReason("ESSA", 81, 0, 0));
         Assert.StartsWith("ESSA has 81 real-world routes, but the airline's aircraft there are below 60 percent", FsaFindRealWorld.EmptyReason("ESSA", 81, 2, 0));
         Assert.StartsWith("ESSA has 81 real-world routes and the airline has aircraft there, but none", FsaFindRealWorld.EmptyReason("ESSA", 81, 2, 1));

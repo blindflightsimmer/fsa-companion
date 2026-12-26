@@ -2,6 +2,9 @@
 
 Newest first. FSA Companion shows the entries newer than your version when it offers an update, and the whole list under Help, What's new.
 
+## 1.49.1 - 26 December 2026
+- Fixed: Find a flight, with Show real-world routes ticked, said an airport had no real-world routes "in the file yet", as if waiting would help. For some airports, such as Shanghai Pudong, the airport has been read and nothing was seen, because no volunteer's receiver covers it. The message now says that.
+
 ## 1.49.0 - 26 December 2026
 - New: FSA Companion saves the SimBrief plan for your booked flight. SimBrief only gives out your latest plan, so planning another flight used to take away this flight's off-blocks time, fuel and route, and the Ready list said your plan was for other airports. The saved plan is now used instead, and the Ready list says so and names your latest plan.
 - A changed or new plan for your booked flight always replaces the saved one. The saved plan is deleted when the flight is reported or you cancel it.

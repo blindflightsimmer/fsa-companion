@@ -249,11 +249,13 @@ public static class FsaFindRealWorld
 
     /// <summary>Why an airport in From has no lines, said instead of the general "match the filters": the file has
     /// no routes from it, the airline has no free aircraft there, those there are below the condition limit, or there
-    /// are both but none can fly the routes (or the filters leave none). ESSA had 81 routes and said only "no routes".</summary>
+    /// are both but none can fly the routes (or the filters leave none). ESSA had 81 routes and said only "no routes". No
+    /// routes never says "not read yet": ZSPD had been read and had none, with no receiver near it (2026-12-26).</summary>
     public static string EmptyReason(string from, int fileRoutes, int freeAircraftThere, int fitAircraftThere)
     {
         if (fileRoutes == 0)
-            return $"{from} has no real-world routes in the file yet. The nightly job reads each airport every few days; try another airport, or untick Show real-world routes.";
+            return $"No real-world routes are recorded from {from}. The figures come from volunteers' receivers, which miss many or all flights at some airports. " +
+                   "Try another airport, or untick Show real-world routes to see the airline's own schedule.";
         string routes = $"{from} has {fileRoutes} real-world route{(fileRoutes == 1 ? "" : "s")}";
         if (freeAircraftThere == 0)
             return $"{routes}, but none of the airline's aircraft is free there, and every line needs one. Type an airport where the airline has aircraft in From " +
