@@ -1035,7 +1035,7 @@ public sealed partial class FsAirlinesForm : Form
             await LoadReadyListAsync();
             return;
         }
-        var plan = await LatestPlanAsync();
+        var plan = await BookedPlanAsync();
         if (IsDisposed || _briefing != briefing) return;
         ShowBriefingLines(briefing, plan);
         await LoadReadyListAsync();
@@ -1056,7 +1056,7 @@ public sealed partial class FsAirlinesForm : Form
     {
         if (_briefing is not { } br || _svc.Booked is not { } b || Settings.SimBriefUsername.Trim().Length == 0) return;
         if ((DateTime.UtcNow - _readyPlanAt).TotalSeconds <= PlanMaxAgeSeconds) return;
-        var plan = await LatestPlanAsync();
+        var plan = await BookedPlanAsync();
         if (IsDisposed || _briefing != br || _svc.Booked != b) return;
         ShowBriefingLines(br, plan);
         await LoadReadyListAsync();
@@ -1238,7 +1238,7 @@ public sealed partial class FsAirlinesForm : Form
         // the pilot's own SimBrief plan for this flight puts its departure in Leaving, chosen first, so a flight
         // planned for this evening is briefed for this evening (Andreas, 2026-12-19)
         DateTime? planOut = null;
-        if (planning && await LatestPlanAsync() is { Times: { } times } plan
+        if (planning && await BookedPlanAsync() is { Times: { } times } plan
             && string.Equals(plan.Origin, b.Dep, StringComparison.OrdinalIgnoreCase) && string.Equals(plan.Destination, b.Arr, StringComparison.OrdinalIgnoreCase))
             planOut = times.OutUtc;
         if (IsDisposed || _svc.Booked != b) return;
@@ -1285,10 +1285,11 @@ public sealed partial class FsAirlinesForm : Form
         }
         // the pilot's own plan for these airports gives the route and time FS Airlines' link lacks (fetched fresh:
         // a plan made since the page was read counts); no username or no plan just opens the link as it is
+        // (the booked flight's own plan when the latest is for another flight: SimBriefKeptPlan)
         SimBriefPlan? latest = null;
         if (!string.IsNullOrWhiteSpace(Settings.SimBriefUsername))
         {
-            (latest, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
+            latest = (await SimBriefKeptPlan.Shared.ReadAsync(Settings.SimBriefUsername, b)).Plan;
             url = FsaPlanMatch.WithPlanRouteAndTime(url, latest, b.Dep, b.Arr, out bool used, DateTime.UtcNow);
             if (used) Log.Info("fsairlines", "Plan in SimBrief: route and departure time taken from the latest SimBrief plan (a plan for another date: 30 minutes from now)");
         }
@@ -1346,6 +1347,7 @@ public sealed partial class FsAirlinesForm : Form
         var (go, found) = await OfferUnloadCoreAsync(b, UnloadMoment.BeforeCancel);
         if (!go) return;
         var r = await _svc.PilotCallAsync(p => _svc.Api.CancelFlightAsync(p));
+        if (r.Ok) SimBriefKeptPlan.Shared.Drop();
         SayResult(r.Ok ? FormattableString.Invariant($"Booking cancelled.{(r.Data > 0 ? FormattableString.Invariant($" Fine {r.Data:N0} v$.") : "")}") : r.Explain());
         // The Packages page lists only aircraft parked at the pilot's airport, so a flight under way (or aborted and
         // not yet back in the hangar) hid its packages from the offer above, and they stayed on board (2026-12-02,

@@ -79,15 +79,19 @@ public sealed partial class FsAirlinesForm
         if (_svc.Booked is not { } b) { SayResult(NoBookingWords()); return; }
         var (plan, error) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
         if (IsDisposed || _svc.Booked != b) return;
-        _readyPlan = plan;
+        _latestPlan = plan;
         _readyPlanAt = DateTime.UtcNow;
-        if (_briefing is { } br) ShowBriefingLines(br, plan);
+        var used = UseForBooking(plan);
+        bool saved = _readyRead is { FromKept: true };
+        if (_briefing is { } br) ShowBriefingLines(br, used);
         await LoadReadyListAsync();
         if (IsDisposed || _svc.Booked != b) return;
-        if (plan == null) { SayResult((error ?? "Your SimBrief plan could not be read") + "."); return; }
+        string savedWords = saved ? " The ready list uses your saved plan for this flight" + (used?.GeneratedUtc is { } sg ? ", planned " + Ago(DateTime.UtcNow - sg) : "") + "." : "";
+        if (plan == null) { SayResult((error ?? "Your SimBrief plan could not be read") + "." + savedWords); return; }
         string age = plan.GeneratedUtc is { } g ? ", planned " + Ago(DateTime.UtcNow - g) : "";
         string fit = !Same(plan.Origin, b.Dep) || !Same(plan.Destination, b.Arr)
-            ? $" It is not for this flight, {b.Dep} to {b.Arr}: Plan in SimBrief makes one with the booking filled in."
+            ? saved ? $" It is not for this flight, {b.Dep} to {b.Arr}.{savedWords}"
+              : $" It is not for this flight, {b.Dep} to {b.Arr}: Plan in SimBrief makes one with the booking filled in."
             : FsaPlanMatch.Differences(plan, b, b.Aircraft?.Icao ?? "").Count == 0 ? " It matches the booking." : " The ready list says what to check.";
         SayResult($"SimBrief plan read: {plan.Origin} to {plan.Destination}{age}.{fit}");
     }

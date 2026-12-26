@@ -943,6 +943,7 @@ public sealed partial class FsAirlinesService : IDisposable
                 }
                 // the booking was used up by the flight: known without asking (until any real read, or a booking)
                 LastFlownBooking = Booked;   // the window's roster needs it after this (FlightReportUploaded)
+                SimBriefKeptPlan.Shared.Drop();
                 Booked = null;
                 _noBookingAfterReport = true;
                 if (speak) Say("FS Airlines report uploaded.");
@@ -2701,7 +2702,7 @@ public sealed partial class FsAirlinesService : IDisposable
         FsaAirframeWeights? w = null;
         if (icao.Length > 0 && S.SimBriefUsername.Trim().Length > 0)
         {
-            try { w = FsaPayloadRoom.FromPlan((await SimBriefPlans.FetchAsync(S.SimBriefUsername)).plan, icao); }
+            try { w = FsaPayloadRoom.FromPlan((await SimBriefKeptPlan.Shared.ReadAsync(S.SimBriefUsername, b)).Plan, icao); }
             catch (Exception ex) { Log.Info("packages", $"SimBrief plan: {ex.Message}"); }
         }
         // the airframe the pilot chose (or planned with) for this type is the limit, whatever the latest plan is for

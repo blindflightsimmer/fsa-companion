@@ -304,24 +304,42 @@ public sealed partial class FsAirlinesForm
     // the ready list (booked, before Fly!)
     // =====================================================================
 
+    /// <summary>The booked flight's plan (<see cref="BookedPlanAsync"/>); the latest plan of all is <see cref="_latestPlan"/>.</summary>
     private SimBriefPlan? _readyPlan;
+    private SimBriefPlan? _latestPlan;
+    private SimBriefBookedPlan? _readyRead;
     private DateTime _readyPlanAt = DateTime.MinValue;
 
     /// <summary>How long a fetched SimBrief plan is reused: short, so a plan made a moment ago shows on the next look.</summary>
     private const int PlanMaxAgeSeconds = 15;
 
     /// <summary>The pilot's latest SimBrief plan, read again when older than <see cref="PlanMaxAgeSeconds"/>; null
-    /// with no username or when SimBrief could not be read. Shared by the briefing's route and the ready list.</summary>
+    /// with no username or when SimBrief could not be read. For finding and booking a flight; a flight already booked
+    /// uses <see cref="BookedPlanAsync"/>.</summary>
     private async Task<SimBriefPlan?> LatestPlanAsync()
     {
         if (Settings.SimBriefUsername.Trim().Length == 0) return null;
-        if (_readyPlan == null || (DateTime.UtcNow - _readyPlanAt).TotalSeconds > PlanMaxAgeSeconds)
+        if (_latestPlan == null || (DateTime.UtcNow - _readyPlanAt).TotalSeconds > PlanMaxAgeSeconds)
         {
             var (plan, _) = await SimBriefPlans.FetchAsync(Settings.SimBriefUsername);
-            _readyPlan = plan;
+            _latestPlan = plan;
             _readyPlanAt = DateTime.UtcNow;
         }
-        return _readyPlan;
+        return _latestPlan;
+    }
+
+    /// <summary>The booked flight's plan: the latest one when it is for the booking's airports, else the one kept from
+    /// when it was (<see cref="SimBriefKeptPlan"/>), else the latest. Shared by the briefing's route and the ready list.</summary>
+    private async Task<SimBriefPlan?> BookedPlanAsync()
+    {
+        if (Settings.SimBriefUsername.Trim().Length == 0) { _readyRead = null; return _readyPlan = null; }
+        return UseForBooking(await LatestPlanAsync());
+    }
+
+    private SimBriefPlan? UseForBooking(SimBriefPlan? latest)
+    {
+        _readyRead = SimBriefKeptPlan.Shared.Choose(Settings.SimBriefUsername, latest, null, _svc.Booked, DateTime.UtcNow);
+        return _readyPlan = _readyRead.Plan;
     }
 
     /// <summary>
@@ -355,7 +373,7 @@ public sealed partial class FsAirlinesForm
             toCheck++;
         }
         List<string>? sim;
-        try { sim = await _svc.ReadyCheckAsync(b, _briefing, await LatestPlanAsync()); }
+        try { sim = await _svc.ReadyCheckAsync(b, _briefing, await BookedPlanAsync()); }
         catch (Exception ex) { Log.Warn("fsairlines", $"ready list: {ex.Message}"); sim = null; }
         if (IsDisposed) return;
         if (sim == null) lines.Add("The simulator is not connected, so the aircraft, fuel and weights are not checked yet.");
@@ -364,7 +382,7 @@ public sealed partial class FsAirlinesForm
         string? overMzfw = null;
         if (Settings.SimBriefUsername.Trim().Length > 0)
         {
-            await LatestPlanAsync();
+            await BookedPlanAsync();
             if (IsDisposed || _svc.Booked != b) return;
             FillAddedRouteFromPlan(b, _readyPlan);
             try { overMzfw = await _svc.OverMzfwLineAsync(b, _briefing, _readyPlan); }
@@ -373,6 +391,7 @@ public sealed partial class FsAirlinesForm
             if (_readyPlan == null) lines.Add("Your SimBrief plan could not be read.");
             else
             {
+                if (_readyRead is { } read && SimBriefKeptPlan.ReadyLine(read) is { } saved) lines.Add(saved);
                 var diffs = FsaPlanMatch.Differences(_readyPlan, b, b.Aircraft?.Icao ?? "");
                 // a plan for another date is not timed against (FsaOnTime.PlanWindowHours): a new plan fixes it
                 if (_readyPlan.Times is { } planTimes && !FsaOnTime.PlanDateFits(planTimes.OutUtc, DateTime.UtcNow))

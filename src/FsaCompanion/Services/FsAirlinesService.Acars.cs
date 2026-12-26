@@ -24,6 +24,8 @@ public sealed partial class FsAirlinesService
 {
     private FsaAcarsLog? _acars;
     private SimBriefPlan? _acarsPlan;
+    /// <summary>The plan in use is the saved one (<see cref="SimBriefKeptPlan"/>), so a newer one is still looked for.</summary>
+    private bool _acarsPlanKept;
     private bool _acarsArrivalBusy, _acarsPlanFetching, _acarsAtisBusy, _acarsSigmetBusy, _acarsPivotal, _acarsRunwayBusy, _acarsOceanicBusy;
     private DateTime _acarsOceanicCheckedUtc = DateTime.MinValue;
     private (SimBriefPlan plan, FsaOceanicLeg? leg)? _acarsOceanic;
@@ -160,7 +162,12 @@ public sealed partial class FsAirlinesService
 
     private async Task<SimBriefPlan?> AcarsPlanAsync(string dep, string arr)
     {
-        if (_acarsPlan == null && S.SimBriefUsername.Trim().Length > 0) _acarsPlan = (await SimBriefPlans.FetchAsync(S.SimBriefUsername)).plan;
+        if ((_acarsPlan == null || _acarsPlanKept && !_cruise.CruiseReached && Booked != null) && S.SimBriefUsername.Trim().Length > 0)
+        {
+            var read = await SimBriefKeptPlan.Shared.ReadAsync(S.SimBriefUsername, Booked);
+            _acarsPlan = read.Plan;
+            _acarsPlanKept = read.FromKept;
+        }
         return _acarsPlan != null && Same(_acarsPlan.Origin, dep) && Same(_acarsPlan.Destination, arr) ? _acarsPlan : null;
     }
 
@@ -256,7 +263,7 @@ public sealed partial class FsAirlinesService
         }
 
         // the plan, at most every 3 minutes until one for this flight comes (a restart lost it, or it was made late)
-        if (PlannedCruiseFt() == null && !_cruise.CruiseReached && !_acarsPlanFetching && (DateTime.UtcNow - _acarsPlanTriedUtc).TotalMinutes >= 3
+        if ((PlannedCruiseFt() == null || _acarsPlanKept) && !_cruise.CruiseReached && !_acarsPlanFetching && (DateTime.UtcNow - _acarsPlanTriedUtc).TotalMinutes >= 3
             && S.SimBriefUsername.Trim().Length > 0)
         {
             _acarsPlanTriedUtc = DateTime.UtcNow;

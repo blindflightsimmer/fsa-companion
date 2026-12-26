@@ -17,6 +17,9 @@ public sealed partial class FsAirlinesService
     private DateTime? _scheduleSpokenReal;
     private readonly FsaAveragedSpeed _cruiseSpeeds = new();
     private bool _onTimePlanFetching;
+    /// <summary>The times in use are the saved plan's (<see cref="SimBriefKeptPlan"/>): a newer plan for the flight,
+    /// made before take-off, still replaces them.</summary>
+    private bool _onTimePlanKept;
     private static string OnTimeFile => Path.Combine(AppPaths.DataFolder, "ontime.json");
 
     /// <summary>The flight under way against its plan, or null (no booking, or no plan for these airports).</summary>
@@ -36,6 +39,7 @@ public sealed partial class FsAirlinesService
         _onTime = Booked is { } b ? FsaOnTime.For(FlightKey(b), b.Dep, b.Arr) : null;
         _onTime?.Clock.Step(DateTime.UtcNow, SimSeconds(), LastFrame?.SimRate ?? 1);
         _onTimePlanTried = DateTime.MinValue;
+        _onTimePlanKept = false;
         if (_onTime != null) SaveOnTime(force: true);
         else try { File.Delete(OnTimeFile); } catch (Exception ex) { Log.Info("ontime", ex.Message); }   // never an earlier attempt's
     }
@@ -48,6 +52,7 @@ public sealed partial class FsAirlinesService
         _onTime = LoadOnTime() is { } kept && kept.IsFor(FlightKey(b), b.Dep, b.Arr) && kept.In == null
             ? kept : FsaOnTime.For(FlightKey(b), b.Dep, b.Arr);
         _onTimePlanTried = DateTime.MinValue;
+        _onTimePlanKept = false;
         return _onTime;
     }
 
@@ -238,7 +243,7 @@ public sealed partial class FsAirlinesService
         if (!Guard.FlightActive || EnsureOnTime() is not { } t) return;
         var now = OnTimeNow();
         // the plan: at once, then every 3 minutes until airborne
-        if (t.Plan == null && t.Off == null && !_onTimePlanFetching && S.SimBriefUsername.Trim().Length > 0
+        if ((t.Plan == null || _onTimePlanKept) && t.Off == null && !_onTimePlanFetching && S.SimBriefUsername.Trim().Length > 0
             && (DateTime.UtcNow - _onTimePlanTried).TotalMinutes >= 3)
             _ = AttachOnTimePlanAsync(t);
         // after landing: when the aircraft stops with the parking brake set (moving again forgets it)
@@ -281,12 +286,14 @@ public sealed partial class FsAirlinesService
         _onTimePlanTried = DateTime.UtcNow;
         try
         {
-            var (plan, error) = await SimBriefPlans.FetchAsync(S.SimBriefUsername);
-            if (plan == null) { Log.Info("ontime", $"no SimBrief plan: {error}"); return; }
-            if (!ReferenceEquals(t, _onTime) || t.Plan != null) return;
+            var read = await SimBriefKeptPlan.Shared.ReadAsync(S.SimBriefUsername, Booked);
+            if (read.Plan is not { } plan) { Log.Info("ontime", $"no SimBrief plan: {read.Error}"); return; }
+            if (!ReferenceEquals(t, _onTime) || t.Off != null && t.Plan != null) return;
+            if (t.Plan != null && (!_onTimePlanKept || read.FromKept)) return;   // nothing newer than what is in use
             if (t.AttachPlan(plan.Times, plan.Origin, plan.Destination, t.Clock.Now ?? DateTime.UtcNow))
             {
-                Log.Info("ontime", $"{t.Flight} {t.Dep}-{t.Arr}: plan off blocks {t.Plan!.OutUtc:HH:mm}, on blocks {t.Plan.InUtc:HH:mm} UTC");
+                _onTimePlanKept = read.FromKept;
+                Log.Info("ontime", $"{t.Flight} {t.Dep}-{t.Arr}: {(read.FromKept ? "saved " : "")}plan off blocks {t.Plan!.OutUtc:HH:mm}, on blocks {t.Plan.InUtc:HH:mm} UTC");
                 SaveOnTime(force: true);
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }

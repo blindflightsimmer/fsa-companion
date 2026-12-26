@@ -77,6 +77,11 @@ public sealed record SimBriefPlan(
 
     /// <summary>The plan's estimated off-block, take-off, landing and on-block times (see <see cref="FsaPlanTimes"/>), or null.</summary>
     public FsaPlanTimes? Times { get; init; }
+
+    /// <summary>SimBrief's own answer this plan was read from, so <see cref="SimBriefKeptPlan"/> can keep it whole;
+    /// empty for a plan not read from SimBrief.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SourceJson { get; init; } = "";
 }
 
 /// <summary>One navlog waypoint: position, planned altitude (feet), minutes from take-off, planned and minimum fuel (kg).</summary>
@@ -159,8 +164,9 @@ public static class SimBriefPlans
             using var r = await Http.GetAsync(url, ct).ConfigureAwait(false);
             string body = await r.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var result = Parse(body);
-            if (result.plan is { } read) SimBriefMyAirframes.Remember(read);
-            return result;
+            if (result.plan is not { } read) return result;
+            SimBriefMyAirframes.Remember(read);
+            return (read with { SourceJson = body }, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
