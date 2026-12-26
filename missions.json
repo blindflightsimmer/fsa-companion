@@ -1,0 +1,78 @@
+{
+ "generated": "2026-12-26T10:55:35Z",
+ "date": "2026-12-26",
+ "missions": [
+  {
+   "title": "Northeast US Holiday Storm Recovery",
+   "why": "Severe winter storms over the Christmas holiday disrupted thousands of flights across the northeastern United States.",
+   "task": "Fly holiday travelers rebooked after widespread winter storm cancellations across the northeastern United States.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "KBOS",
+   "to_name": "Boston Logan International Airport",
+   "source": "US storms leave thousands without power and travel disrupted on Christmas Day",
+   "id": "2026-12-26-1"
+  },
+  {
+   "title": "Kinshasa Flood Relief Airlift",
+   "why": "Severe torrential rains and resulting flash floods across Kinshasa have caused widespread destruction and displacement.",
+   "task": "Fly critical emergency humanitarian supplies and clean water kits into Kinshasa following catastrophic flash flooding.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "FZAA",
+   "to_name": "Ndjili International Airport",
+   "source": "DR Congo floods kill at least 115 in Kinshasa",
+   "id": "2026-12-26-2"
+  },
+  {
+   "title": "Australian Summer Snow Sightseers",
+   "why": "A rare cold snap delivered heavy summer snowfall to the Snowy Mountains ski resort region over Christmas.",
+   "task": "Fly holidaymakers and snow enthusiasts heading toward the Snowy Mountains to witness an extraordinary summer snowfall.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "YSCB",
+   "to_name": "Canberra Airport",
+   "source": "Australians revel in rare Christmas snowfall",
+   "id": "2026-12-26-3"
+  },
+  {
+   "title": "Christmas Island Crab Migration Survey",
+   "why": "Biologists are arriving on Christmas Island to observe and study the massive annual red crab migration.",
+   "task": "Fly wildlife researchers and ecological monitoring equipment to Christmas Island during the annual red crab migration.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "YPXM",
+   "to_name": "Christmas Island International Airport",
+   "source": "I'm spending Christmas Day on Christmas Island with 100 million crabs",
+   "id": "2026-12-26-4"
+  },
+  {
+   "title": "Esmeraldas Landslide Disaster Relief",
+   "why": "Torrential rains triggered severe landslides in Ecuador's Esmeraldas province, prompting urgent rescue operations.",
+   "task": "Transport emergency search-and-rescue gear and disaster relief supplies into Esmeraldas province.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "SETN",
+   "to_name": "Carlos Concha Torres International Airport",
+   "source": "Rescuers search for survivors after deadly Ecuador landslides",
+   "id": "2026-12-26-5"
+  },
+  {
+   "title": "Erciş Earthquake Aid Delivery",
+   "why": "A magnitude 5.8 earthquake struck near Erciş in eastern Turkey, requiring humanitarian assistance and structural inspections.",
+   "task": "Deliver disaster response supplies and emergency shelter kits to eastern Turkey following a magnitude 5.8 earthquake.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "LTCI",
+   "to_name": "Van Ferit Melen Airport",
+   "source": "M5.8 34 km ESE of Erciş, Turkey",
+   "id": "2026-12-26-6"
+  }
+ ]
+}
