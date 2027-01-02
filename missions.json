@@ -1,0 +1,78 @@
+{
+ "generated": "2027-01-02T11:23:38Z",
+ "date": "2027-01-02",
+ "missions": [
+  {
+   "title": "K-Pop New Year in Yangon",
+   "why": "South Korean pop star Rain is staging a landmark New Year performance in Myanmar.",
+   "task": "Fly concert production staff and VIP fans into Yangon for the major concert.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "VYYY",
+   "to_name": "Yangon International Airport",
+   "source": "Myanmar rings in new year with Rain, biggest K-pop act",
+   "id": "2027-01-02-1"
+  },
+  {
+   "title": "Rose Bowl Severe Weather Reschedule",
+   "why": "Unprecedented heavy rain and tornado warnings forced the historic Rose Bowl game in Southern California to be halted.",
+   "task": "Transport rescheduled college football supporters and media crews into Los Angeles.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "KLAX",
+   "to_name": "Los Angeles International Airport",
+   "source": "Rose Bowl halted for first time ever as tornado and heavy rain slam Los Angeles",
+   "id": "2027-01-02-2"
+  },
+  {
+   "title": "Kashmir Avalanche Emergency Relief",
+   "why": "Devastating avalanches and intense snowfall have cut off remote villages in Kashmir, prompting urgent search and rescue operations.",
+   "task": "Fly essential winter survival equipment, blankets, and rescue gear into Srinagar.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "VISR",
+   "to_name": "Srinagar International Airport",
+   "source": "Kashmir villagers tell BBC they dug for avalanche survivors for days",
+   "id": "2027-01-02-3"
+  },
+  {
+   "title": "Storm Eric Winter Logistics",
+   "why": "Storm Eric has brought sub-zero temperatures, heavy snow, and ice across northern Britain.",
+   "task": "Deliver de-icing chemicals and severe winter maintenance supplies into Edinburgh.",
+   "kind": "cargo",
+   "from": "",
+   "from_name": "",
+   "to": "EGPH",
+   "to_name": "Edinburgh Airport",
+   "source": "Storm Eric brings snow and ice for parts of the UK",
+   "id": "2027-01-02-4"
+  },
+  {
+   "title": "World Darts Championship Semi-Finals",
+   "why": "Luke Littler and Luke Humphries face off in a blockbuster semi-final clash at London's Alexandra Palace.",
+   "task": "Fly darts enthusiasts heading to the capital to watch the semi-final action.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "EGLL",
+   "to_name": "London Heathrow Airport",
+   "source": "Littler to face Humphries in titanic semi-final tie",
+   "id": "2027-01-02-5"
+  },
+  {
+   "title": "United Cup Action in Sydney",
+   "why": "Emma Raducanu has returned from injury to lead Great Britain to victory at the United Cup tournament.",
+   "task": "Fly tennis spectators and tournament officials into Sydney for the group stage matches.",
+   "kind": "passengers",
+   "from": "",
+   "from_name": "",
+   "to": "YSSY",
+   "to_name": "Sydney Kingsford Smith International Airport",
+   "source": "Raducanu helps GB win on her return from injury",
+   "id": "2027-01-02-6"
+  }
+ ]
+}
